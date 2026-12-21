@@ -739,7 +739,7 @@ const Playlists = {
       (op ? kids.map(k => this.rowHtml(k, depth + 1)).join('') : '');
   },
   groupHtml(key, label, rows, depth, off, extra = '') {
-    const op = this.open.has(key) || (!this.open.has('!' + key) && depth === 0);
+    const op = this.open.has(key) || (!this.open.has('!' + key) && (key === 'gd:' || key.endsWith('|')));
     return `<div class="tgr${off ? ' off' : ''}"><button class="tn tg" data-tg="${escapeHtml(key)}" aria-expanded="${op}" style="--d:${depth}"><span class="tw">${this.IC.ch}</span><span class="tnm">${escapeHtml(label)}</span>${off ? '<span class="cnt">scollegata</span>' : ''}</button>${extra}</div>` + (op ? rows(depth + 1) : '');
   },
   renderSide() {
@@ -755,7 +755,7 @@ const Playlists = {
     $('#usbTree').innerHTML = devs.map(dev => {
       const gs = groups.filter(g => g.slice(g.indexOf('|') + 1) === dev), dirs = roots.get(dev);
       const body = (d) => gs.map(g => this.groupHtml('g:' + g, label(g), (x) => tree(this.roots(g), x), d, false, dev === cur ? '' : rm(g))).join('') + (dirs ? this.groupHtml('gd:' + dev, 'Cartelle', (x) => tree(dirs, x), d) : '');
-      return dev === cur ? body(1) : this.groupHtml('off:' + dev, dev, body, 0, true);
+      return dev === cur ? body(0) : this.groupHtml('off:' + dev, dev, body, 0, true);
     }).join('');
     // cartelle del PC
     const pc = roots.get(''); $('#dirTree').innerHTML = pc ? this.groupHtml('gd:', 'Cartelle del PC', (d) => tree(pc, d), 0) : '';
