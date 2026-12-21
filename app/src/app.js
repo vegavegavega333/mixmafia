@@ -2071,7 +2071,7 @@ const Automix = {
       default: out(h, L);
     }
   },
-  // tempi lontani (oltre il 10%): le ultime due battute del vecchio girano in loop già al tempo del nuovo, senza bassi, e poi
+  // tempi lontani (oltre il 10%): le ultime due battute del vecchio girano in loop già al tempo del nuovo e poi
   // escono con l'effetto scelto. L'intonazione viene corretta nel worker, così il vecchio non diventa più acuto o più grave.
   farExit(x, style) {
     const { O, p, tB, tS, tD, L, u, co, lin, exp, out, lowOut, now } = x, per = u * p.rO, n8 = Math.min(8, L);
@@ -2088,11 +2088,12 @@ const Automix = {
         const b = ctx.createBuffer(2, r[0].voice.length, sr); r.forEach((q, c) => b.copyToChannel(q.voice, c)); play(b, from - a / sr);
       }).catch(() => { clearTimeout(timer); plain(); });
     } else plain();
-    lowOut(0); exp(co.autoHP.frequency, 60, tB(0), 240, tB(L / 2)); co.autoHP.frequency.exponentialRampToValueAtTime(1100, tD);
+    // prima metà: il vecchio resta pieno (il nuovo è ancora senza bassi), poi si svuota
+    lowOut(L / 2); exp(co.autoHP.frequency, 10, tB(L / 2), 1100, tD);
     const wet = style === 'echo' || style === 'scratch' ? co.echoSend.gain : co.revSend.gain; co.echoDelay.delayTime.setValueAtTime(clamp(u * 0.75, 0.05, 3.9), now);
     lin(wet, 0, tB(L * 0.4), 0.7, tB(L * 0.8)); lin(wet, 0.7, tB(L - 1), 0, tB(L - 0.5));
-    if (style === 'silence') { out(L * 0.5, L - 1); const gi = x.ci.autoGain.gain; gi.cancelScheduledValues(tB(L - 1) - 0.04); gi.setValueAtTime(x.lift, tB(L - 1) - 0.03); gi.linearRampToValueAtTime(0, tB(L - 1)); gi.setValueAtTime(0, tD - 0.012); gi.linearRampToValueAtTime(1, tD - 0.002); }
-    else out(L * 0.5, L - 0.25);
+    if (style === 'silence') { out(L * 0.6, L - 1); const gi = x.ci.autoGain.gain; gi.cancelScheduledValues(tB(L - 1) - 0.04); gi.setValueAtTime(x.lift, tB(L - 1) - 0.03); gi.linearRampToValueAtTime(0, tB(L - 1)); gi.setValueAtTime(0, tD - 0.012); gi.linearRampToValueAtTime(1, tD - 0.002); }
+    else out(L * 0.6, L - 0.25);
     x.tail = 3;
   },
   // pulsante "Esegui mix con questo effetto": funziona anche con l'Automix spento
