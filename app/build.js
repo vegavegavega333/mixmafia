@@ -23,6 +23,6 @@ const deck=id=>`<div class="deck" id="deck${id}">
  </div>
 </div>`;
 let h=r('index.template.html').replace('/*__CSS__*/',()=>r('style.css')+'\n'+r('requests.css')+'\n'+r('link.css')).replace('<!--__DECK_A__-->',deck('A')).replace('<!--__DECK_B__-->',deck('B'))
- .replace('/*__STEMS__*/',()=>r('stems-worklet.js').replace(/<\/script/g,'<\\/script')).replace('/*__ANALYSIS__*/',()=>r('analysis.js').replace(/<\/script/g,'<\\/script')).replace('/*__APP__*/',()=>r('app.js').replace('/*__LICENSE__*/',()=>LICENSE).replace('/*__MIDI__*/',()=>r('midi-presets.js')+'\n'+r('midi.js')+'\n'+REQUESTS+'\n'+r('avatars.js')+'\n'+r('link.js')+'\n'+r('remote.js')+'\n'+r('b2b.js')).replace(/<\/script/g,'<\\/script'));
+ .replace('/*__STEMS__*/',()=>r('stems-worker.js').replace(/<\/script/g,'<\\/script')).replace('/*__ANALYSIS__*/',()=>r('analysis.js').replace(/<\/script/g,'<\\/script')).replace('/*__APP__*/',()=>r('app.js').replace('/*__LICENSE__*/',()=>LICENSE).replace('/*__MIDI__*/',()=>r('midi-presets.js')+'\n'+r('midi.js')+'\n'+REQUESTS+'\n'+r('avatars.js')+'\n'+r('link.js')+'\n'+r('remote.js')+'\n'+r('b2b.js')).replace(/<\/script/g,'<\\/script'));
 fs.mkdirSync(path.join(__dirname,'dist'),{recursive:true});
 fs.writeFileSync(path.join(__dirname,'dist','index.html'),h); console.log('dist/index.html',h.length);

@@ -108,6 +108,15 @@ module.exports = function (file, TR) {
   const oa = ST.map(s => s.onair).filter(x => x != null);
   console.log('STRUTTURA riassunto · in onda min/med/max', oa.length ? [Math.min(...oa), oa.sort((a, b) => a - b)[oa.length >> 1], Math.max(...oa)].map(x => x.toFixed(0)).join('/') + ' s' : '—',
     '· cambi fast > 8 battute', ST.filter(s => s.pace === 'fast' && s.lenBars > 8.5).length, '· uscite fuori frase (>0,5 beat)', ST.filter(s => s.phOff > 0.5).length, '· buchi > 1 s (non pausa)', ST.filter(s => s.hole > 1 && s.style !== 'silence').map(s => s.n + ':' + s.style + ':' + s.hole.toFixed(1)).join(' ') || 'nessuno');
+  // ===== Passaggi insieme (richiesta di Vega: più tempo coi due brani, vecchio fuori quando il nuovo droppa) =====
+  // secondi in cui entrambi i canali suonano sopra il 25% del loro livello naturale, e quanto resta il vecchio dopo il drop
+  console.log('\nINSIEME # | stile | L | insieme s | nuovo udibile prima del drop s | vecchio dopo il drop (guadagno)');
+  D.log.forEach((l, n) => {
+    const ga = (id, name) => { const r = D.raw[name], E = D.rec[id].filter(e => e[3] === name && e[0] >= l.tPrep && e[0] <= l.tEnd + 2.5 && e[1] >= 0), o = []; for (let i = 0; i + 12 <= E.length; i += 4) { let s = 0, x = 0; for (let k = i; k < i + 12; k++) { s += E[k][6] ** 2; x += (r.al[Math.floor(E[k][1] * r.sr / H)] || 0) ** 2; } o.push([E[i + 6][0], x > 1e-7 ? Math.sqrt(s / x) : 0]); } return o; };
+    const o = ga(l.O, l.oName), i = ga(l.I, l.iName), dt = 4 * H / 48000, on = (a, t) => { const q = a.find(z => Math.abs(z[0] - t) < dt); return q && q[1] > 0.25; };
+    const both = i.filter(z => z[0] < l.tEnd && z[1] > 0.25 && on(o, z[0])).length * dt, solo = i.filter(z => z[0] < l.tEnd && z[1] > 0.25).length * dt, post = o.filter(z => z[0] > l.tEnd + 0.3).map(z => z[1]);
+    console.log([n + 1, l.style + (l.far ? ' (' + l.far + ')' : ''), l.L, both.toFixed(1), solo.toFixed(1), post.length ? Math.max(...post).toFixed(2) : '0'].join(' | '));
+  });
   S.struct = ST;
   return { rows, S };
 };
