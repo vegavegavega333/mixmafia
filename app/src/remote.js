@@ -2,31 +2,63 @@
 // Inserito da build.js dentro app.js (dopo midi.js e requests.js): vede decks, Automix, lib, compat, toast...
 // Il PC apre una stanza con un nome casuale lungo (nel QR). Il telefono apre SITO/t#STANZA, si collega
 // (diretto con WebRTC se possibile, altrimenti dal server) e manda comandi; il PC manda lo stato.
+// Il profilo DJ è uno solo e sta nell'account. In 'mmProfile' resta una copia locale solo finché non è arrivata al server:
+// dirty = salvata da te e ancora da mandare; senza dirty (avatar a caso, vecchie versioni) vince quello dell'account.
 const Profile = {
   K: 'mmProfile',
+  local() { try { return JSON.parse(localStorage.getItem(this.K) || '{}') || {}; } catch (e) { return {}; } },
+  keep(p) { try { p ? localStorage.setItem(this.K, JSON.stringify(p)) : localStorage.removeItem(this.K); } catch (e) { toast('Spazio del browser pieno: profilo non salvato'); } },
+  get linked() { return !!(window.MixMafiaLicense && MixMafiaLicense.linked); },
   get() {
-    let p = {}; try { p = JSON.parse(localStorage.getItem(this.K) || '{}'); } catch (e) { }
-    const lic = window.MixMafiaLicense && MixMafiaLicense.state && MixMafiaLicense.state.license;
-    const acc = lic && (lic.payload || lic);
-    const accName = (acc && acc.name) || localStorage.getItem('mm_acc_name') || '', accPhoto = localStorage.getItem('mm_acc_avatar') || '';
-    // prima quello scelto qui nell'app, poi quello dell'account MixMafia (pagina /account del sito)
-    return { name: (p.name || accName).slice(0, 40), photo: p.photo || accPhoto };
+    const l = this.local(), name = localStorage.getItem('mm_acc_name') || '', photo = localStorage.getItem('mm_acc_avatar') || '';
+    const pick = (k, acc) => (l.dirty && k in l ? l[k] : acc || l[k] || '');
+    return { name: pick('name', name).slice(0, 40), photo: pick('photo', photo) };
   },
-  set(k, v) { let p = {}; try { p = JSON.parse(localStorage.getItem(this.K) || '{}'); } catch (e) { } p[k] = v; localStorage.setItem(this.K, JSON.stringify(p)); this.changed(); },
-  changed() { Connect.render(); window.B2B && B2B.profileChanged(); },
-  // foto ridimensionata a 128 px (JPEG ~6 KB): viaggia nella stanza senza pesare
-  async pick() {
-    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
-    inp.onchange = async () => {
-      const f = inp.files[0]; if (!f) return;
-      try {
-        const img = await createImageBitmap(f), S = 128, c = document.createElement('canvas'); c.width = c.height = S;
-        const s = Math.min(img.width, img.height), g = c.getContext('2d');
-        g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, S, S);
-        this.set('photo', c.toDataURL('image/jpeg', 0.82));
-      } catch (e) { toast('Immagine non valida'); }
-    };
-    inp.click();
+  // Salva subito qui e poi sull'account. Ritorna 'account' | 'local' (senza account) | 'wait' (server non raggiunto, riprova da solo).
+  async save(p) {
+    this.keep(Object.assign(this.local(), p, { dirty: true })); this.changed();
+    if (!this.linked) return 'local';
+    return (await this.sync()) ? 'account' : 'wait';
+  },
+  busy: 0,
+  async sync() {
+    const l = this.local(), sent = JSON.stringify(l), d = {};
+    if ('name' in l) d.name = l.name;
+    if (l.photo) d.avatar = l.photo;
+    this.busy++; let ok = false;
+    try { ok = await MixMafiaLicense.pushProfile(d); } finally { this.busy--; }
+    if (ok && JSON.stringify(this.local()) === sent) { this.keep(null); this.changed(); }
+    return ok;
+  },
+  // dopo ogni lettura dell'account: manda quello che manca, altrimenti l'account ha ragione
+  settle() {
+    if (this.busy) return;   // invio in corso: ci pensa sync()
+    const l = this.local(), accName = localStorage.getItem('mm_acc_name'), accPhoto = localStorage.getItem('mm_acc_avatar');
+    if (this.linked) {
+      if (!l.photo && !accPhoto) { l.photo = MMAvatars.random(); l.dirty = true; }
+      const send = l.dirty || (l.name && !accName) || (l.photo && !accPhoto);
+      if (send) { if (!l.dirty) { if (accName) delete l.name; if (accPhoto) delete l.photo; l.dirty = true; } this.keep(l); this.sync(); }
+      else if (Object.keys(l).length) this.keep(null);
+    } else if (!l.photo) { l.photo = MMAvatars.random(); this.keep(l); }
+    this.changed();
+  },
+  changed() { Connect.render(); window.B2B && B2B.profileChanged(); document.dispatchEvent(new Event('mm:me')); },
+  // foto scelta dal computer, quadrata e ridotta a 160 px (JPEG ~8 KB): viaggia nella stanza senza pesare
+  choose() {
+    return new Promise((done) => {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+      inp.onchange = async () => {
+        const f = inp.files[0]; if (!f) return done(null);
+        try {
+          const img = await createImageBitmap(f), S = 160, c = document.createElement('canvas'); c.width = c.height = S;
+          const s = Math.min(img.width, img.height), g = c.getContext('2d');
+          g.fillStyle = '#14151b'; g.fillRect(0, 0, S, S); g.imageSmoothingQuality = 'high';
+          g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, S, S);
+          done(c.toDataURL('image/jpeg', 0.85));
+        } catch (e) { toast('Questa immagine non si apre: prova con un JPG o un PNG'); done(null); }
+      };
+      inp.click();
+    });
   },
   initials(n) { const w = String(n || 'DJ').trim().split(/\s+/); return ((w[0] || 'D')[0] + (w[1] ? w[1][0] : (w[0] || 'J')[1] || '')).toUpperCase(); },
   hue(n) { let h = 0; for (const c of String(n || 'dj')) h = (h * 31 + c.charCodeAt(0)) % 360; return h; },
@@ -222,11 +254,11 @@ const Connect = {
     this.body.addEventListener('click', (e) => {
       const b = e.target.closest('[data-cn]'); if (!b) return;
       const a = b.dataset.cn;
-      if (a === 'pPhoto') return Profile.pick();
+      if (a === 'prof') return Settings.open('account');
       if (a[0] === 'r') return Remote.click(a);
       if (window.B2B) B2B.click(a, b);
     });
-    this.body.addEventListener('change', (e) => { if (e.target.id === 'cnName') Profile.set('name', e.target.value.trim().slice(0, 40)); });
+    this.body.addEventListener('change', (e) => { if (e.target.id === 'cnName') Profile.save({ name: e.target.value.trim().slice(0, 40) }); });
     this.body.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'cnName') e.target.blur(); if (e.key === 'Enter' && e.target.id === 'bbCode') B2B.click('bJoin'); if (e.key === 'Enter' && e.target.id === 'bbPass') B2B.click('bHost'); e.stopPropagation(); });
   },
   visible() { return this.body && !this.body.hidden; },
@@ -237,7 +269,7 @@ const Connect = {
     if (!this.visible()) return;
     const ae = document.activeElement; if (ae && this.body.contains(ae) && ae.tagName === 'INPUT') return;
     const p = Profile.get();
-    this.body.innerHTML = `<div class="cn-prof">${Profile.avatar(p, 'lg')}<div class="cn-pinfo"><input id="cnName" maxlength="40" placeholder="Il tuo nome da DJ" value="${escapeHtml(p.name)}"><button class="ghost cn-photo" data-cn="pPhoto">Cambia foto</button></div></div>
+    this.body.innerHTML = `<div class="cn-prof"><button class="cn-avbtn" data-cn="prof" title="Modifica il profilo" aria-label="Modifica il profilo">${Profile.avatar(p, 'lg')}</button><div class="cn-pinfo"><input id="cnName" maxlength="40" placeholder="Il tuo nome da DJ" value="${escapeHtml(p.name)}"><button class="ghost cn-photo" data-cn="prof">Modifica</button></div></div>
       ${Remote.html()}${window.B2B ? B2B.html() : ''}`;
   },
 };
@@ -258,5 +290,6 @@ function mobileGate() {
 
 queueMicrotask(() => {
   Connect.init(); Remote.init(); mobileGate();
+  document.addEventListener('mm:profile', () => Profile.settle()); Profile.settle();
   if (window.__dj) Object.assign(window.__dj, { Remote, Connect, Profile });
 });

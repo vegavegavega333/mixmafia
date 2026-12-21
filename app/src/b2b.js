@@ -286,7 +286,7 @@ const B2B = (() => {
     if (!linked()) { if (bar) { const b = bar; bar = null; b.classList.remove('in'); setTimeout(() => b.remove(), 350); document.body.classList.remove('b2b-on'); } return; }
     ensureBar(); document.body.classList.add('b2b-on');
     const who = bar.querySelector('.bb-who'), st = link === 'direct' ? 'Diretto' : link === 'relay' ? 'Via internet' : 'Riconnessione…';
-    const rtt = C.rtt(partner.id), key = partner.name + st + (rtt ? Math.round(rtt / 5) : '') + (partner.photo ? 1 : 0);
+    const rtt = C.rtt(partner.id), key = partner.name + st + (rtt ? Math.round(rtt / 5) : '') + (partner.photo || '').slice(-24) + (partner.photo || '').length;
     if (who._k !== key) { who._k = key; who.innerHTML = `${Profile.avatar(partner)}<div><b>${escapeHtml(partner.name)}</b><span><i class="cn-dot ${link === 'direct' ? 'ok' : link === 'relay' ? 'ok2' : 'wait'}"></i>${st}${rtt && link === 'direct' ? ' · ' + Math.max(1, Math.round(rtt / 2)) + ' ms' : ''}</span></div>${S.role === 'guest' ? '<em class="bb-master" title="Tiene il tempo: SYNC si aggancia al suo brano in onda">MASTER</em>' : ''}`; }
     for (const [id, src] of [['C', 'A'], ['D', 'B']]) {
       const el = bar.querySelector(`.bb-dk[data-id="${id}"]`), r = remote[src];

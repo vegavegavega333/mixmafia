@@ -23,9 +23,9 @@ await p.reload(); await p.waitForFunction(()=>__dj.lib.tracks.length===5,{timeou
 console.log('after reload', await p.evaluate(()=>__dj.Playlists.list.map(x=>x.name+':'+__dj.Playlists.tracks(x).map(t=>t.name).join('>')).join(' | ')), await p.evaluate(()=>JSON.stringify(__dj.lib.tracks.find(t=>t.name==='t6.wav').hot)));
 // automix in ordine
 await p.evaluate(()=>__dj.setLibView('pl:2')); await sleep(100);
-await p.click('[data-pla="order"]'); await sleep(1500);
+await p.click('[data-pla="play"]'); await sleep(1500);
 console.log('in ordine: A=',await p.evaluate(()=>__dj.decks.A.track.name+' playing '+__dj.decks.A.playing+' B='+(__dj.decks.B.track&&__dj.decks.B.track.name)+' queue='+__dj.Automix.queue.map(t=>t.name).join(',')+' src='+__dj.Automix.queueSource));
-await p.click('[data-pla="compat"]'); await sleep(1500);
+await p.click('[data-pla="compat"]');await p.click('[data-pla="play"]'); await sleep(1500);
 console.log('compat: A=',await p.evaluate(()=>__dj.decks.A.track.name+' B='+(__dj.decks.B.track&&__dj.decks.B.track.name)+' queue='+__dj.Automix.queue.map(t=>t.name).join(',')));
 await p.evaluate(()=>{__dj.Automix.stop();__dj.decks.A.stop();__dj.decks.B.stop();});
 console.log('ERRS',errs);await b.close();})();

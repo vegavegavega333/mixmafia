@@ -286,6 +286,7 @@ class Deck {
     const token = ++this.loadToken;
     this.stop();
     this.el.querySelector('.title').textContent = 'Caricamento…';
+    if (t.lazy) prepTrack(t);
     if (!t.a) Analyzer.bump(t);
     try {
       const buf = await decodeTrack(t);
@@ -479,14 +480,20 @@ function parseName(name) {
 async function addFiles(files, opt = {}) {
   const list = Array.from(files).filter(f => f && f.name && AUDIO_EXT.test(f.name));
   if (!list.length) { if (opt.restore) return []; toast('Nessun file audio trovato (MP3, WAV, FLAC, AIFF, M4A, OGG)'); return []; }
-  const added = [];
+  const added = [], known = new Map(lib.tracks.map(t => [t.key, t]));
   for (const f of list) {
     const key = f.name + '|' + f.size + '|' + f.lastModified;
-    if (lib.tracks.some(t => t.key === key)) continue;
+    const dir = dirOf(f, opt), old = known.get(key);
+    if (old) { // stesso file già in libreria: si aggiunge solo la cartella in cui sta
+      if (opt.usb) old.usb = opt.usb;
+      for (const d of [].concat(dir || [])) if (!(old.dirs || (old.dirs = [])).includes(d)) { old.dirs.push(d); if (!opt.usb && !opt.restore) DB.get('files', key).then(r => r && DB.put('files', key, Object.assign(r, { dirs: old.dirs }))); }
+      continue;
+    }
     const pn = parseName(f.name);
-    const t = { id: nextId++, key, file: f, name: f.name, title: pn.title, artist: pn.artist, status: 'in coda', a: null, bpmMult: 1, hot: null, usb: opt.usb || null };
-    lib.tracks.push(t); added.push(t);
-    if (!opt.restore && !opt.usb) DB.put('files', key, { file: f, added: Date.now() }).then(r => { if (r === null) toast('Spazio del browser pieno: il brano resta solo fino alla chiusura'); });
+    const t = { id: nextId++, key, file: f, name: f.name, title: pn.title, artist: pn.artist, status: 'in coda', a: null, bpmMult: 1, hot: null, usb: opt.usb || null, dirs: [].concat(dir || []) };
+    if (opt.lazy && opt.lazy.has(f)) { t.lazy = true; t.status = 'da analizzare'; }
+    lib.tracks.push(t); added.push(t); known.set(key, t);
+    if (!opt.restore && !opt.usb) DB.put('files', key, { file: f, added: Date.now(), dirs: t.dirs }).then(r => { if (r === null) toast('Spazio del browser pieno: il brano resta solo fino alla chiusura'); });
   }
   if (added.length && Playlists.list.some(p => p.keys.some(k => k.startsWith('rb-missing|')))) {
     const m = new Map(added.map(t => ['rb-missing|' + t.name.toLowerCase(), t.key]));
@@ -495,24 +502,35 @@ async function addFiles(files, opt = {}) {
   }
   if (!opt.restore && !opt.usb && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   renderLibrary();
-  for (const t of added) {
-    readTags(t.file).then(tags => { if (tags.title) t.title = tags.title; if (tags.artist) t.artist = tags.artist; renderRow(t); });
-    const meta = await DB.get('meta', t.key);
-    if (meta) { t.bpmMult = meta.bpmMult || 1; t.hot = meta.hot || null; t.cue = meta.cue != null ? meta.cue : null; t.grid = meta.grid || null; }
-    const cached = await DB.get('ana', t.key);
-    if (cached && cached.version === 5 && (cached.minBpm || 80) === +$('#bpmRange').value) { t.a = cached; t.status = 'pronto'; renderRow(t); }
-    else Analyzer.enqueue(t);
-  }
+  if (added.some(t => t.dirs.length)) Playlists.renderSide();
+  for (const t of added) if (!t.lazy) await prepTrack(t);
   updateCounts();
   if (!opt.restore && !opt.quiet) toast(added.length + ' brani aggiunti (restano in libreria anche dopo la chiusura)');
   return added;
+}
+// tag, cue salvati e analisi di un brano. I brani della chiavetta fuori dalle playlist (lazy) passano di qui solo quando servono.
+async function prepTrack(t) {
+  t.lazy = false;
+  readTags(t.file).then(tags => { if (tags.title) t.title = tags.title; if (tags.artist) t.artist = tags.artist; renderRow(t); });
+  const meta = await DB.get('meta', t.key);
+  if (meta) { t.bpmMult = meta.bpmMult || 1; t.hot = meta.hot || null; t.cue = meta.cue != null ? meta.cue : null; t.grid = meta.grid || null; }
+  const cached = await DB.get('ana', t.key);
+  if (cached && cached.version === 5 && (cached.minBpm || 80) === +$('#bpmRange').value) { t.a = cached; t.status = 'pronto'; renderRow(t); }
+  else Analyzer.enqueue(t);
+}
+async function wake(list) { for (const t of list) if (t.lazy) await prepTrack(t); }
+// cartella da cui arriva un file: chiavetta (opt.dirs), "Aggiungi una cartella" (webkitRelativePath) o trascinamento
+function dirOf(f, opt) {
+  if (opt.dirs && opt.dirs.has(f)) return opt.dirs.get(f);
+  const p = f.webkitRelativePath || ''; return p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
 }
 async function restoreLibrary() {
   const rows = await DB.all('files');
   if (!rows || !rows.length) return;
   rows.sort((a, b) => (a.added || 0) - (b.added || 0));
-  const files = rows.map(r => { const f = r.file; if (!f) return null; return f.name ? f : new File([f], r.name || 'brano', { type: f.type }); });
-  const added = await addFiles(files, { restore: true });
+  const dirs = new Map();
+  const files = rows.map(r => { const f = r.file; if (!f) return null; const x = f.name ? f : new File([f], r.name || 'brano', { type: f.type }); dirs.set(x, r.dirs || []); return x; });
+  const added = await addFiles(files, { restore: true, dirs });
   if (added.length) toast(added.length + ' brani ripristinati dalla tua libreria');
 }
 function removeTrack(t) {
@@ -520,35 +538,293 @@ function removeTrack(t) {
   lib.tracks = lib.tracks.filter(x => x !== t); DB.del('files', t.key);
   Automix.queue = Automix.queue.filter(x => x !== t); Automix.renderQueue && Automix.renderQueue();
   if (lib.sel === t) lib.sel = null;
-  renderLibrary(); updateCounts(); toast('Brano tolto dalla libreria');
+  Playlists.renderSide(); renderLibrary(); updateCounts(); toast('Brano tolto dalla libreria');
 }
-// ======================= Playlist =======================
-// salvate in IndexedDB per "chiave brano" (nome|dimensione|data), così restano anche dopo il ricaricamento
+// ======================= Playlist e cartelle =======================
+// Salvate in IndexedDB per "chiave brano" (nome|dimensione|data), così restano anche dopo il ricaricamento.
+// Playlist (list) e cartelle (folders) hanno `parent` = id di chi le contiene, `ord` = posizione, `src` = da dove arrivano
+// e `dev` = nome della chiavetta. Quelle della chiavetta sono una copia fedele: si rileggono a ogni collegamento e non si modificano.
+// Le cartelle vere (PC e chiavetta) non si salvano: si ricavano da t.dirs dei brani.
 const Playlists = {
-  list: [], active: null, seq: 1,
+  list: [], folders: [], active: null, seq: 1, open: new Set(), _dirs: new Map(),
+  SRC: { engine: 'Engine DJ', rekordbox: 'rekordbox', serato: 'Serato' },
   async load() {
     const v = await DB.get('meta', '__playlists');
-    if (v && v.list) { this.list = v.list; this.seq = v.seq || (Math.max(0, ...this.list.map(p => p.id)) + 1); this.active = v.active || null; }
+    if (v && v.list) {
+      this.list = v.list; this.folders = v.folders || []; this.seq = v.seq || (Math.max(0, ...this.nodes().map(p => p.id)) + 1); this.active = v.active || null;
+      if (!v.folders) this.migrate();
+    }
+    try { this.open = new Set(JSON.parse(localStorage.getItem('mmTree')) || []); } catch (e) { }
     this.renderSide();
   },
-  save() { DB.put('meta', '__playlists', { list: this.list, seq: this.seq, active: this.active }); },
+  // versioni vecchie: le cartelle erano scritte nel nome ("Serate / Sabato")
+  migrate() {
+    const at = new Map();
+    for (const p of this.list) {
+      if (!this.SRC[p.src] || !p.name.includes(' / ')) continue;
+      const parts = p.name.split(' / '); let parent = null, path = p.src;
+      for (const n of parts.slice(0, -1)) {
+        path += '\n' + n;
+        if (!at.has(path)) { const f = { id: this.seq++, name: n, parent, src: p.src, dev: '', ord: p.id, folder: true }; this.folders.push(f); at.set(path, f); }
+        parent = at.get(path).id;
+      }
+      p.name = parts[parts.length - 1]; p.parent = parent;
+    }
+    this.save();
+  },
+  save() { DB.put('meta', '__playlists', { list: this.list, folders: this.folders, seq: this.seq, active: this.active }); },
+  nodes() { return this.folders.concat(this.list); },
   byId(id) { return this.list.find(p => p.id === +id); },
-  create(name, keys = [], src = '') {
-    const p = { id: this.seq++, name: (name || 'Playlist ' + (this.list.length + 1)).trim(), keys: keys.slice(), src };
+  folderById(id) { return this.folders.find(p => p.id === +id); },
+  node(id) { return id == null ? null : this.byId(id) || this.folderById(id); },
+  viewOf(n) { return n.path != null ? 'dir:' + n.dev + '|' + n.path : (n.folder ? 'fd:' : 'pl:') + n.id; },
+  atView(v) {
+    if (!v) return null;
+    if (v.startsWith('pl:')) return this.byId(v.slice(3)) || null;
+    if (v.startsWith('fd:')) return this.folderById(v.slice(3)) || null;
+    if (v.startsWith('dir:')) return this._dirs.get(v) || null;
+    return null;
+  },
+  // tre gruppi di origine: '' = create qui (anche m3u, VirtualDJ, storico), altrimenti "engine|CHIAVETTA"
+  group(p) { return this.SRC[p.src] ? p.src + '|' + (p.dev || '') : ''; },
+  own(p) { return !!p && p.path == null && !this.group(p); },
+  editable(p) { return !!p && p.path == null && !p.folder && !p.dev; },
+  kids(n) {
+    if (n.path != null) return n.sub;
+    return this.nodes().filter(x => x.parent === n.id).sort((x, y) => this.pos(x) - this.pos(y));
+  },
+  pos(p) { return p.ord != null ? p.ord : p.id; },
+  roots(group) { const ids = new Set(this.nodes().map(n => n.id)); return this.nodes().filter(n => this.group(n) === group && (n.parent == null || !ids.has(n.parent))).sort((x, y) => this.pos(x) - this.pos(y)); },
+  up(n) { return n.path != null ? (n.up ? this._dirs.get(n.up) : null) : this.node(n.parent); },
+  trail(n) { const out = []; let x = n, g = 0; while (x && g++ < 40) { out.unshift(x); x = this.up(x); } return out; },
+  within(n, box) { return this.trail(n).includes(box); },
+  create(name, keys = [], src = '', parent = null) {
+    const id = this.seq++, p = { id, name: (name || 'Playlist ' + (this.list.length + 1)).trim(), keys: keys.slice(), src, parent, ord: id };
     this.list.push(p); this.active = p.id; this.save(); this.renderSide(); return p;
   },
+  createFolder(name, parent = null) {
+    const id = this.seq++, f = { id, name: (name || '').trim() || 'Nuova cartella', parent, src: '', ord: id, folder: true };
+    this.folders.push(f); this.save(); this.renderSide(); return f;
+  },
+  // cartella "mia" in cui nascono le nuove playlist: quella aperta, o quella che contiene la playlist aperta
+  place() { const n = this.atView(lib.view); if (!this.own(n)) return null; return n.folder ? n.id : (n.parent == null ? null : n.parent); },
+  // playlist che riceve i brani con +P: l'ultima aperta, mai una della chiavetta
+  target() { const a = this.byId(this.active); return (this.editable(a) && a) || this.list.filter(p => this.editable(p)).pop() || this.create('La mia playlist'); },
+  // ordina un elenco {id, parent, name}: prima le cartelle, poi per nome (per chi non salva un ordine, come Serato)
+  sortTree(items) { const par = new Set(items.map(i => i.parent)); return items.sort((x, y) => (par.has(y.id) - par.has(x.id)) || x.name.localeCompare(y.name, 'it', { numeric: true, sensitivity: 'base' })); },
+  // struttura di un altro software DJ. items = [{id, parent, name, folder, keys}], fratelli già nell'ordine giusto.
+  // Chi ha lo stesso percorso di prima tiene il suo id: vista aperta e cartelle aperte non cambiano.
+  importTree(src, dev, items) {
+    const sid = new Set(items.map(i => i.id)), byPar = new Map();
+    for (const i of items) { const p = i.parent != null && sid.has(i.parent) && i.parent !== i.id ? i.parent : null; if (!byPar.has(p)) byPar.set(p, []); byPar.get(p).push(i); }
+    const pathOf = (n) => (n.folder ? 'f' : 'p') + this.trail(n).map(x => x.name).join('\n');
+    const mine = this.nodes().filter(n => n.src === src && ((n.dev || '') === dev || (dev && !n.dev))), old = new Map();
+    for (const n of mine) { const k = pathOf(n); if (!old.has(k)) old.set(k, []); old.get(k)[(n.dev || '') === dev ? 'unshift' : 'push'](n); }
+    const all = new Map(); for (const n of mine) { const k = pathOf(n); if (!all.has(k)) all.set(k, []); all.get(k).push(n); }
+    const folders = [], lists = [], seen = new Set(), paths = new Set(); let ord = 0;
+    const add = (par, parent, path) => {
+      for (const i of byPar.get(par) || []) {
+        if (seen.has(i.id)) continue; seen.add(i.id);
+        const name = String(i.name || '').trim() || 'Senza nome', full = path ? path + '\n' + name : name, k = (i.folder ? 'f' : 'p') + full, was = (old.get(k) || []).shift();
+        paths.add(k);
+        const n = { id: was ? was.id : this.seq++, name, parent, src, dev, ord: ord++ };
+        if (i.folder) { n.folder = true; folders.push(n); } else { n.keys = [...new Set(i.keys)]; lists.push(n); }
+        add(i.id, n.id, full);
+      }
+    };
+    add(null, null, '');
+    for (const i of items) if (!seen.has(i.id)) { byPar.set(null, [i]); add(null, null, ''); } // cartelle che si contengono a vicenda (database rovinato)
+    // dalla chiavetta: copia fedele, quello che non c'è più sparisce. Da file: si aggiorna solo quello che c'è nel file.
+    const drop = new Set(); for (const [k, ns] of all) for (const n of ns) if (paths.has(k) || (dev && (n.dev || '') === dev)) drop.add(n);
+    const keep = (n) => !drop.has(n);
+    this.folders = this.folders.filter(keep).concat(folders); this.list = this.list.filter(keep).concat(lists);
+    const live = new Set(this.nodes().map(n => n.id)); for (const n of this.nodes()) if (n.parent != null && !live.has(n.parent)) n.parent = null;
+    // cartelle importate da file rimaste vuote dopo il passaggio alla chiavetta
+    if (dev) { let gone; do { gone = this.folders.filter(f => f.src === src && !f.dev && !this.nodes().some(n => n.parent === f.id)); this.folders = this.folders.filter(f => !gone.includes(f)); } while (gone.length); }
+    if (this.active && !this.byId(this.active)) this.active = null;
+    this.save(); if (/^(pl|fd):/.test(lib.view || '') && !this.atView(lib.view)) setLibView('all');
+  },
   rename(p, name) { if (name && name.trim()) { p.name = name.trim(); this.save(); this.renderSide(); updateLibHeader(); } },
-  remove(p) { this.list = this.list.filter(x => x !== p); if (this.active === p.id) this.active = null; this.save(); if (lib.view === 'pl:' + p.id) setLibView('all'); this.renderSide(); },
-  addTrack(p, t) { if (!p || !t) return; if (p.keys.includes(t.key)) { toast('Già in "' + p.name + '"'); return; } p.keys.push(t.key); this.active = p.id; this.save(); this.renderSide(); if (lib.view === 'pl:' + p.id) renderLibrary(); toast('Aggiunto a "' + p.name + '"'); },
-  removeTrack(p, t) { p.keys = p.keys.filter(k => k !== t.key); this.save(); this.renderSide(); renderLibrary(); },
-  move(p, t, d) { const i = p.keys.indexOf(t.key), j = i + d; if (i < 0 || j < 0 || j >= p.keys.length) return; [p.keys[i], p.keys[j]] = [p.keys[j], p.keys[i]]; this.save(); renderLibrary(); },
-  tracks(p) { const m = new Map(lib.tracks.map(t => [t.key, t])); return p.keys.map(k => m.get(k)).filter(Boolean); },
-  missing(p) { const s = new Set(lib.tracks.map(t => t.key)); return p.keys.filter(k => !s.has(k)).length; },
+  remove(p) {
+    const gone = new Set([p.id]);
+    if (this.own(p)) { for (const k of this.kids(p)) k.parent = p.parent == null ? null : p.parent; } // cartella mia: il contenuto sale di un livello
+    else for (const n of this.nodes()) if (this.within(n, p)) gone.add(n.id);
+    this.drop(gone);
+  },
+  removeGroup(g) { this.drop(new Set(this.nodes().filter(n => this.group(n) === g).map(n => n.id))); },
+  drop(ids) {
+    this.list = this.list.filter(x => !ids.has(x.id)); this.folders = this.folders.filter(x => !ids.has(x.id));
+    if (ids.has(this.active)) this.active = null;
+    this.save(); if (/^(pl|fd):/.test(lib.view || '') && !this.atView(lib.view)) setLibView('all'); this.renderSide(); updateLibHeader();
+  },
+  moveTo(n, folder) {
+    if (!this.own(n) || (folder && (!folder.folder || !this.own(folder) || this.within(folder, n)))) return;
+    n.parent = folder ? folder.id : null; n.ord = this.seq++; if (folder) this.setOpen('fd:' + folder.id, true);
+    this.save(); this.renderSide(); updateLibHeader();
+  },
+  // copia modificabile tra le mie playlist (cartelle comprese)
+  copyToOwn(n, parent = null) {
+    if (!n.folder && n.path == null && !this.kids(n).length) return this.create(n.name, n.keys, '', parent);
+    const kids = this.kids(n), keys = n.path != null ? n.items.map(t => t.key) : n.keys || [];
+    if (!kids.length) return this.create(n.name, keys, '', parent);
+    const f = this.createFolder(n.name, parent);
+    if (keys.length) this.create(n.name, keys, '', f.id);
+    for (const k of kids) this.copyToOwn(k, f.id);
+    return f;
+  },
+  addTrack(p, t) {
+    if (!p || !t) return;
+    if (!this.editable(p)) { toast('È una playlist della chiavetta: copiala tra le tue per modificarla'); return; }
+    if (p.keys.includes(t.key)) { toast('Già in "' + p.name + '"'); return; }
+    p.keys.push(t.key); this.active = p.id; this.save(); this.renderSide(); if (lib.view === 'pl:' + p.id) { updateLibHeader(); renderLibrary(); } toast('Aggiunto a "' + p.name + '"');
+  },
+  removeTrack(p, t) { if (!this.editable(p)) return; p.keys = p.keys.filter(k => k !== t.key); this.save(); this.renderSide(); updateLibHeader(); renderLibrary(); },
+  move(p, t, d) { if (!this.editable(p)) return; const i = p.keys.indexOf(t.key), j = i + d; if (i < 0 || j < 0 || j >= p.keys.length) return; [p.keys[i], p.keys[j]] = [p.keys[j], p.keys[i]]; lib.order = 'pl'; lib.sort = { k: 'idx', dir: 1 }; this.save(); updateLibHeader(); renderLibrary(); },
+  // chiavi dei brani: una cartella contiene i brani di tutte le sue playlist, nell'ordine in cui si vedono
+  keysOf(p) {
+    if (!p.folder) return p.keys;
+    const out = new Set(), walk = (n, g) => { for (const k of n.keys || []) out.add(k); if (g < 40) for (const c of this.kids(n)) walk(c, g + 1); };
+    walk(p, 0); return [...out];
+  },
+  tracks(p) {
+    if (p.fixed) return p.fixed;
+    if (p.path != null) { const out = new Set(), walk = (n) => { n.items.forEach(t => out.add(t)); n.sub.forEach(walk); }; walk(p); return [...out]; }
+    const m = new Map(lib.tracks.map(t => [t.key, t])); return this.keysOf(p).map(k => m.get(k)).filter(Boolean);
+  },
+  missing(p) { if (p.path != null) return 0; const s = new Set(lib.tracks.map(t => t.key)); return this.keysOf(p).filter(k => !s.has(k)).length; },
+  // brani nell'ordine mostrato in tabella (playlist, compatibilità o colonna cliccata): è lo stesso ordine in cui parte l'Automix
+  shown(p) {
+    let arr = this.tracks(p);
+    if (lib.order === 'compat') arr = this.compat(arr);
+    else if (lib.sort.k !== 'idx') arr = sortTracks(arr, lib.sort.k, lib.sort.dir);
+    lib.pos = new Map(arr.map((t, i) => [t.id, i + 1])); return arr;
+  },
+  compat(arr) {
+    const cur = Automix.on && Automix.lead && Automix.lead.track, rest = arr.filter(t => t !== cur && t.status !== 'errore');
+    return Automix.orderByCompat(rest, cur && cur.a ? cur : null);
+  },
+  // in vista "compatibilità" l'ordine si aggiorna man mano che le analisi finiscono
+  reorderSoon() { if (lib.order !== 'compat' || this._ro || !this.atView(lib.view)) return; this._ro = setTimeout(() => { this._ro = 0; if (lib.order === 'compat') { updateLibHeader(); renderLibrary(); } }, 1200); },
+
+  // ---------- cartelle vere, ricavate dai brani ----------
+  buildDirs() {
+    const m = new Map(), roots = new Map();
+    const at = (dev, path) => {
+      const id = 'dir:' + dev + '|' + path; if (m.has(id)) return m.get(id);
+      const i = path.lastIndexOf('/'), n = { dev, path, name: path.slice(i + 1), folder: true, sub: [], items: [], up: null }; m.set(id, n);
+      if (i > 0) { const p = at(dev, path.slice(0, i)); n.up = 'dir:' + dev + '|' + p.path; p.sub.push(n); }
+      else { if (!roots.has(dev)) roots.set(dev, []); roots.get(dev).push(n); }
+      return n;
+    };
+    for (const t of lib.tracks) for (const d of t.dirs || []) if (d) at(t.usb || '', d).items.push(t);
+    const byName = (x, y) => x.name.localeCompare(y.name, 'it', { numeric: true, sensitivity: 'base' });
+    for (const n of m.values()) { n.sub.sort(byName); n.items.sort(byName); }
+    for (const r of roots.values()) r.sort(byName);
+    this._dirs = m; return roots;
+  },
+
+  // ---------- albero nella barra laterale ----------
+  IC: {
+    pl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h12M4 12h12M4 18h8"/><circle cx="18" cy="17" r="2.5"/><path d="M20.5 17V8"/></svg>',
+    fd: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+    ch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
+    x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>'
+  },
+  setOpen(k, on) { if (on) this.open.add(k); else this.open.delete(k); try { localStorage.setItem('mmTree', JSON.stringify([...this.open].slice(-400))); } catch (e) { } },
+  rowHtml(n, depth) {
+    const v = this.viewOf(n), kids = this.kids(n), op = this.open.has(v), own = this.own(n);
+    const cnt = n.path != null ? this.tracks(n).length : this.keysOf(n).length;
+    return `<button data-lv="${escapeHtml(v)}" ${n.path == null && !n.folder ? `data-pl="${n.id}"` : ''} ${own ? `data-node="${n.id}" draggable="true"` : ''} ${kids.length ? `aria-expanded="${op}"` : ''} class="tn${lib.view === v ? ' on' : ''}" style="--d:${depth}" title="${escapeHtml(n.name)}">` +
+      `<span class="tw${kids.length ? '' : ' none'}"${kids.length ? ' data-tw="1"' : ''}>${kids.length ? this.IC.ch : ''}</span>${n.folder || kids.length ? this.IC.fd : this.IC.pl}<span class="tnm">${escapeHtml(n.name)}</span><span class="cnt">${cnt || ''}</span></button>` +
+      (op ? kids.map(k => this.rowHtml(k, depth + 1)).join('') : '');
+  },
+  groupHtml(key, label, rows, depth, off, extra = '') {
+    const op = this.open.has(key) || (!this.open.has('!' + key) && (key === 'gd:' || key.endsWith('|')));
+    return `<div class="tgr${off ? ' off' : ''}"><button class="tn tg" data-tg="${escapeHtml(key)}" aria-expanded="${op}" style="--d:${depth}"><span class="tw">${this.IC.ch}</span><span class="tnm">${escapeHtml(label)}</span>${off ? '<span class="cnt">scollegata</span>' : ''}</button>${extra}</div>` + (op ? rows(depth + 1) : '');
+  },
   renderSide() {
     const el = $('#plList'); if (!el) return;
-    el.innerHTML = this.list.map(p => `<button data-lv="pl:${p.id}" data-pl="${p.id}" class="${lib.view === 'pl:' + p.id ? 'on' : ''}" title="Trascina qui un brano per aggiungerlo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h12M4 12h12M4 18h8"/><circle cx="18" cy="17" r="2.5"/><path d="M20.5 17V8"/></svg>${escapeHtml(p.name)} <span class="cnt">${p.keys.length}</span></button>`).join('') ||
-      '<div class="hint">Nessuna playlist</div>';
+    const roots = this.buildDirs(), tree = (ns, d) => ns.map(n => this.rowHtml(n, d)).join('');
+    const groups = [...new Set(this.nodes().map(n => this.group(n)))].filter(Boolean), label = (g) => this.SRC[g.split('|')[0]];
+    const rm = (g) => `<button class="ib" data-gdel="${escapeHtml(g)}" title="Togli da MixMafia (i brani restano)" aria-label="Togli">${this.IC.x}</button>`;
+    // le mie playlist, poi quelle importate da file
+    el.innerHTML = (tree(this.roots(''), 0) || '<div class="hint">Nessuna playlist tua</div>') +
+      groups.filter(g => g.endsWith('|')).map(g => this.groupHtml('g:' + g, label(g), (d) => tree(this.roots(g), d), 0, false, rm(g))).join('');
+    // chiavette: Engine DJ, rekordbox, Serato e le cartelle vere, come le sorgenti di una console
+    const cur = Usb.dev && Usb.dev.name, devs = [...new Set([...(cur ? [cur] : []), ...groups.map(g => g.slice(g.indexOf('|') + 1)).filter(Boolean)])];
+    $('#usbTree').innerHTML = devs.map(dev => {
+      const gs = groups.filter(g => g.slice(g.indexOf('|') + 1) === dev), dirs = roots.get(dev);
+      const body = (d) => gs.map(g => this.groupHtml('g:' + g, label(g), (x) => tree(this.roots(g), x), d, false, dev === cur ? '' : rm(g))).join('') + (dirs ? this.groupHtml('gd:' + dev, 'Cartelle', (x) => tree(dirs, x), d) : '');
+      return dev === cur ? body(0) : this.groupHtml('off:' + dev, dev, body, 0, true);
+    }).join('');
+    // cartelle del PC
+    const pc = roots.get(''); $('#dirTree').innerHTML = pc ? this.groupHtml('gd:', 'Cartelle del PC', (d) => tree(pc, d), 0) : '';
   },
+  // apre nell'albero tutto il percorso fino alla vista scelta
+  reveal(n) { for (const x of this.trail(n).slice(0, -1)) this.setOpen(this.viewOf(x), true); const g = n.path != null ? 'gd:' + n.dev : this.group(n) ? 'g:' + this.group(n) : ''; if (g) { this.setOpen('!' + g, false); this.setOpen(g, true); } },
+  bind() {
+    const nav = $('#sideNav');
+    nav.addEventListener('click', (e) => {
+      const gd = e.target.closest('[data-gdel]');
+      if (gd) { if (!gd.dataset.sure) { gd.dataset.sure = 1; gd.classList.add('arm'); toast('Clicca di nuovo per togliere queste playlist da MixMafia'); setTimeout(() => { delete gd.dataset.sure; gd.classList.remove('arm'); }, 3000); } else this.removeGroup(gd.dataset.gdel); return; }
+      const g = e.target.closest('[data-tg]');
+      if (g) { const k = g.dataset.tg, op = g.getAttribute('aria-expanded') === 'true'; this.setOpen(k, !op); this.setOpen('!' + k, op); this.renderSide(); return; }
+      const b = e.target.closest('[data-lv]'); if (!b) return;
+      const v = b.dataset.lv, tw = e.target.closest('[data-tw]');
+      if (tw || (b.hasAttribute('aria-expanded') && lib.view === v)) { this.setOpen(v, !this.open.has(v)); this.renderSide(); return; }
+      if (b.hasAttribute('aria-expanded')) this.setOpen(v, true);
+      setLibView(v);
+    });
+    // trascinare: un brano su una playlist, una playlist o cartella dentro una cartella (o sul titolo "Playlist" per tirarla fuori)
+    const el = $('#plList'), head = $('#plHead'), clear = () => $$('#sideNav .drag').forEach(x => x.classList.remove('drag'));
+    el.addEventListener('dragstart', (e) => { const b = e.target.closest('[data-node]'); if (b) { e.dataTransfer.setData('text/x-node', b.dataset.node); e.dataTransfer.effectAllowed = 'move'; } });
+    const spot = (e) => {
+      const isNode = e.dataTransfer.types.includes('text/x-node');
+      if (!isNode && !e.dataTransfer.types.includes('text/x-track')) return null;
+      const b = e.target.closest('.tn');
+      if (!isNode) return b && b.dataset.pl ? b : null;
+      return e.target.closest('#plHead') || (b && (b.dataset.lv || '').startsWith('fd:') && b.dataset.node ? b : null);
+    };
+    for (const z of [el, head, $('#usbTree')]) {
+      z.addEventListener('dragover', (e) => { const b = spot(e); clear(); if (b) { e.preventDefault(); b.classList.add('drag'); } });
+      z.addEventListener('dragleave', clear); z.addEventListener('dragend', clear);
+      z.addEventListener('drop', (e) => {
+        const b = spot(e); clear(); if (!b) return; e.preventDefault(); e.stopPropagation();
+        const n = e.dataTransfer.getData('text/x-node');
+        if (n) this.moveTo(this.node(n), b === head ? null : this.folderById(b.dataset.node));
+        else { const t = byId(e.dataTransfer.getData('text/x-track')); if (t) this.addTrack(this.byId(b.dataset.pl), t); }
+      });
+    }
+    // nuova playlist / nuova cartella
+    const inp = $('#plNewName'); let what = 'pl';
+    const ask = (w) => { what = w; inp.placeholder = w === 'pl' ? 'Nome playlist e Invio' : 'Nome cartella e Invio'; inp.hidden = false; inp.value = ''; inp.focus(); };
+    $('#plNew').onclick = () => ask('pl'); $('#fdNew').onclick = () => ask('fd');
+    inp.onkeydown = (e) => {
+      e.stopPropagation(); if (e.key === 'Escape') inp.hidden = true; if (e.key !== 'Enter') return;
+      const at = this.place(), n = what === 'pl' ? this.create(inp.value, [], '', at) : this.createFolder(inp.value, at); inp.hidden = true;
+      this.reveal(n); setLibView(this.viewOf(n)); this.renderSide(); toast(what === 'pl' ? 'Playlist creata: trascinaci i brani o usa +P' : 'Cartella creata: trascinaci dentro le playlist');
+    };
+    inp.onblur = () => { inp.hidden = true; };
+    // barra sopra la tabella
+    const bar = $('#plBar');
+    bar.addEventListener('click', (e) => {
+      const go = e.target.closest('[data-go]'); if (go) { const n = this.atView(go.dataset.go); if (n) { this.reveal(n); this.setOpen(go.dataset.go, true); setLibView(go.dataset.go); this.renderSide(); } return; }
+      const b = e.target.closest('[data-pla]'), a = b && b.dataset.pla, p = this.atView(lib.view); if (!a || !p) return;
+      if (a === 'pl' || a === 'compat') { lib.order = a; lib.sort = { k: 'idx', dir: 1 }; updateLibHeader(); renderLibrary(); if (a === 'compat') this.wakeView(p); }
+      else if (a === 'play') this.play({ name: p.name + (lib.order === 'compat' ? ' (per compatibilità)' : ''), fixed: this.shown(p) }, true);
+      else if (a === 'queue') { const tr = this.shown(p); wake(tr); Automix.addMany(tr); toast(tr.length + ' brani in coda Automix'); }
+      else if (a === 'copy') { const n = this.copyToOwn(p); this.reveal(n); setLibView(this.viewOf(n)); this.renderSide(); toast('Copiata tra le tue playlist: ora puoi modificarla'); }
+      else if (a === 'del') { if (b.dataset.sure) this.remove(p); else { b.dataset.sure = 1; b.textContent = 'Conferma'; } }
+    });
+    bar.addEventListener('dblclick', (e) => {
+      const n = e.target.closest('.plname'), p = this.atView(lib.view); if (!n || !p || p.path != null || p.dev) return;
+      const i = document.createElement('input'); i.value = p.name; i.className = 'plrename'; n.replaceWith(i); i.focus(); i.select();
+      const done = () => { this.rename(p, i.value); updateLibHeader(); };
+      i.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') done(); if (ev.key === 'Escape') { i.onblur = null; updateLibHeader(); } }; i.onblur = done;
+    });
+  },
+  // analizza i brani della vista aperta non ancora analizzati (quelli delle cartelle della chiavetta)
+  async wakeView(p) { const v = lib.view; for (const t of this.tracks(p)) { if (lib.view !== v) return; if (t.lazy) await prepTrack(t); } },
   // Automix sulla playlist: in ordine oppure riordinata per BPM/tonalità
   async play(p, ordered) {
     const tr = this.tracks(p).filter(t => t.status !== 'errore');
@@ -563,22 +839,32 @@ const Playlists = {
     Automix.start();
   }
 };
+// barra sopra la tabella: percorso, sottocartelle, ordine e Automix
 function updateLibHeader() {
-  const bar = $('#plBar'); const v = lib.view || 'all';
-  if (!v.startsWith('pl:')) { bar.hidden = true; return; }
-  const p = Playlists.byId(v.slice(3)); if (!p) { bar.hidden = true; return; }
-  const miss = Playlists.missing(p);
+  const bar = $('#plBar'), p = Playlists.atView(lib.view);
+  if (!p) { bar.hidden = true; return; }
+  const trail = Playlists.trail(p), kids = Playlists.kids(p), miss = Playlists.missing(p), tr = Playlists.tracks(p), compat = lib.order === 'compat';
+  const grp = p.path != null ? (p.dev || 'PC') + ' › Cartelle' : Playlists.group(p) ? (p.dev ? p.dev + ' › ' : '') + Playlists.SRC[p.src] : '';
+  const can = p.path == null && !p.dev, wait = compat ? tr.filter(t => !t.a && t.status !== 'errore').length : 0;
+  const sorted = !compat && lib.sort.k !== 'idx';
   bar.hidden = false;
-  bar.innerHTML = `<b class="plname" title="Doppio clic per rinominare">${escapeHtml(p.name)}</b><span class="hint">${p.keys.length} brani${miss ? ` · ${miss} non trovati in libreria (aggiungi la cartella che li contiene)` : ''}${p.src ? ' · ' + escapeHtml(p.src) : ''}</span><div class="spacer"></div>` +
-    `<button data-pla="order" title="L'Automix suona la playlist nell'ordine in cui la vedi">▶ Automix in ordine</button><button data-pla="compat" title="L'Automix riordina i brani per BPM e tonalità">▶ Automix per compatibilità</button><button data-pla="queue">+ In coda</button><button data-pla="del" title="Elimina la playlist (i brani restano in libreria)">Elimina</button>`;
+  bar.innerHTML = `<div class="crumbs">${grp ? `<span>${escapeHtml(grp)}</span><i>›</i>` : ''}${trail.slice(0, -1).map(n => `<button data-go="${escapeHtml(Playlists.viewOf(n))}">${escapeHtml(n.name)}</button><i>›</i>`).join('')}<b class="plname"${can ? ' title="Doppio clic per rinominare"' : ''}>${escapeHtml(p.name)}</b><span class="hint">${tr.length} brani${miss ? ` · ${miss} non trovati` : ''}</span></div>` +
+    `<div class="spacer"></div>` +
+    (tr.length > 1 ? `<div class="seg mini" title="La tabella mostra i brani nell'ordine in cui li suona l'Automix"><button data-pla="pl" class="${!compat && !sorted ? 'on' : ''}">${p.folder ? 'Ordine originale' : 'Ordine playlist'}</button><button data-pla="compat" class="${compat ? 'on' : ''}">Per compatibilità</button></div><button data-pla="play" title="Suona i brani dall'1 in poi, nell'ordine che vedi qui sotto">▶ Avvia Automix</button>` : '') +
+    (tr.length ? '<button data-pla="queue">+ In coda</button>' : '') +
+    (p.dev || p.path != null ? `<button data-pla="copy" title="Crea una copia modificabile tra le tue playlist">Copia tra le mie</button>` : '') +
+    (can ? `<button data-pla="del" title="${p.folder && Playlists.own(p) ? 'Elimina la cartella: le playlist dentro restano' : 'I brani restano in libreria'}">Elimina</button>` : '') +
+    (kids.length ? `<div class="subs">${kids.map(k => `<button data-go="${escapeHtml(Playlists.viewOf(k))}">${k.folder || Playlists.kids(k).length ? Playlists.IC.fd : Playlists.IC.pl}<span>${escapeHtml(k.name)}</span></button>`).join('')}</div>` : '') +
+    (wait ? `<div class="subs hint">${wait} brani ancora in analisi: finiscono in fondo e prendono posto appena pronti</div>` : '');
 }
 function setLibView(v) {
+  if (v !== lib.view && Playlists.atView(v)) { lib.order = 'pl'; lib.sort = { k: 'idx', dir: 1 }; } // ogni playlist si apre nel suo ordine
   lib.view = v;
-  $$('#sideNav [data-lv]').forEach(x => x.classList.toggle('on', x.dataset.lv === v));
-  const p = v.startsWith('pl:') ? Playlists.byId(v.slice(3)) : null;
-  if (p) { Playlists.active = p.id; Analyzer.bump(Playlists.tracks(p)); }
-  const b = $(`#sideNav [data-lv="${v}"]`);
-  $('#libViewLabel').textContent = p ? 'Playlist' : b ? b.textContent : '';
+  const p = Playlists.atView(v);
+  if (p) { if (Playlists.editable(p)) Playlists.active = p.id; Analyzer.bump(Playlists.tracks(p)); Playlists.wakeView(p); }
+  let b = null; $$('#sideNav [data-lv]').forEach(x => { const on = x.dataset.lv === v; x.classList.toggle('on', on); if (on) b = x; });
+  if (b && b.hasAttribute('aria-expanded')) Playlists.renderSide();
+  $('#libViewLabel').textContent = p ? (p.folder ? 'Cartella' : 'Playlist') : b ? b.textContent : '';
   updateLibHeader(); renderLibrary();
 }
 
@@ -615,24 +901,21 @@ const Rekordbox = {
       for (const d of [decks.A, decks.B]) if (d.track === t) { d.hot = hot.slice(); updateDeckUI(d); }
       renderRow(t);
     }
-    // playlist (anche dentro le cartelle): chiavi dei brani trovati, nell'ordine di rekordbox
-    let nPl = 0;
-    const walk = (node, path) => {
+    // playlist e cartelle, con la stessa struttura e lo stesso ordine di rekordbox
+    const items = []; let nPl = 0, seq = 0;
+    const walk = (node, parent) => {
       for (const ch of node.children) {
         if (ch.tagName !== 'NODE') continue;
-        const name = ch.getAttribute('Name') || '';
-        if (ch.getAttribute('Type') === '0') walk(ch, name === 'ROOT' ? '' : (path ? path + ' / ' : '') + name);
-        else {
-          const keys = [];
-          for (const tr of ch.querySelectorAll('TRACK')) { const r = rbTracks.get(tr.getAttribute('Key')); if (r && r.t) keys.push(r.t.key); else if (r) keys.push('rb-missing|' + r.info.name); }
-          const full = (path ? path + ' / ' : '') + name;
-          const old = Playlists.list.find(p => p.src === 'rekordbox' && p.name === full);
-          if (old) old.keys = keys; else Playlists.create(full, keys, 'rekordbox');
-          nPl++;
-        }
+        const name = ch.getAttribute('Name') || '', folder = ch.getAttribute('Type') === '0';
+        if (folder && name === 'ROOT' && parent == null) { walk(ch, null); continue; }
+        const it = { id: ++seq, parent, name, folder, keys: [] }; items.push(it);
+        if (folder) { walk(ch, it.id); continue; }
+        for (const tr of ch.children) { const r = tr.tagName === 'TRACK' && rbTracks.get(tr.getAttribute('Key')); if (r) it.keys.push(r.t ? r.t.key : 'rb-missing|' + r.info.name); }
+        nPl++;
       }
     };
-    const root = doc.querySelector('PLAYLISTS > NODE'); if (root) walk(root, '');
+    const root = doc.querySelector('PLAYLISTS > NODE'); if (root) walk(root, null);
+    Playlists.importTree('rekordbox', '', items);
     Playlists.save(); Playlists.renderSide(); updateLibHeader(); renderLibrary();
     const tot = rbTracks.size;
     toast(`rekordbox: ${nPl} playlist, ${matched}/${tot} brani trovati in libreria, ${cues} hot cue, ${mem} cue, ${grids} griglie`, 6000);
@@ -642,12 +925,21 @@ const Rekordbox = {
 
 // ---------- import da altri software: VirtualDJ, Serato, m3u (rekordbox sopra) ----------
 const DJImport = {
+  // brano di un database: prima per percorso esatto sulla chiavetta (due file possono avere lo stesso nome), poi per nome
+  finder() {
+    const by = this.byName(), paths = new Map(); for (const t of lib.tracks) for (const d of (t.usb && t.dirs) || []) paths.set((d ? d + '/' : '').toLowerCase() + t.name.toLowerCase(), t);
+    return (path, name) => {
+      const parts = []; for (const x of String(path || '').replace(/\\/g, '/').split('/')) { if (x === '..') parts.pop(); else if (x && x !== '.') parts.push(x.toLowerCase()); }
+      return paths.get(parts.join('/')) || by.get(name);
+    };
+  },
+  key(t, name) { return t ? t.key : 'rb-missing|' + name; },
   base(p) { let n = String(p || '').split(/[\\/]/).pop(); try { n = decodeURIComponent(n); } catch (e) { } return n.toLowerCase(); },
   byName() { const m = new Map(); for (const t of lib.tracks) m.set(t.name.toLowerCase(), t); return m; },
   // salva una playlist: brani trovati come chiavi, quelli assenti in attesa (si agganciano quando li aggiungi)
   pl(name, names, src) {
     const by = this.byName(), keys = names.map(n => { const t = by.get(n); return t ? t.key : 'rb-missing|' + n; });
-    const old = Playlists.list.find(p => p.src === src && p.name === name);
+    const old = Playlists.list.find(p => p.src === src && !p.dev && p.name === name);
     if (old) old.keys = keys; else Playlists.create(name, keys, src);
     return keys.filter(k => !k.startsWith('rb-missing|')).length;
   },
@@ -659,11 +951,11 @@ const DJImport = {
     return n;
   },
   async importFiles(files) {
-    const out = [];
+    const out = [], crates = [];
     for (const f of files) {
       const ext = (f.name.split('.').pop() || '').toLowerCase();
       try {
-        if (ext === 'crate') out.push(this.serato(f.name, new Uint8Array(await f.arrayBuffer())));
+        if (ext === 'crate') crates.push([f.name, new Uint8Array(await f.arrayBuffer())]);
         else if (ext === 'db' || ext === 'sqlite') out.push(await EngineDJ.importFile(f));
         else {
           const txt = await f.text();
@@ -675,6 +967,7 @@ const DJImport = {
         }
       } catch (e) { console.warn(e); out.push({ msg: `${f.name}: non riesco a leggerlo${e && e.message ? " (" + e.message + ")" : ""}` }); }
     }
+    if (crates.length) { try { out.push(this.serato(crates, '')); } catch (e) { console.warn(e); out.push({ msg: 'Serato: crate non leggibili' }); } }
     Playlists.save(); Playlists.renderSide(); updateLibHeader(); renderLibrary();
     if (out.length) toast(out.map(o => o.msg).join(' · '), 7000);
     return out;
@@ -708,22 +1001,34 @@ const DJImport = {
     return { msg: `"${name}": ${found}/${names.length} brani` };
   },
   // crate di Serato: blocchi [tag 4 byte][lunghezza 4 byte]; i percorsi stanno in otrk > ptrk, in UTF-16 big endian
-  serato(fname, b) {
-    const names = [], dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  cratePaths(b) {
+    const out = [], dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
     const tag = (i) => String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]);
     const u16 = (i, n) => { let s = ''; for (let k = 0; k + 1 < n; k += 2) s += String.fromCharCode(dv.getUint16(i + k)); return s; };
     const walk = (i, end) => {
       while (i + 8 <= end) {
         const t = tag(i), n = dv.getUint32(i + 4), body = i + 8;
         if (t === 'otrk') walk(body, Math.min(end, body + n));
-        else if (t === 'ptrk') names.push(this.base(u16(body, n)));
+        else if (t === 'ptrk') out.push(u16(body, n));
         i = body + n;
       }
     };
-    walk(0, b.length);
-    const name = fname.replace(/\.crate$/i, '').replace(/%%/g, ' / ');
-    const found = this.pl(name, names, 'serato');
-    return { msg: `Serato "${name}": ${found}/${names.length} brani` };
+    walk(0, b.length); return out;
+  },
+  // i sotto-crate hanno il percorso nel nome del file: "Trap%%Club.crate" sta dentro "Trap"
+  serato(files, dev) {
+    const find = this.finder(), items = new Map(); let n = 0, found = 0, tot = 0;
+    const node = (path) => {
+      const id = path.join('%%'); if (items.has(id)) return items.get(id);
+      const parent = path.length > 1 ? node(path.slice(0, -1)).id : null;
+      const it = { id, parent, name: path[path.length - 1], folder: true, keys: [] }; items.set(id, it); return it;
+    };
+    for (const [fname, bytes] of files.slice().sort((x, y) => x[0].localeCompare(y[0], 'it', { numeric: true }))) {
+      const it = node(fname.replace(/\.crate$/i, '').split('%%')); it.folder = false; n++;
+      it.keys = this.cratePaths(bytes).map(p => { const nm = this.base(p), t = find(p, nm); tot++; if (t) found++; return this.key(t, nm); });
+    }
+    Playlists.importTree('serato', dev, Playlists.sortTree([...items.values()]));
+    return { msg: `Serato: ${n} crate, ${found}/${tot} brani` };
   }
 };
 function saveTrackMeta(t) { DB.put('meta', t.key, { bpmMult: t.bpmMult || 1, hot: t.hot || null, cue: t.cue != null ? t.cue : null, grid: t.grid || null }); }
@@ -811,14 +1116,15 @@ const EngineDJ = {
     const bl = (m[1].off - m[0].off) / sr / Math.max(1, m[1].beat - m[0].beat); if (!(bl > 0.2 && bl < 1.5)) return null;
     return { bpm: 60 / bl, first: m[0].off / sr - m[0].beat * bl };
   },
-  async importFile(file) {
+  async importFile(file, dev = '') {
     const db = SQLiteRO.open(await file.arrayBuffer());
     const tracks = db.select('Track'); if (!tracks) throw new Error('nessuna tabella Track');
     const perf = new Map(); for (const p of db.select('PerformanceData') || []) perf.set(p.trackId, p);
-    const by = DJImport.byName(), eng = new Map(); let matched = 0, cues = 0, grids = 0;
+    const find = DJImport.finder(), eng = new Map(), orig = new Map(); let matched = 0, cues = 0, grids = 0;
     for (const r of tracks) {
-      const name = DJImport.base(r.filename || r.path); eng.set(r.id, name);
-      const t = by.get(name); if (!t) continue; matched++;
+      const name = DJImport.base(r.filename || r.path), t = find('Engine Library/' + (r.path || ''), name), key = DJImport.key(t, name); eng.set(r.id, key);
+      if (r.originDatabaseUuid) orig.set(r.originDatabaseUuid + '|' + r.originTrackId, key);
+      if (!t) continue; matched++;
       if (r.title && t.title === parseName(t.name).title) t.title = r.title; if (r.artist && !t.artist) t.artist = r.artist;
       const p = perf.get(r.id) || r; // Engine 2/3: tabella a parte; Engine 1.x: colonne nella stessa tabella
       const sr = this.sr(await this.unz(p.trackData)) || r.sampleRate || 44100;
@@ -827,17 +1133,29 @@ const EngineDJ = {
       const g = this.grid(await this.unz(p.beatData)); if (g) { t.grid = g; grids++; saveTrackMeta(t); refreshGrid(t); }
       renderRow(t);
     }
-    // playlist: elenco collegato (nextEntityId), cartelle con parentListId
-    const lists = db.select('Playlist') || [], ents = db.select('PlaylistEntity') || []; let nPl = 0;
-    const byId = new Map(lists.map(l => [l.id, l])), full = (l) => { const parts = []; let x = l, g = 0; while (x && g++ < 20) { parts.unshift(x.title); x = byId.get(x.parentListId); } return parts.join(' / '); };
-    for (const l of lists) {
-      const es = ents.filter(e => e.listId === l.id); if (!es.length) continue;
-      const m = new Map(es.map(e => [e.id, e])), nexts = new Set(es.map(e => e.nextEntityId));
-      let cur = es.find(e => !nexts.has(e.id)); const ord = []; const seen = new Set();
-      while (cur && !seen.has(cur.id)) { seen.add(cur.id); ord.push(cur); cur = m.get(cur.nextEntityId); }
-      if (ord.length < es.length) for (const e of es) if (!seen.has(e.id)) ord.push(e);
-      DJImport.pl(full(l), ord.map(e => eng.get(e.trackId)).filter(Boolean), 'engine'); nPl++;
-    }
+    // playlist: cartelle con parentListId; l'ordine (playlist e brani) è un elenco collegato: nextListId / nextEntityId
+    const ents = new Map(); let nPl = 0;
+    const info = (db.select('Information') || [])[0], uuid = info && info.uuid;
+    for (const e of db.select('PlaylistEntity') || []) { if (!ents.has(e.listId)) ents.set(e.listId, []); ents.get(e.listId).push(e); }
+    // Engine lascia nel database resti di playlist non più salvate (isPersisted = 0) e vuote: la console non le mostra
+    let lists = db.select('Playlist') || [], cut = true;
+    while (cut) { const n = lists.length, par = new Set(lists.map(l => l.parentListId)); lists = lists.filter(l => l.isPersisted !== 0 || ents.has(l.id) || par.has(l.id)); cut = lists.length < n; }
+    const chain = (arr, next) => {
+      const m = new Map(arr.map(x => [x.id, x])), nexts = new Set(arr.map(x => x[next])), seen = new Set(), out = [];
+      const run = (x) => { while (x && !seen.has(x.id)) { seen.add(x.id); out.push(x); x = m.get(x[next]); } };
+      for (const x of arr) if (!nexts.has(x.id)) run(x);
+      for (const x of arr) run(x);
+      return out;
+    };
+    const kids = new Map(); for (const l of lists) { const p = l.parentListId || 0; if (!kids.has(p)) kids.set(p, []); kids.get(p).push(l); }
+    const items = lists.map(l => {
+      // un brano copiato da un altro database (il PC) è indicato con l'id che aveva là
+      const keys = chain(ents.get(l.id) || [], 'nextEntityId').map(e => (e.databaseUuid && e.databaseUuid !== uuid && orig.get(e.databaseUuid + '|' + e.trackId)) || eng.get(e.trackId)).filter(Boolean);
+      const folder = !keys.length && kids.has(l.id); if (!folder) nPl++;
+      return { id: l.id, parent: l.parentListId || null, name: l.title || '', folder, keys };
+    });
+    const rank = new Map(); for (const arr of kids.values()) chain(arr, 'nextListId').forEach((l, i) => rank.set(l.id, i));
+    Playlists.importTree('engine', dev, items.sort((x, y) => rank.get(x.id) - rank.get(y.id)));
     return { msg: `Engine DJ: ${nPl} playlist, ${matched}/${tracks.length} brani in libreria, ${cues} hot cue, ${grids} griglie` };
   }
 };
@@ -901,7 +1219,7 @@ const Analyzer = {
       DB.put('ana', t.key, r);
       for (const d of [decks.A, decks.B]) if (d.track === t) { d.a = gridView(t); d.renderOverview(); updateDeckUI(d); }
     } catch (e) { console.error(e); t.status = 'errore'; }
-    this._done = (this._done || 0) + 1; renderRow(t); updateCounts(); Mashup.refreshIfFollowing();
+    this._done = (this._done || 0) + 1; renderRow(t); Playlists.reorderSoon(); updateCounts(); Mashup.refreshIfFollowing();
   }
 };
 function updateAnaStatus() {
@@ -922,8 +1240,8 @@ function libFiltered() {
   const q = lib.q.trim().toLowerCase();
   let arr = lib.tracks.slice();
   const view = lib.view || 'all';
-  const plv = view.startsWith('pl:') ? Playlists.byId(view.slice(3)) : null;
-  if (plv) arr = Playlists.tracks(plv);
+  const plv = Playlists.atView(view); lib.pos = null;
+  if (plv) arr = Playlists.shown(plv);
   if (view === 'played') arr = arr.filter(t => Automix.played.has(t.id) || t.wasPlayed);
   if (view === 'usb') arr = arr.filter(t => t.usb);
   if (view === 'A' || view === 'B') {
@@ -947,7 +1265,10 @@ function libFiltered() {
     });
   }
   const { k, dir } = lib.sort;
-  if (plv && k === 'idx') return arr;
+  if (plv) return arr; // già nell'ordine scelto (Playlists.shown)
+  return sortTracks(arr, k, dir);
+}
+function sortTracks(arr, k, dir) {
   const val = (t) => k === 'idx' ? t.id : k === 'title' ? t.title.toLowerCase() : k === 'artist' ? t.artist.toLowerCase() : k === 'bpm' ? trackBpm(t) : k === 'key' ? (t.a ? t.a.key.camelotNum * 2 + (t.a.key.camelotLetter === 'B' ? 1 : 0) : 99) : k === 'energy' ? (t.a ? t.a.energy : 0) : (t.a ? t.a.duration : 0);
   arr.sort((x, y) => { const a = val(x), b = val(y); return (a < b ? -1 : a > b ? 1 : 0) * dir; });
   return arr;
@@ -955,10 +1276,10 @@ function libFiltered() {
 function rowHtml(t) {
   const a = t.a;
   const st = t.status === 'pronto' ? '' : `<span class="status ${t.status === 'errore' ? 'err' : ''}">${t.status}</span>`;
-  return `<td class="num">${t.id}</td><td title="${escapeHtml(t.name)}">${escapeHtml(t.title)} ${st}</td><td>${escapeHtml(t.artist)}</td>` +
+  return `<td class="num">${lib.pos && lib.pos.get(t.id) || t.id}</td><td title="${escapeHtml(t.name)}">${escapeHtml(t.title)} ${st}</td><td>${escapeHtml(t.artist)}</td>` +
     `<td class="num">${a ? trackBpm(t).toFixed(1) : '--'}</td><td>${a ? keyChip(a.key.camelotNum, a.key.camelotLetter) : '--'}</td>` +
     `<td class="num">${a ? a.energy : '--'}</td><td class="num">${a ? fmtDur(a.duration) : '--'}</td>` +
-    `<td class="act"><button data-act="A">A</button> <button data-act="B">B</button> <button data-act="Q" title="Aggiungi alla scaletta Automix">+Q</button> <button data-act="M" title="Mostra con quali brani si abbina meglio (BPM e tonalità)">Abbina</button> ${(lib.view || '').startsWith('pl:') ? '<button data-act="up" title="Sposta su">↑</button> <button data-act="down" title="Sposta giù">↓</button> <button data-act="PX" title="Togli dalla playlist">−</button>' : '<button data-act="P" title="Aggiungi alla playlist attiva (o trascina il brano su una playlist)">+P</button> <button data-act="X" title="Togli dalla libreria">✕</button>'}</td>`;
+    `<td class="act"><button data-act="A">A</button> <button data-act="B">B</button> <button data-act="Q" title="Aggiungi alla scaletta Automix">+Q</button> <button data-act="M" title="Mostra con quali brani si abbina meglio (BPM e tonalità)">Abbina</button> ${Playlists.editable(Playlists.atView(lib.view)) ? '<button data-act="up" title="Sposta su">↑</button> <button data-act="down" title="Sposta giù">↓</button> <button data-act="PX" title="Togli dalla playlist">−</button>' : '<button data-act="P" title="Aggiungi alla playlist attiva (o trascina il brano su una playlist)">+P</button> <button data-act="X" title="Togli dalla libreria">✕</button>'}</td>`;
 }
 function renderLibrary() {
   const body = $('#libBody'); body.innerHTML = '';
@@ -2206,10 +2527,43 @@ const Settings = {
     if (window.decks && decks.A) for (const d of [decks.A, decks.B]) { d.renderOverview && d.renderOverview(); const cv = $('#wave' + d.id); if (cv) cv._k = null; }
   },
   fxEnabled(id) { return !this.s || !this.s.fxOff.includes(id); },
-  open(sec) { $('#settings').hidden = false; this.sec = sec || this.sec || 'look'; this.render(); },
+  open(sec) { this.prof = null; $('#settings').hidden = false; this.sec = sec || this.sec || 'look'; this.render(); },
   close() { $('#settings').hidden = true; },
   seg(key, opts) { return `<div class="seg st-seg" data-k="${key}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(this.s[key]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`; },
   row(label, ctl, hint) { return `<div class="st-row"><div class="st-l"><b>${label}</b>${hint ? `<span>${hint}</span>` : ''}</div><div class="st-c">${ctl}</div></div>`; },
+  // ----- profilo DJ: si prova qui (prof = bozza) e vale solo dopo "Salva" -----
+  prof: null,
+  profHtml() {
+    const cur = Profile.get(); this.prof = this.prof || { name: cur.name, photo: cur.photo };
+    const d = this.prof;
+    return `<form class="pf" id="pfForm">
+      <div class="pf-top"><button type="button" class="pf-big" data-pf="file" title="Carica una foto" aria-label="Carica una foto">${Profile.avatar(d, 'xl')}</button>
+        <div class="pf-f"><label for="pfName">Nome da DJ</label><input id="pfName" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Come ti chiami in consolle" value="${escapeHtml(d.name)}"><small>Nome e foto li vedono gli altri DJ nella jam.</small></div></div>
+      <div class="pf-grid" role="group" aria-label="Avatar pronti">${MMAvatars.list.map((a, i) => `<button type="button" class="pf-av" data-pfav="${i}" title="${a.name}" aria-label="${a.name}"><img alt="" src="${a.src}"></button>`).join('')}
+        <button type="button" class="pf-av pf-up" data-pf="file" title="Carica una foto" aria-label="Carica una foto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 19h14"/></svg></button></div>
+      <div class="pf-act"><span class="pf-msg" id="pfMsg" role="status"></span><button type="button" class="ghost" data-pf="undo">Annulla</button><button class="primary" id="pfSave">Salva</button></div></form>`;
+  },
+  // aggiorna solo quello che cambia, così la foto grande può sfumare da una all'altra
+  profPaint() {
+    const f = $('#pfForm'); if (!f || !this.prof) return;
+    const cur = Profile.get(), d = this.prof, dirty = d.name.trim() !== cur.name || d.photo !== cur.photo;
+    const big = f.querySelector('.pf-big'), next = Profile.avatar(d, 'xl');
+    if (big._k !== next) { const first = big._k === undefined; big._k = next; big.innerHTML = next; if (!first) { big.classList.remove('swap'); void big.offsetWidth; big.classList.add('swap'); } }
+    f.querySelectorAll('[data-pfav]').forEach(b => { const on = MMAvatars.list[+b.dataset.pfav].src === d.photo; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    f.classList.toggle('dirty', dirty); $('#pfSave').disabled = !dirty; f.querySelector('[data-pf="undo"]').disabled = !dirty;
+    if (dirty) this.profMsg('');
+  },
+  profMsg(t, cls) { const m = $('#pfMsg'); if (m) { m.textContent = t; m.className = 'pf-msg ' + (cls || ''); } },
+  async profSave() {
+    if (!this.prof || $('#pfSave').disabled) return;
+    const p = { name: this.prof.name.trim().slice(0, 40), photo: this.prof.photo }, wait = Profile.save(p);
+    this.prof = p; this.profPaint(); this.profMsg('Salvo…');
+    const r = await wait; this.profPaint();
+    if (this.prof !== p) return;   // nel frattempo hai ricominciato a modificare
+    if (r === 'account') this.profMsg('Salvato, anche sul tuo account', 'ok');
+    else if (r === 'wait') this.profMsg('Salvato qui. Arriva sull\'account quando torna la rete.', 'warn');
+    else this.profMsg('Salvato su questo computer', 'ok');
+  },
   render() {
     const box = $('#settings .st-body'); if (!box || $('#settings').hidden) return;
     $$('#settings .st-nav button').forEach(b => b.classList.toggle('on', b.dataset.sec === this.sec));
@@ -2233,12 +2587,14 @@ const Settings = {
         <div class="st-actions"><button data-fxall="1">Tutti</button><button data-fxall="blend">Solo blend</button><button data-fxall="fx">Solo effetti</button></div>`;
     } else if (this.sec === 'account') {
       const st = window.MixMafiaLicense ? MixMafiaLicense.state : { tier: PLAN.tier };
-      h += `<h3>Account</h3>`;
-      h += this.row('Piano', `<span class="st-plan ${st.tier === 'free' ? '' : 'pro'}">${st.tier === 'free' ? 'Free' : 'Pro'}${st.license && st.license.until ? ' · fino al ' + new Date(st.license.until * 1000).toLocaleDateString('it-IT') : ''}</span>`);
+      const L = window.MixMafiaLicense;
+      h += `<h3>Account</h3>${this.profHtml()}<div class="st-rows">`;
+      if (L && !L.linked) h += this.row('Accesso', `<button data-pf="link">Collega account</button>`, 'Così il profilo ti segue su ogni computer');
+      h += this.row('Piano', `<span class="st-plan ${st.tier === 'free' ? '' : 'pro'}">${st.tier === 'free' ? 'Free' : 'Pro'}${st.license && st.license.until ? ' · fino al ' + new Date(st.license.until * 1000).toLocaleDateString('it-IT') : ''}</span>${L && L.linked ? '<button class="ghost" data-pf="bill">Fatturazione</button>' : ''}`);
       h += this.row('Codice', `<div class="st-code"><input id="stCode" placeholder="Inserisci codice" autocomplete="off" spellcheck="false" maxlength="40"><button class="primary" id="stCodeGo">Attiva</button></div><div class="st-msg" id="stCodeMsg"></div>`, 'Hai ricevuto un codice? Attiva qui il Pro');
-      h += this.row('Il tuo stile', `<label class="toggle"><input type="checkbox" id="stLearn" ${SetMemory.on ? 'checked' : ''}><span class="sw"></span>${SetMemory.data.n ? SetMemory.data.n + ' mix imparati' : 'ancora nessun mix'}</label>`, 'L\'Automix impara dai tuoi mix a mano');
+      h += this.row('Il tuo stile', `<label class="toggle"><input type="checkbox" id="stLearn" ${SetMemory.on ? 'checked' : ''}><span class="sw"></span>${SetMemory.data.n ? SetMemory.data.n + ' mix imparati' : 'ancora nessun mix'}</label>`, 'L\'Automix impara dai tuoi mix a mano') + '</div>';
     }
-    box.innerHTML = h;
+    box.innerHTML = h; this.profPaint();
   },
   async redeem() {
     const inp = $('#stCode'), msg = $('#stCodeMsg'), code = (inp.value || '').trim().toUpperCase().replace(/\s+/g, '');
@@ -2260,7 +2616,15 @@ const Settings = {
     ov.addEventListener('click', (e) => {
       if (e.target === ov || e.target.closest('.st-close')) return this.close();
       const t = e.target;
-      const nav = t.closest('.st-nav button'); if (nav) { this.sec = nav.dataset.sec; return this.render(); }
+      const nav = t.closest('.st-nav button'); if (nav) { this.sec = nav.dataset.sec; this.prof = null; return this.render(); }
+      const av = t.closest('[data-pfav]'); if (av) { this.prof = { ...this.prof, photo: MMAvatars.list[+av.dataset.pfav].src }; return this.profPaint(); }
+      const pf = t.closest('[data-pf]'); if (pf) {
+        const a = pf.dataset.pf;
+        if (a === 'file') return Profile.choose().then(src => { if (src && this.prof) { this.prof = { ...this.prof, photo: src }; this.profPaint(); } });
+        if (a === 'undo') { this.prof = Profile.get(); $('#pfName').value = this.prof.name; return this.profPaint(); }
+        if (a === 'link') return MixMafiaLicense.link();
+        if (a === 'bill') return MixMafiaLicense.openAccount('#fatturazione');
+      }
       const sg = t.closest('.st-seg button'); if (sg) { const k = sg.parentNode.dataset.k; if (k === 'bg' && sg.dataset.v === 'image' && !this.bgUrl) { this.s.bg = 'image'; this.render(); return $('#stBgInput').click(); } return this.set(k, sg.dataset.v); }
       const pal = t.closest('[data-pal]'); if (pal) { this.s.a = ''; this.s.b = ''; return this.set('pal', pal.dataset.pal); }
       const lg = t.closest('[data-logo]'); if (lg) return this.set('logo', lg.dataset.logo);
@@ -2275,7 +2639,8 @@ const Settings = {
       if (t.id === 'stCoach') { if (Coach.on !== t.checked) Coach.toggle(); }
       if (t.id === 'stLearn') { SetMemory.on = t.checked; localStorage.setItem('mmLearn', t.checked ? '1' : '0'); const a = $('#amLearn'); if (a) a.checked = t.checked; }
     });
-    ov.addEventListener('input', (e) => { const t = e.target; if (t.dataset.col) { this.s[t.dataset.col] = t.value; this.save(); } });
+    ov.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.id === 'pfForm') this.profSave(); });
+    ov.addEventListener('input', (e) => { const t = e.target; if (t.id === 'pfName') { this.prof = { ...this.prof, name: t.value }; return this.profPaint(); } if (t.dataset.col) { this.s[t.dataset.col] = t.value; this.save(); } });
     ov.addEventListener('keydown', (e) => { if (e.target.id === 'stCode' && e.key === 'Enter') this.redeem(); e.stopPropagation(); if (e.key === 'Escape') this.close(); });
     $('#stBgInput').onchange = async (e) => {
       const f = e.target.files[0]; if (!f) return;
@@ -2283,7 +2648,10 @@ const Settings = {
       await DB.put('meta', '__bgimg', f); if (this.bgUrl) URL.revokeObjectURL(this.bgUrl); this.bgUrl = URL.createObjectURL(f);
       this.set('bg', 'image'); e.target.value = '';
     };
-    document.addEventListener('mm:plan', () => this.render());
+    // il piano si ricontrolla ogni volta che torni sulla finestra: non deve ridisegnare i campi mentre scrivi
+    document.addEventListener('mm:plan', () => { if (!ov.contains(document.activeElement) || document.activeElement.tagName !== 'INPUT') this.render(); });
+    // profilo cambiato altrove (sito, scheda Collega): si vede subito, se qui non stai modificando
+    document.addEventListener('mm:me', () => { const f = $('#pfForm'); if (!f) return; if (!f.classList.contains('dirty')) { const p = Profile.get(); this.prof = p; if (document.activeElement !== $('#pfName')) $('#pfName').value = p.name; } this.profPaint(); });
   }
 };
 
@@ -2585,10 +2953,10 @@ const RekordboxPdb = {
     return res;
   },
   // importa nel MixMafia: brani abbinati per nome file; readFile(percorso) legge i file ANLZ dalla chiavetta
-  async import(buf, readFile) {
-    const db = this.parse(buf), by = DJImport.byName(); let matched = 0, cues = 0, grids = 0;
+  async import(buf, readFile, dev = '') {
+    const db = this.parse(buf), find = DJImport.finder(), keys = new Map(); let matched = 0, cues = 0, grids = 0;
     for (const r of db.tracks.values()) {
-      const t = by.get(DJImport.base(r.file || r.path)); if (!t) continue; matched++;
+      const nm = DJImport.base(r.file || r.path), t = find(r.path, nm); keys.set(r.id, DJImport.key(t, nm)); if (!t) continue; matched++;
       if (r.title && t.title === parseName(t.name).title) t.title = r.title; if (r.artist && !t.artist) t.artist = r.artist;
       if (!r.anlz || !readFile) { renderRow(t); continue; }
       let a = null; try { a = this.anlz(await readFile(r.anlz)); } catch (e) { }
@@ -2601,12 +2969,10 @@ const RekordboxPdb = {
       }
       renderRow(t);
     }
-    const byId = new Map(db.lists.map(l => [l.id, l])), full = (l) => { const p = []; let x = l, g = 0; while (x && g++ < 20) { p.unshift(x.name); x = byId.get(x.parent); } return p.join(' / '); };
-    let nPl = 0;
-    for (const l of db.lists.filter(l => !l.folder).sort((x, y) => x.sort - y.sort)) {
-      const es = db.ents.filter(e => e.list === l.id).sort((x, y) => x.idx - y.idx); if (!es.length) continue;
-      DJImport.pl(full(l), es.map(e => db.tracks.get(e.track)).filter(Boolean).map(r => DJImport.base(r.file || r.path)), 'rekordbox'); nPl++;
-    }
+    const ents = new Map(); for (const e of db.ents) { if (!ents.has(e.list)) ents.set(e.list, []); ents.get(e.list).push(e); }
+    const uniq = [...new Map(db.lists.map(l => [l.id, l])).values()].sort((x, y) => x.sort - y.sort), nPl = uniq.filter(l => !l.folder).length;
+    Playlists.importTree('rekordbox', dev, uniq.map(l => ({ id: l.id, parent: l.parent || null, name: l.name, folder: l.folder,
+      keys: (ents.get(l.id) || []).sort((x, y) => x.idx - y.idx).map(e => keys.get(e.track)).filter(Boolean) })));
     return { msg: `rekordbox: ${nPl} playlist, ${matched}/${db.tracks.size} brani, ${cues} hot cue, ${grids} griglie`, playlists: nPl, matched, cues, grids };
   }
 };
@@ -2616,7 +2982,7 @@ const RekordboxPdb = {
 // Browser: la scegli una volta, MixMafia ricorda il permesso e la rilegge da sola alle aperture successive.
 // Si leggono i database (Engine m.db, rekordbox export.pdb + ANLZ); i brani restano sulla chiavetta (non copiati).
 const Usb = {
-  dev: null, busy: false, tracks: 0, SKIP: /^(\.|\$|System Volume Information$|RECYCLER$|PIONEER$|Engine Library$)/i,
+  dev: null, busy: false, tracks: 0, SKIP: /^(\.|\$|System Volume Information$|RECYCLER$|PIONEER$|Engine Library$|_Serato_)/i,
   supported() { return !!(window.mmUsb || window.showDirectoryPicker); },
   // adattatori: stessa interfaccia per la cartella del browser e per l'app desktop
   fromHandle(h) {
@@ -2646,16 +3012,16 @@ const Usb = {
       async bytes(rel) { return new Uint8Array(await A.read(root, rel)); }
     };
   },
-  // trova i brani audio sulla chiavetta (salta le cartelle di sistema e dei software DJ)
+  // tutti i brani audio della chiavetta con la loro cartella (salta le cartelle di sistema e dei software DJ)
   async index(fs) {
-    const out = new Map(), q = [['', 0]];
-    while (q.length && out.size < 20000) {
+    const out = [], q = [['', 0]];
+    while (q.length && out.length < 20000) {
       const [rel, depth] = q.shift(); let ents = [];
       try { ents = await fs.list(rel); } catch (e) { continue; }
       for (const e of ents) {
         const p = rel ? rel + '/' + e.name : e.name;
         if (e.dir) { if (depth < 8 && !this.SKIP.test(e.name)) q.push([p, depth + 1]); }
-        else if (AUDIO_EXT.test(e.name) && !e.name.startsWith('._')) { const k = e.name.toLowerCase(); if (!out.has(k)) out.set(k, { rel: p, info: e.size != null ? { size: e.size, mtime: e.mtime } : null }); }
+        else if (AUDIO_EXT.test(e.name) && !e.name.startsWith('._')) out.push({ rel: p, dir: rel, name: e.name.toLowerCase(), info: e.size != null ? { size: e.size, mtime: e.mtime } : null });
       }
     }
     return out;
@@ -2673,19 +3039,31 @@ const Usb = {
         if (eng) { try { const db = SQLiteRO.open(eng.buffer.slice(eng.byteOffset, eng.byteOffset + eng.byteLength)); for (const r of db.select('Track') || []) want.add(DJImport.base(r.filename || r.path)); } catch (e) { console.warn(e); } }
         if (pdb) { try { for (const r of RekordboxPdb.parse(pdb).tracks.values()) want.add(DJImport.base(r.file || r.path)); } catch (e) { console.warn(e); } }
       }
-      const files = [];
-      for (const [k, v] of idx) if (!want || want.has(k)) { try { files.push(await fs.file(v.rel, v.info)); } catch (e) { } if (files.length >= 5000) break; }
-      const added = await addFiles(files, { usb: fs.name, quiet: true });
-      const ks = new Set(files.map(f => f.name + '|' + f.size + '|' + f.lastModified)); for (const t of lib.tracks) if (ks.has(t.key)) t.usb = fs.name;
+      // Serato: i crate della chiavetta (_Serato_/Subcrates)
+      const crates = [];
+      try { for (const e of await fs.list('_Serato_/Subcrates')) if (!e.dir && /\.crate$/i.test(e.name)) { const b = await this.tryBytes(fs, '_Serato_/Subcrates/' + e.name); if (b) crates.push([e.name, b]); } } catch (e) { }
+      if (crates.length) { want = want || new Set(); for (const c of crates) { try { for (const p of DJImport.cratePaths(c[1])) want.add(DJImport.base(p)); } catch (e) { console.warn(e); } } }
+      // prima i brani delle playlist (analizzati subito), poi gli altri: si vedono nelle cartelle e si analizzano quando li apri
+      const files = [], dirs = new Map(), lazy = new Set();
+      if (want) idx.sort((x, y) => want.has(y.name) - want.has(x.name));
+      for (let i = 0; i < idx.length && i < 8000; i += 24) {
+        const got = await Promise.all(idx.slice(i, i + 24).map(async v => { try { return [v, await fs.file(v.rel, v.info)]; } catch (e) { return null; } }));
+        for (const g of got) if (g) { files.push(g[1]); dirs.set(g[1], [g[0].dir]); if (want && !want.has(g[0].name)) lazy.add(g[1]); }
+      }
+      await addFiles(files, { usb: fs.name, quiet: true, dirs, lazy });
       const msgs = [];
-      if (eng) { try { msgs.push((await EngineDJ.importFile(new Blob([eng]))).msg); } catch (e) { msgs.push('Engine DJ: database non leggibile'); console.warn(e); } }
-      if (pdb) { try { msgs.push((await RekordboxPdb.import(pdb, (p) => fs.bytes(p.replace(/^\/+/, '')))).msg); } catch (e) { msgs.push('rekordbox: database non leggibile'); console.warn(e); } }
-      Playlists.save(); Playlists.renderSide(); updateLibHeader();
+      if (eng) { try { msgs.push((await EngineDJ.importFile(new Blob([eng]), fs.name)).msg); } catch (e) { msgs.push('Engine DJ: database non leggibile'); console.warn(e); } }
+      if (pdb) { try { msgs.push((await RekordboxPdb.import(pdb, (p) => fs.bytes(p.replace(/^\/+/, '')), fs.name)).msg); } catch (e) { msgs.push('rekordbox: database non leggibile'); console.warn(e); } }
+      if (crates.length) { try { msgs.push(DJImport.serato(crates, fs.name).msg); } catch (e) { msgs.push('Serato: crate non leggibili'); console.warn(e); } }
+      Playlists.save();
       this.tracks = lib.tracks.filter(t => t.usb === fs.name).length;
       toast(`Chiavetta "${fs.name}": ${this.tracks} brani${msgs.length ? ' · ' + msgs.join(' · ') : (want ? '' : ' (nessun database Engine o rekordbox: aggiunti i brani delle cartelle)')}`, 8000);
       renderLibrary();
     } catch (e) { console.warn(e); toast('Non riesco a leggere la chiavetta'); }
     this.busy = false; this.render();
+    // prima volta con questa chiavetta: si apre la prima sorgente, le altre restano chiuse
+    { const g = ['engine', 'rekordbox', 'serato'].map(s => s + '|' + fs.name), n = g.find(x => Playlists.roots(x).length), key = n ? 'g:' + n : 'gd:' + fs.name; if (![...g.map(x => 'g:' + x), 'gd:' + fs.name].some(k => Playlists.open.has(k) || Playlists.open.has('!' + k))) Playlists.setOpen(key, true); }
+    Playlists.renderSide(); updateLibHeader();
   },
   // scollega: tolgo dalla libreria i brani della chiavetta (non quelli sui deck)
   detach(quiet) {
@@ -2693,11 +3071,15 @@ const Usb = {
     const keep = new Set([decks.A.track, decks.B.track]);
     lib.tracks = lib.tracks.filter(t => t.usb !== name || keep.has(t));
     Automix.queue = Automix.queue.filter(t => lib.tracks.includes(t)); Automix.renderQueue && Automix.renderQueue();
-    this.dev = null; this.tracks = 0; if (lib.view === 'usb') setLibView('all'); else renderLibrary();
+    this.dev = null; this.tracks = 0; { const n = Playlists.atView(lib.view); if (lib.view === 'usb' || (n && n.dev === name)) setLibView('all'); else renderLibrary(); }
+    Playlists.renderSide();
     updateCounts(); this.render(); if (!quiet) toast('Chiavetta scollegata');
   },
   async pick() {
-    if (window.mmUsb) { toast('Inserisci la chiavetta: MixMafia la trova da sola'); return; }
+    if (window.mmUsb) { // app desktop: la trova da sola; a mano si può indicare qualsiasi chiavetta o cartella
+      const d = window.mmUsb.pick ? await window.mmUsb.pick() : null; if (d) { if (this.dev) this.detach(true); await this.scan(this.fromDesktop(d.root, d.name)); }
+      return;
+    }
     let h; try { h = await window.showDirectoryPicker({ id: 'mm-usb', mode: 'read' }); } catch (e) { return; }
     DB.put('meta', '__usbHandle', h); this.saved = h; await this.scan(this.fromHandle(h));
   },
@@ -2712,8 +3094,8 @@ const Usb = {
     const ic = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h8v6H8z"/><path d="M6 9h12v8a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4z"/><path d="M10.5 5.5h0M13.5 5.5h0"/></svg>';
     if (msg) { el.innerHTML = `<button disabled>${ic}<span>${escapeHtml(msg)}</span></button>`; return; }
     if (this.dev) { el.innerHTML = `<div class="usbrow"><button data-lv="usb" class="${lib.view === 'usb' ? 'on' : ''}" title="Brani della chiavetta">${ic}<span>${escapeHtml(this.dev.name)}</span> <span class="cnt">${this.tracks}</span></button><button class="ib" id="usbOff" title="Scollega la chiavetta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l7 8H5z"/><path d="M5 17h14"/></svg></button></div>`; return; }
-    if (window.mmUsb) { el.innerHTML = `<div class="hint usbhint">${ic}Inserisci una chiavetta Engine o rekordbox</div>`; return; }
-    el.innerHTML = this.saved ? `<button id="usbGo" title="Rileggi la chiavetta scelta l'ultima volta">${ic}<span>Ricollega "${escapeHtml(this.saved.name)}"</span></button>` : `<button id="usbGo" title="Scegli la chiavetta (o la cartella) con Engine Library o PIONEER: la prossima volta si ricollega da sola">${ic}<span>Collega chiavetta</span></button>`;
+    if (window.mmUsb) { el.innerHTML = `<button id="usbGo" title="La chiavetta con Engine DJ, rekordbox o Serato si collega da sola. Se non la vedi, clicca e scegli tu la chiavetta o la cartella">${ic}<span>Collega chiavetta</span></button>`; return; }
+    el.innerHTML = this.saved ? `<button id="usbGo" title="Rileggi la chiavetta scelta l'ultima volta">${ic}<span>Ricollega "${escapeHtml(this.saved.name)}"</span></button>` : `<button id="usbGo" title="Scegli la chiavetta (o una cartella): la prossima volta si ricollega da sola">${ic}<span>Collega chiavetta</span></button>`;
   },
   async init() {
     const el = $('#usbBox'); if (!el) return;
@@ -2859,21 +3241,21 @@ function init() {
   $('#fileInput').onchange = (e) => { addFiles(e.target.files); e.target.value = ''; };
   $('#folderInput').onchange = (e) => { addFiles(e.target.files); e.target.value = ''; };
   $('#search').oninput = (e) => { lib.q = e.target.value; renderLibrary(); };
-  $('#bpmRange').onchange = () => { lib.tracks.forEach(t => { t.a = null; Analyzer.enqueue(t); }); toast('Rianalisi con il nuovo intervallo BPM'); };
-  $$('th[data-sort]').forEach(th => th.onclick = () => { const k = th.dataset.sort; lib.sort = { k, dir: lib.sort.k === k ? -lib.sort.dir : 1 }; renderLibrary(); });
+  $('#bpmRange').onchange = () => { lib.tracks.forEach(t => { if (t.lazy) return; t.a = null; Analyzer.enqueue(t); }); toast('Rianalisi con il nuovo intervallo BPM'); };
+  $$('th[data-sort]').forEach(th => th.onclick = () => { const k = th.dataset.sort; lib.sort = { k, dir: lib.sort.k === k ? -lib.sort.dir : 1 }; lib.order = 'pl'; updateLibHeader(); renderLibrary(); });
   const libEl = $('#lib');
   libEl.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); libEl.classList.add('drag'); } });
   libEl.addEventListener('dragleave', () => libEl.classList.remove('drag'));
   libEl.addEventListener('drop', async (e) => {
     e.preventDefault(); libEl.classList.remove('drag');
     const items = Array.from(e.dataTransfer.items || []);
-    const files = [];
+    const files = [], dirs = new Map();
     const walk = async (entry) => {
       if (!entry) return;
-      if (entry.isFile) await new Promise(r => entry.file(f => { files.push(f); r(); }, r));
+      if (entry.isFile) await new Promise(r => entry.file(f => { files.push(f); const d = entry.fullPath.replace(/^\//, ''); dirs.set(f, d.includes('/') ? d.slice(0, d.lastIndexOf('/')) : ''); r(); }, r));
       else if (entry.isDirectory) { const rd = entry.createReader(); let batch; do { batch = await new Promise(r => rd.readEntries(r, () => r([]))); for (const en of batch) await walk(en); } while (batch.length); }
     };
-    if (items.length && items[0].webkitGetAsEntry) { const entries = items.map(i => i.webkitGetAsEntry()); for (const en of entries) await walk(en); addFiles(files); }
+    if (items.length && items[0].webkitGetAsEntry) { const entries = items.map(i => i.webkitGetAsEntry()); for (const en of entries) await walk(en); addFiles(files, { dirs }); }
     else addFiles(e.dataTransfer.files);
   });
   $('#libBody').addEventListener('dragstart', (e) => { const tr = e.target.closest('tr.trk'); if (tr) { e.dataTransfer.setData('text/x-track', tr.dataset.id); e.dataTransfer.effectAllowed = 'copy'; } });
@@ -2884,9 +3266,9 @@ function init() {
     else if (act === 'Q') { Automix.add(t); toast('In scaletta: ' + t.title); }
     else if (act === 'M') { selectTrack(t); showTab('mashup'); }
     else if (act === 'X') removeTrack(t);
-    else if (act === 'P') { const p = Playlists.byId(Playlists.active) || Playlists.list[Playlists.list.length - 1] || Playlists.create('La mia playlist'); Playlists.addTrack(p, t); }
+    else if (act === 'P') Playlists.addTrack(Playlists.target(), t);
     else if (act === 'PX' || act === 'up' || act === 'down') { const p = Playlists.byId(lib.view.slice(3)); if (!p) return; if (act === 'PX') Playlists.removeTrack(p, t); else Playlists.move(p, t, act === 'up' ? -1 : 1); }
-    else selectTrack(t);
+    else { if (t.lazy) prepTrack(t); selectTrack(t); }
   });
   $('#libBody').addEventListener('dblclick', (e) => { const tr = e.target.closest('tr.trk'); if (!tr || e.target.dataset.act) return; const t = byId(tr.dataset.id); const d = !decks.A.playing ? decks.A : !decks.B.playing ? decks.B : null; if (d) d.load(t); else toast('Entrambi i deck sono in riproduzione'); });
 
@@ -2902,23 +3284,9 @@ function init() {
   $('#amSwitch').onchange = () => { if (Automix.on && Automix.plan && Automix.lead && !Automix.trans) Automix.plan = Automix.makePlan(Automix.lead, Automix.lead.other, Automix.plan.mode); Automix.status(); };
   // viste
   $$('#viewSeg button').forEach(b => b.onclick = () => { document.body.classList.toggle('browse', b.dataset.view === 'browse'); $$('#viewSeg button').forEach(x => x.classList.toggle('on', x === b)); setTimeout(() => { decks.A.renderOverview(); decks.B.renderOverview(); }, 50); });
-  $('#sideNav').addEventListener('click', (e) => { const b = e.target.closest('[data-lv]'); if (b) setLibView(b.dataset.lv); });
-  $('#plList').addEventListener('dragover', (e) => { const b = e.target.closest('[data-pl]'); if (b) { e.preventDefault(); b.classList.add('drag'); } });
-  $('#plList').addEventListener('dragleave', (e) => { const b = e.target.closest('[data-pl]'); if (b) b.classList.remove('drag'); });
-  $('#plList').addEventListener('drop', (e) => { const b = e.target.closest('[data-pl]'); if (!b) return; e.preventDefault(); e.stopPropagation(); b.classList.remove('drag'); const t = byId(e.dataTransfer.getData('text/x-track')); if (t) Playlists.addTrack(Playlists.byId(b.dataset.pl), t); });
-  const newPl = () => { const inp = $('#plNewName'); inp.hidden = false; inp.value = ''; inp.focus(); };
-  $('#plNew').onclick = newPl;
-  $('#plNewName').onkeydown = (e) => { if (e.key === 'Enter') { const p = Playlists.create(e.target.value); e.target.hidden = true; setLibView('pl:' + p.id); toast('Playlist creata: trascinaci i brani o usa +P'); } if (e.key === 'Escape') e.target.hidden = true; e.stopPropagation(); };
-  $('#plNewName').onblur = (e) => { e.target.hidden = true; };
+  Playlists.bind();
   $('#rbImport').onclick = () => $('#rbInput').click();
   $('#rbInput').onchange = async (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) await DJImport.importFiles(fs); };
-  $('#plBar').addEventListener('click', (e) => {
-    const a = e.target.dataset.pla; if (!a) return; const p = Playlists.byId(lib.view.slice(3)); if (!p) return;
-    if (a === 'order') Playlists.play(p, true); else if (a === 'compat') Playlists.play(p, false);
-    else if (a === 'queue') { const tr = Playlists.tracks(p); Automix.addMany(tr); toast(tr.length + ' brani in coda Automix'); }
-    else if (a === 'del') { if (e.target.dataset.sure) Playlists.remove(p); else { e.target.dataset.sure = 1; e.target.textContent = 'Conferma eliminazione'; } }
-  });
-  $('#plBar').addEventListener('dblclick', (e) => { const n = e.target.closest('.plname'); if (!n) return; const p = Playlists.byId(lib.view.slice(3)); const inp = document.createElement('input'); inp.value = p.name; inp.className = 'plrename'; n.replaceWith(inp); inp.focus(); inp.select(); const done = () => { Playlists.rename(p, inp.value); updateLibHeader(); }; inp.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') done(); if (ev.key === 'Escape') updateLibHeader(); }; inp.onblur = done; });
   $('#mashList').addEventListener('click', (e) => {
     const tId = e.target.dataset.try, qId = e.target.dataset.q;
     if (tId) Mashup.tryPair(Mashup.base, byId(tId));

@@ -16,7 +16,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const state = () => p.evaluate(() => {
     const px = id => { const c = document.getElementById(id); if (!c.width || !c.height || !c.offsetParent) return 0; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n / (c.width * c.height); };
     const vis = s => { const e = document.querySelector(s); if (!e || !e.offsetParent) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight; };
-    return { a: +px('waveA').toFixed(2), b: +px('waveB').toFixed(2), time: document.querySelector('#deckA .v.time').textContent, el: document.querySelector('#deckA .elapsed').textContent, secVis: vis('#deckA .v.time'), db: vis('#masterDb') && document.querySelector('#masterDb').getBoundingClientRect().right <= document.querySelector('#mixer').getBoundingClientRect().right, vu: vis('#vuA'), libH: document.querySelector('#lib').clientHeight };
+    return { a: +px('waveA').toFixed(2), b: +px('waveB').toFixed(2), time: document.querySelector('#deckA .v.time').textContent, el: document.querySelector('#deckA .elapsed').textContent, secVis: vis('#deckA .v.time'), db: vis('#masterDb') && document.querySelector('#masterDb').getBoundingClientRect().right <= document.querySelector('#mixer').getBoundingClientRect().right, vu: vis('#vuA'), libH: document.querySelector('#lib').clientHeight,
+      // i blocchi stanno uno sotto l'altro e i comandi dei deck dentro il loro deck
+      lay: (() => { const R = s => document.querySelector(s).getBoundingClientRect(), w = R('#waves'), c = R('.console'), b = R('.bottom'), a = R('#deckA'), z = R('#deckB'), m = R('#mixer'), pl = R('#deckA .play');
+        return w.bottom <= c.top && c.bottom <= b.top + 1 && b.bottom <= innerHeight + 1 && a.top === z.top && a.right <= m.left && m.right <= z.left && a.bottom <= c.bottom + 1 && pl.bottom <= a.bottom; })() };
   });
   await p.click('#deckA .play'); await sleep(1200);
   if (PART !== 'deck') {
@@ -26,6 +29,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await p.click(`#viewSeg [data-view=${v}]`); await sleep(900); const s1 = await state(); await sleep(1300); const s2 = await state();
     ok(v + ': waveform visibili', s2.a > 0.02 && s2.b > 0.02, [s2.a, s2.b]);
     ok(v + ': il tempo scorre', s1.el !== s2.el && s2.secVis, [s1.el, s2.el]);
+    ok(v + ': riquadri senza sovrapposizioni', s2.lay);
     ok(v + ': dB master e livelli visibili', s2.db && s2.vu);
     if (v === 'browse') ok('libreria più grande', s2.libH > mixLib + 60, [mixLib, s2.libH]);
   }
