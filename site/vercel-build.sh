@@ -10,6 +10,7 @@ cp app/src/link.js out/link.js   # collegamento condiviso: telecomando (/t) e ap
 node app/build.js --api="$API" --site="$SITE"
 cp app/dist/index.html out/player/index.html
 cp app/dist/voice-net.js out/player/voice-net.js   # rete per separare la voce, caricata solo quando serve
+cp app/dist/parts-net.js out/player/parts-net.js   # rete per le parti del brano, idem
 # web player installabile come app (PWA): manifest, icona, service worker
 PWA='<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0b0b0f"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><script src="/pwa.js" defer></script>'
 python3 - "$PWA" <<'PY' || node -e 'const f="out/player/index.html",fs=require("fs");fs.writeFileSync(f,fs.readFileSync(f,"utf8").replace("</head>",process.argv[1]+"</head>"))' "$PWA"

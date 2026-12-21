@@ -2,7 +2,7 @@
 // Misura sull'audio reale di ogni canale (dopo EQ/fader/crossfader): allineamento dei beat rispetto alla griglia VERA
 // dei brani, scambio dei bassi (sovrapposizione, buco, momento rispetto al downbeat), voci sovrapposte, drop centrato.
 // Per accelerare, prima di ogni transizione il brano in onda salta a ~12 beat dal punto di mix.
-// uso: node sim_set.js [numeroTransizioni] [cartella]
+// uso: node sim_set.js [numeroTransizioni] [cartella]   (READY=1 aspetta voce e parti prima di saltare al passaggio)
 const puppeteer = require('puppeteer-core'); const path = require('path'); const fs = require('fs');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const N = +process.argv[2] || 17, DIR = process.argv[3] || '/tmp/sim';
@@ -48,17 +48,19 @@ const truth = JSON.parse(fs.readFileSync(DIR + '/truth.json')); const TR = Objec
     await __dj.decks.A.load(t, { force: true }); await __dj.Automix.start(); }, !!process.env.ORDER, process.env.STYLE || '');
   let seeked = new Set(), last = 0, tStart = Date.now();
   while (true) {
-    const st = await p.evaluate((seekedArr) => {
+    const st = await p.evaluate((seekedArr, ready) => {
       const am = __dj.Automix, O = am.lead; const n = __log.length;
       if (!am.on) return { n, off: true };
       if (am.plan && !am.trans && O && O.playing && O.a) {
         const key = O.track.name + '>' + (O.other.track && O.other.track.name);
+        // READY=1: come in una serata vera, si aspetta che i due brani abbiano voce e parti (qui si salta quasi tutto il brano)
+        const rdy = d => d.track.a.parts && d.buffer._voice; if (ready && !seekedArr.includes(key) && !(rdy(O) && rdy(O.other)) && !((window.__w = window.__w || {})[key] > 400)) { __w[key] = (__w[key] || 0) + 1; return { n }; }
         if (!seekedArr.includes(key)) { const target = am.prepBeat(am.plan) - 12, cur = O.beatOf(O.pos); if (cur < target - 4) O.seek(O.posOfBeat(target)); return { n, seek: key }; }
       }
       return { n, trans: !!am.trans };
-    }, [...seeked]);
+    }, [...seeked], !!process.env.READY);
     if (st.seek) seeked.add(st.seek);
-    if (st.n !== last) { last = st.n; const l = await p.evaluate(() => __log[__log.length - 1]); console.log(`#${st.n} ${l.oName} -> ${l.iName} · ${l.style} · L ${l.L} · ${l.where} · ${l.pace}`); }
+    if (st.n !== last) { last = st.n; const l = await p.evaluate(() => __log[__log.length - 1]); console.log(`#${st.n} ${l.oName} -> ${l.iName} · ${l.style} · L ${l.L} · ${l.where} · ${l.pace} · beat ${l.m}`); }
     if (st.off || (st.n >= N && !st.trans)) break;
     if (Date.now() - tStart > 40 * 60000) { console.log('timeout'); break; }
     await sleep(250);

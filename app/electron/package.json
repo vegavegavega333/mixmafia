@@ -16,6 +16,7 @@
       "preload.js",
       "index.html",
       "voice-net.js",
+      "parts-net.js",
       "icon.png"
     ],
     "win": {

@@ -478,6 +478,7 @@ input.fader.sugg{filter:drop-shadow(0 0 4px color-mix(in srgb,var(--dc,#fff) 45%
 .st-actions{display:flex;gap:6px;margin-top:12px}
 .st-code{display:flex;gap:8px;width:100%}
 .st-code input{flex:1;font:600 15px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:2px;text-transform:uppercase;padding:9px 12px;border-radius:10px;background:rgba(0,0,0,.3);border:1px solid var(--line2);color:var(--text)}
+.st-cred{font-size:11px;color:var(--dim);margin:18px 0 0;line-height:1.5}.st-cred a{color:inherit}
 .st-msg{font-size:12px;color:var(--dim);min-height:16px;width:100%}
 .st-msg.ok{color:var(--ok)}.st-msg.warn{color:var(--warn)}
 .st-msg button{margin-left:6px}

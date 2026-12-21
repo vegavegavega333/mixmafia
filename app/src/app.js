@@ -423,7 +423,7 @@ class Deck {
       this.ch.resetAuto();
       this.ch.setStems(1, 1); setStemUI(this, 1, 1); // un brano nuovo parte sempre intero, con voce e base
       this.setRate(1);
-      if (PLAN.has('automix')) setTimeout(() => { if (token === this.loadToken) Stems.prepare(this); }, 1200);
+      if (PLAN.has('automix')) setTimeout(() => { if (token === this.loadToken) Parts.prepare(t, buf).then(() => token === this.loadToken && Stems.prepare(this)); }, 600);
       this.renderOverview(); { const ov = this.el.querySelector('canvas'); if (ov) { ov.classList.remove('swap'); void ov.offsetWidth; ov.classList.add('swap'); } } updateDeckUI(this); renderLibraryMarks(); Mashup.refreshIfFollowing();
       t.wasPlayed = true; if (lib.view === this.id) renderLibrary();
       // brano caricato a mano sul deck libero mentre l'Automix è attivo: diventa il prossimo (in entrambe le modalità)
@@ -607,7 +607,18 @@ function baseGrid(t) {
   const a = t.a, g = t.grid; if (!a || !g || !(g.bpm > 0) || Math.abs(g.bpm / a.bpm - 1) > 0.03) return a;
   const bl = 60 / g.bpm; return Object.assign({}, a, { bpm: g.bpm, beatLen: bl, firstBeat: g.first + Math.round((a.firstBeat - g.first) / bl) * bl, imported: true, beatTimes: null });
 }
-function gridView(t) {
+function gridView(t) { return withParts(gridBase(t), t); }
+// parti del brano (Parts): i cambi di sezione cadono sulle battute della griglia. Quando sono d'accordo fra loro (60% del peso, almeno 3)
+// dicono anche dove comincia davvero la frase da 16 beat
+function withParts(a, t) {
+  const src = t.a && t.a.parts; if (!a || !src || !src.length) return a;
+  const sec = []; for (const p of src) { const b = a.barOffset + Math.round((gBeatOf(a, p.t) - a.barOffset - 0.4) / 4) * 4; if (b > 0 && b < a.nBeats && !(sec.length && sec[sec.length - 1].beat === b)) sec.push({ beat: b, from: p.from, to: p.to, w: p.w }); }
+  const v = [0, 0, 0, 0], n = [0, 0, 0, 0]; let tot = 0; for (const x of sec) { const k = ((x.beat - a.barOffset) / 4 % 4 + 4) % 4; v[k] += x.w; n[k]++; tot += x.w; }
+  const k = v.indexOf(Math.max(...v)); let phraseOffset = a.phraseOffset;
+  if (n[k] >= 3 && v[k] >= tot * 0.6 && ((phraseOffset - a.barOffset) / 4 % 4 + 4) % 4 !== k) { const h = [0, 0]; for (const x of sec) h[Math.floor(((x.beat - a.barOffset - k * 4) % 32 + 32) % 32 / 16)] += x.w; phraseOffset = (a.barOffset + k * 4 + (h[1] > h[0] ? 16 : 0)) % 32; }
+  return Object.assign({}, a, { sec, phraseOffset, _drop: null });
+}
+function gridBase(t) {
   const a = baseGrid(t), f = t.bpmMult || 1;
   if (f === 1) return a;
   const sc = (k) => f > 1 ? k * 2 : Math.floor(k / 2);
@@ -1340,6 +1351,51 @@ const EngineDJ = {
 };
 
 
+// Parti del brano (intro, strofa, ritornello, ponte...) riconosciute da una piccola rete in un worker, una volta per brano: il risultato
+// resta salvato con l'analisi. La rete (net/parts-net.js, 0,9 MB) si carica solo quando serve; se manca, l'Automix usa le regole di prima.
+const Parts = {
+  worker: null, net: null, seq: 1, cb: new Map(), jobs: new Map(),
+  init() {
+    if (this.net) return this.net;
+    return (this.net = new Promise((res) => {
+      const s = document.createElement('script'); s.src = (/\/player$/.test(location.pathname) ? 'player/' : '') + 'parts-net.js';
+      s.onerror = () => { s.remove(); res(false); };
+      s.onload = () => {
+        const net = window.MM_PARTS_NET; window.MM_PARTS_NET = null; s.remove(); if (!net) return res(false);
+        try {
+          const w = this.worker = new Worker(URL.createObjectURL(new Blob([$('#parts-src').textContent], { type: 'text/javascript' })));
+          w.onmessage = (e) => { const c = this.cb.get(e.data.id); this.cb.delete(e.data.id); c && c(e.data); };
+          this.call({ op: 'net', net }).then(() => res(true), (e) => { console.warn('Parti del brano non disponibili', String(e)); res(false); });
+        } catch (e) { console.warn('Parti del brano non disponibili', String(e)); res(false); }
+      };
+      document.head.appendChild(s);
+    }));
+  },
+  call(msg, transfer) { return new Promise((res, rej) => { const id = this.seq++; this.cb.set(id, (d) => d.error ? rej(new Error(d.error)) : res(d.r)); this.worker.postMessage(Object.assign({ id }, msg), transfer); }); },
+  // brano caricato su un deck: trova le parti e, se il passaggio è già programmato ma lontano, lo ricalcola con il punto migliore
+  prepare(t, buf) {
+    if (!t || !t.a || !buf || t.a.parts) return Promise.resolve(!!(t && t.a && t.a.parts));
+    if (!this.jobs.has(t.id)) this.jobs.set(t.id, (async () => {
+      try {
+        if (!await this.init()) return false;
+        const a = t.a, n = buf.length, mono = buf.getChannelData(0).slice(); if (buf.numberOfChannels > 1) { const r = buf.getChannelData(1); for (let i = 0; i < n; i++) mono[i] = (mono[i] + r[i]) / 2; }
+        const beats = []; for (let k = 0; k < a.nBeats; k++) { const p = gPosOfBeat(a, k); if (p < a.duration) beats.push(p); }
+        const r = await this.call({ op: 'parts', mono, sr: buf.sampleRate, beats }, [mono.buffer]); if (t.a !== a) return false;
+        a.parts = this.sections(r, beats); DB.put('ana', t.key, a); refreshGrid(t); Automix.partsReady(t); return true;
+      } catch (e) { console.warn('Parti del brano non riuscite', String(e && e.stack || e)); return false; } finally { this.jobs.delete(t.id); }
+    })());
+    return this.jobs.get(t.id);
+  },
+  // confini netti (picco più alto nei 6 beat attorno) con la parte che finisce e quella che comincia
+  sections(r, beats) {
+    const N = ['silenzio', 'strofa', 'ritornello', 'intro', 'outro', 'strumentale', 'ponte'], out = []; if (!r) return out;
+    const most = (x, y) => { const c = new Array(7).fill(0); for (let i = Math.max(0, x); i < Math.min(r.label.length, y); i++) c[r.label[i]]++; return N[c.indexOf(Math.max(...c))]; };
+    const pk = []; for (let i = 3; i < r.bound.length - 3; i++) { let top = r.bound[i] > 90; for (let j = -6; top && j <= 6; j++) if (r.bound[i + j] > r.bound[i] || (j < 0 && r.bound[i + j] === r.bound[i])) top = false; if (top) pk.push(i); }
+    pk.forEach((i, q) => out.push({ t: beats[i * r.step], w: r.bound[i] / 255, from: most(q ? pk[q - 1] : 0, i), to: most(i, pk[q + 1] || r.label.length) }));
+    return out;
+  }
+};
+
 const Analyzer = {
   q: [], busy: 0, worker: null, cb: new Map(), seq: 1, max: Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)),
   init() {
@@ -1657,7 +1713,7 @@ const Automix = {
     for (let k = b.barOffset + Math.ceil((from - b.barOffset) / 4) * 4; k <= to; k += 4) {
       let aft = 0, bef = 0; for (let j = 0; j < 8; j++) aft += lb[k + j]; aft /= 8; for (let j = 1; j <= 4; j++) bef += lb[k - j]; bef /= 4;
       if (aft < hi * 0.75 || bef > aft * 0.6) continue;
-      const s = (aft - bef) / hi - Math.abs(k - base) / 96 + (((k - b.phraseOffset) % 16 + 16) % 16 === 0 ? 0.15 : 0);
+      const s = (aft - bef) / hi - Math.abs(k - base) / 96 + (((k - b.phraseOffset) % 16 + 16) % 16 === 0 ? 0.15 : 0) + ((b.sec || []).some(x => x.beat === k) ? 0.2 : 0);
       if (s > bestS) { bestS = s; best = k; }
     }
     return (b._drop = best);
@@ -1665,11 +1721,12 @@ const Automix = {
   // quanti beat suonano insieme i due brani prima del drop del nuovo. 32 di solito, 16 se le tonalità stonano o i tempi sono lontani.
   // Se Vega mixa a mano, conta la lunghezza dei suoi mix (Set memory). Poi si adatta all'intro del nuovo, mai sotto i 16.
   autoLen(o) {
-    if (o.diff > 0.1) return 16;
+    const short = o.bl && o.bl * 16 < 8.5 ? 24 : 16; // sopra i 113 BPM 16 beat passano in un attimo: 24, circa 10 secondi
+    if (o.diff > 0.1) return short;
     let K = SetMemory.len() || (o.pace === 'club' && o.keyS >= 0.8 ? 64 : 32);
-    if (o.keyS < 0.4) K = Math.min(K, 16);
+    if (o.keyS < 0.4) K = Math.min(K, short);
     // intro corta: da 8 beat in su si ripete in loop fino ad arrivare a 32, più corta di così ci si ferma a 16
-    if (o.intro < K) K = o.intro >= 32 ? Math.floor(o.intro / 16) * 16 : o.intro >= 8 ? Math.min(K, 32) : 16;
+    if (o.intro < K) K = o.intro >= 32 ? Math.floor(o.intro / 16) * 16 : o.intro >= 8 ? Math.min(K, 32) : Math.min(K, short);
     return K;
   },
   add(t) { if (!t) return; this.queue.push(t); Analyzer.bump(t); this.renderQueue(); if (this.on && !this.plan && !this.trans) this.prepareNext(); },
@@ -1857,6 +1914,23 @@ const Automix = {
     this.plan = this.makePlan(O, I, $('#amPoint').value || 'smart');
     this.status();
   },
+  // le parti del brano sono appena arrivate: se il passaggio non è vicino si riprogramma
+  partsReady(t) {
+    const O = this.lead, p = this.plan; if (!this.on || !p || this.trans || !O || p.mode === 'now' || (O.track !== t && O.other.track !== t)) return;
+    if (O.beatOf(O.pos) < this.prepBeat(p) - 16) { this.plan = this.makePlan(O, O.other, $('#amPoint').value || 'smart', p.sel === 'random' ? p.style : p.sel); this.status(); }
+  },
+  // punto d'uscita dalle parti del brano: meglio la fine di un ritornello o l'inizio di un pezzo strumentale; mai appena prima di un ritornello
+  // se c'è di meglio. Aspettare 64 beat costa quanto una scelta un gradino peggiore
+  partExit(a, lo, hi, chorusOnly) {
+    let best = null, bs = Infinity;
+    for (const x of a.sec || []) {
+      if (x.beat < lo || x.beat > hi) continue;
+      const toC = x.to === 'ritornello', fromC = x.from === 'ritornello'; if (chorusOnly && (!fromC || toC)) continue;
+      const s = (toC ? 1.2 : fromC ? 0 : ['ponte', 'strumentale', 'outro', 'silenzio'].includes(x.to) ? 0.15 : 0.5) + (x.beat - lo) / 64 + (1 - x.w) * 0.3;
+      if (s < bs) { bs = s; best = { m: x.beat, where: toC ? 'fine di una parte' : fromC ? 'fine del ritornello' : x.from === 'strofa' ? 'fine della strofa' : 'cambio di parte' }; }
+    }
+    return best;
+  },
   breaks(a, fromBeat) {
     const lb = a.lowBeats; if (!lb) return [];
     const out = []; let k = Math.max(0, Math.ceil(fromBeat));
@@ -1953,7 +2027,7 @@ const Automix = {
     if (ent === 'intro') inBeat = clampB(b.barOffset + Math.floor((b.firstSoundBeat - b.barOffset) / 4) * 4);
     else if (ent === 'cue' && I.track.hot && I.track.hot[0] != null) inBeat = clampB(Math.round(gBeatOf(b, I.track.hot[0])));
     const Lsel = this.L, first = clampB(b.mixIn);
-    let L = Lsel === 'auto' ? this.autoLen({ keyS: kr.s, diff, pace, intro: drop - first }) : far ? Math.min(Lsel, 16) : Lsel;
+    let L = Lsel === 'auto' ? this.autoLen({ keyS: kr.s, diff, pace, intro: drop - first, bl: b.beatLen }) : far ? Math.min(Lsel, 16) : Lsel;
     if (mode === 'now') L = Math.min(L, 32);
     if (inBeat != null) {
       const d0 = drop - inBeat;
@@ -1994,7 +2068,9 @@ const Automix = {
         if (q.beat < minStart || q.beat + 16 > endBeat) continue;
         if (pr.rel >= 0.7 && (q.rel <= pr.rel * 0.78 || ((pr.lowRel ?? pr.low) >= 0.7 && (q.lowRel ?? q.low) <= (pr.lowRel ?? pr.low) * 0.6))) { chorusEnd = q.beat; break; }
       }
-      if (mode === 'smart') {
+      const part = mode === 'smart' || mode === 'chorus' ? this.partExit(a, minStart, Math.min(endBeat - room, minStart + 160), mode === 'chorus') : null;
+      if (part) { m = part.m; where = part.where; }
+      else if (mode === 'smart') {
         const cands = [];
         if (br.length) cands.push({ m: br[0].start, where: 'break senza bassi' });
         if (chorusEnd != null) cands.push({ m: chorusEnd, where: 'fine del ritornello' });
@@ -2017,8 +2093,16 @@ const Automix = {
       // set veloce: un brano non resta in onda oltre ~2'30" (come nei set trap/reggaeton): si esce a fine frase
       if (pace === 'fast') {
         const from = O._amFrom != null ? O._amFrom : 0, capB = from + Math.ceil(150 / a.beatLen) * 1;
-        if (m > capB && ceil16(minStart) <= capB) { m = Math.max(ceil16(minStart), floor16(capB)); where = 'fine frase · set veloce'; }
+        if (m > capB && ceil16(minStart) <= capB) { const p = this.partExit(a, minStart, capB); m = p ? p.m : Math.max(ceil16(minStart), floor16(capB)); where = (p ? p.where : 'fine frase') + ' · set veloce'; }
       }
+    }
+    // con le voci già separate si aspetta (o si anticipa) una frase di 8 beat se così non si taglia chi canta: conta che la voce
+    // finisca dove entra il nuovo e che nel passaggio si canti poco
+    if (mode !== 'now' && Stems.ready(O)) {
+      const onPart = (a.sec || []).some(x => x.beat === m);
+      const sung = (x, y) => Stems.voiceIn(O, O.posOfBeat(x), O.posOfBeat(y)) || 0, cost = (k) => Math.min(sung(k - 1, k), sung(k, k + 1)) * 0.6 + sung(k, k + room) - 0.15 * sung(k - 8, k) + Math.abs(k - m) / 80 + (onPart && k !== m && !a.sec.some(x => x.beat === k) ? 0.2 : 0);
+      let best = m, bc = cost(m) - 0.05; for (const dk of [-16, -8, 8, 16, 24, 32]) { const k = m + dk; if (k < minStart || k + room > endBeat || k < curBeat + R + 4) continue; const c = cost(k); if (c < bc) { bc = c; best = k; } }
+      if (best !== m) { m = best; where = 'fine della strofa cantata'; }
     }
     const oBreak = a.lowBeats ? a.lowBeats[Math.min(a.nBeats - 1, m)] < 120 : false;
     if (sel === 'auto') style = this.chooseStyle(sel, diff, oBreak, iFull, sctx);
@@ -2292,7 +2376,7 @@ const Automix = {
   farExit(x, style) {
     const { O, p, tB, tS, tD, L, u, co, lin, exp, out, lowOut, now } = x, per = u * p.rO, n8 = Math.min(8, L);
     const end = O.posAt(tS), from = Math.max(0, end - n8 * per), sr = O.buffer.sampleRate;
-    const seq = style === 'looproll' || style === 'roll' ? (L >= 16 ? [[8, 1], [4, 1], [2, 1], [1, 2]] : [[4, 1], [2, 1], [1, 2]]) : L >= 16 ? [[8, L / 8]] : [[4, L / 4]];
+    const seq = style === 'looproll' || style === 'roll' ? (L >= 16 ? [[8, Math.max(1, Math.floor(L / 8) - 1)], [4, 1], [2, 1], [1, 2]] : [[4, 1], [2, 1], [1, 2]]) : L >= 16 ? [[8, L / 8]] : [[4, L / 4]];
     lin(co.gate.gain, 1, tS - 0.004, 0, tS + 0.002);
     const play = (buf, off) => { let k = 0; for (const [len, n] of seq) for (let i = 0; i < n; i++) { this.piece(co, buf, tB(k), off + (n8 - seq[0][0]) * per, p.rO, tB(k + len)); k += len; } };
     let done = false; const plain = () => { if (!done) { done = true; play(O.buffer, from); } };
@@ -2878,6 +2962,7 @@ const Settings = {
       h += this.row('Codice', `<div class="st-code"><input id="stCode" placeholder="Inserisci codice" autocomplete="off" spellcheck="false" maxlength="40"><button class="primary" id="stCodeGo">Attiva</button></div><div class="st-msg" id="stCodeMsg"></div>`, 'Hai ricevuto un codice? Attiva qui il Pro');
       h += this.row('Il tuo stile', `<label class="toggle"><input type="checkbox" id="stLearn" ${SetMemory.on ? 'checked' : ''}><span class="sw"></span>${SetMemory.data.n ? SetMemory.data.n + ' mix imparati' : 'ancora nessun mix'}</label> <button id="stLearnExp" title="Salva un file con i dettagli dei tuoi mix a mano">Esporta</button>`, 'L\'Automix impara dai tuoi mix a mano') + '</div>';
     }
+    h += `<p class="st-cred">Voce e base: Open-Unmix (Inria). Parti del brano: <a href="https://github.com/morgan76/LinkSeg" target="_blank" rel="noopener">LinkSeg</a> di Buisson, McFee ed Essid, licenza <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, pesi convertiti.</p>`;
     box.innerHTML = h; this.profPaint();
   },
   async redeem() {

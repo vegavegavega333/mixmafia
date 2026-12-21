@@ -461,6 +461,16 @@ var DJAnalysis = (function () {
       barScore[b] = s / Math.max(1, cnt);
     }
     let bar = 0; for (let b = 1; b < 4; b++) if (barScore[b] > barScore[bar]) bar = b;
+    // Prova più forte di tutte: quando i bassi rientrano dopo almeno 2 battute quasi mute (fine intro, fine break) cadono sull'1.
+    // Se i rientri sono d'accordo fra loro (almeno due, e 2/3 dei voti) decidono loro.
+    { const srt = Float32Array.from(bLow).sort(), hi = srt[Math.floor(nBeats * 0.75)] || 1, v = [0, 0, 0, 0];
+      for (let k = 8; k + 16 < nBeats; k++) {
+        if (bLow[k] < 0.5 * hi) continue;
+        let bef = 0, aft = 0; for (let j = 1; j <= 8; j++) bef = Math.max(bef, bLow[k - j]); for (let j = 0; j < 16; j++) aft += bLow[k + j] / 16;
+        if (bef < 0.3 * hi && aft > 0.45 * hi) v[k % 4]++;
+      }
+      const t = v[0] + v[1] + v[2] + v[3], b = v.indexOf(Math.max(...v)); if (opts.dbgBar) opts.dbgBar(bar, v);
+      if (v[b] >= 2 && v[b] >= t * 0.66) bar = b; }
     // Inizio frase: le sezioni cambiano ogni 16 o 32 beat. Si cerca prima l'allineamento a 16 con la novità
     // stretta (picchi netti ai confini), poi fra le due metà di 32 quella con il cambio più forte.
     // cambio di sezione: salto di bassi/energia fra le 8 battute prima e dopo (ingresso o uscita del basso, break)

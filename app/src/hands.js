@@ -213,7 +213,7 @@ const Hands = {
   // ---- scratch ----
   win(d, pos) {
     const b = d.buffer, sr = b.sampleRate, s0 = Math.max(0, Math.floor((pos - 6) * sr)), s1 = Math.min(b.length, Math.ceil((pos + 6) * sr)), ch = [];
-    for (let c = 0; c < Math.min(3, b.numberOfChannels); c++) ch.push(b.getChannelData(c).slice(s0, s1));
+    for (let c = 0; c < Math.min(4, b.numberOfChannels); c++) ch.push(b.getChannelData(c).slice(s0, s1));
     d.scr.lo = s0 ? s0 / sr : -1e9; d.scr.hi = s1 < b.length ? s1 / sr : 1e9;
     return { s0, ch };
   },
@@ -222,7 +222,7 @@ const Hands = {
     if (!d.buffer || d.scr || !this.ok || this.busy(d)) return false;
     if (d._brk) this.brakeCancel(d); if (d._roll) this.rollEnd(d);
     const h = this.S[d.id];
-    if (!h.node) { h.node = new AudioWorkletNode(ctx, 'mm-scratch', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [3] }); h.node.connect(d.ch.entry); h.node.port.onmessage = (e) => this.scratchLanded(d, e.data); }
+    if (!h.node) { h.node = new AudioWorkletNode(ctx, 'mm-scratch', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [4] }); h.node.connect(d.ch.entry); h.node.port.onmessage = (e) => this.scratchLanded(d, e.data); }
     const when = ctx.currentTime + 0.02, play = d.playing, pos = d.posAt(when), rate = play ? d.rateAt(when) : 0, old = d.src;
     d.scr = { T: pos, play, id: (this._id = (this._id || 0) + 1) };
     this.post(d, { k: 'start', when, pos, rate, win: this.win(d, pos) });
