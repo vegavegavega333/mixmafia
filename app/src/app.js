@@ -360,7 +360,7 @@ class Deck {
   }
   // sostituisce l'audio con la versione a tre canali (stesso suono più la voce separata) senza che si senta
   swapBuffer(nb) {
-    const old = this.buffer, busy = Automix.trans && (Automix.trans.O === this || Automix.trans.I === this);
+    const old = this.buffer, busy = this.scr || this._roll || this._brk || (Automix.trans && (Automix.trans.O === this || Automix.trans.I === this));
     if (this.playing && (busy || this.segs[this.segs.length - 1].t > ctx.currentTime)) { setTimeout(() => { if (this.buffer === old) this.swapBuffer(nb); }, 700); return; }
     this.buffer = nb; if (!this.playing || !this.src) return;
     const when = ctx.currentTime + 0.05, r = this.rate, pos = this.posAt(when), o = this.src;
@@ -2384,7 +2384,7 @@ const TempoHome = {
     const now = performance.now(), dt = (now - this.t) / 1000; if (dt < 0.2) return; this.t = now;
     for (const d of [decks.A, decks.B]) {
       const alone = d.playing && !SetMemory.audible(d.other);
-      if (!d.playing || !d.syncOn || d._b2b || !d.a) { d._home = null; if (!d.syncOn || !d.playing) d._mixed = false; continue; }
+      if (!d.playing || !d.syncOn || d._b2b || !d.a || d._back || d._brk || d.scr || d._roll) { d._home = null; if (!d.syncOn || !d.playing) d._mixed = false; continue; }
       if (SetMemory.audible(d) && !alone) { d._mixed = true; d._home = null; continue; } // mix in corso
       if (!d._mixed || !SetMemory.audible(d) || d._jogLoop || d._nudgeBase) continue;
       if (!d._home) { d._home = now; continue; }
