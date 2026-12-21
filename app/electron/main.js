@@ -1,5 +1,5 @@
 // Guscio desktop: apre la web app in una finestra nativa (Windows / macOS / Linux).
-const { app, BrowserWindow, session, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, session, shell, ipcMain, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -10,7 +10,7 @@ try { ({ autoUpdater } = require('electron-updater')); } catch { /* in sviluppo 
 function createWindow() {
   const win = new BrowserWindow({
     width: 1500, height: 950, minWidth: 1100, minHeight: 720, backgroundColor: '#0b0d12',
-    title: 'MixMafia', autoHideMenuBar: true, icon: path.join(__dirname, 'icon.png'),
+    title: 'MixMafia ' + app.getVersion(), autoHideMenuBar: true, icon: path.join(__dirname, 'icon.png'),
     webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') }
   });
   // i link esterni (sito MixMafia, collegamento account) si aprono nel browser predefinito
@@ -26,6 +26,8 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.loadFile(path.join(__dirname, 'index.html'));
+  // il titolo della pagina non deve coprire il numero di versione (serve per capire se l'app è aggiornata)
+  win.on('page-title-updated', (e) => e.preventDefault());
 }
 // l'audio deve partire anche senza clic iniziale e non rallentare in background
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -83,7 +85,29 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(allow.has(perm)));
   session.defaultSession.setPermissionCheckHandler((wc, perm) => allow.has(perm));
   createWindow();
-  if (autoUpdater && app.isPackaged) autoUpdater.checkForUpdatesAndNotify().catch(() => {});
+  setupUpdates();
 });
+// Aggiornamenti: controlla all'avvio e ogni 30 minuti; quando la nuova versione è scaricata chiede se riavviare subito
+// (altrimenti si installa da sola alla chiusura).
+function setupUpdates() {
+  if (!autoUpdater || !app.isPackaged) return;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  let asked = false;
+  autoUpdater.on('update-downloaded', async (info) => {
+    if (asked) return; asked = true;
+    const win = BrowserWindow.getAllWindows()[0];
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'info', buttons: ['Riavvia e aggiorna', 'Più tardi'], defaultId: 0, cancelId: 1,
+      title: 'Aggiornamento MixMafia', message: `È pronta MixMafia ${info.version}`,
+      detail: 'Riavvia ora per usarla. Se scegli "Più tardi", si installa da sola quando chiudi MixMafia.',
+    });
+    if (response === 0) setImmediate(() => autoUpdater.quitAndInstall(true, true));
+  });
+  autoUpdater.on('error', (e) => console.error('aggiornamento', e?.message || e));
+  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  check();
+  setInterval(check, 30 * 60e3);
+}
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
