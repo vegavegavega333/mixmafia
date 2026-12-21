@@ -2365,6 +2365,7 @@ const SegInd = {
 let zoomSec = 8;
 function drawZoom(d, cv) {
   const cw = Math.round(cv.clientWidth * devicePixelRatio), ch = Math.round(cv.clientHeight * devicePixelRatio);
+  if (cw < 1 || ch < 1) return; // canvas nascosto (layout senza waveform): un tile alto 0 fa fallire drawImage
   if (cv.width !== cw) cv.width = cw; if (cv.height !== ch) cv.height = ch;
   const W = cw, H = ch, g = cv._g || (cv._g = cv.getContext('2d'));
   g.clearRect(0, 0, W, H);
@@ -2419,8 +2420,9 @@ function drawZoom(d, cv) {
   if (d.loop) { g.fillStyle = 'rgba(255,204,77,.18)'; g.fillRect((d.loop.start - t0) * pxPerSec, 0, (d.loop.end - d.loop.start) * pxPerSec, H); }
   const cx = (d.cue - t0) * pxPerSec; g.fillStyle = '#ffcc4d'; g.fillRect(cx - 1, 0, 2, H * 0.3);
   d.hot.forEach((h, i) => { if (h != null) { const x = (h - t0) * pxPerSec; g.fillStyle = HOT_COLORS[i]; g.fillRect(x - 1, 0, 3, H); g.fillText(String(i + 1), x + 4, H - 6); } });
-  // testina: linea bianca con alone
-  g.shadowColor = col; g.shadowBlur = 10 * devicePixelRatio; g.fillStyle = '#fff'; g.fillRect(W / 2 - devicePixelRatio, 0, 2 * devicePixelRatio, H); g.shadowBlur = 0;
+  // testina: linea bianca con alone (strisce trasparenti: shadowBlur a ogni fotogramma costa molto di più)
+  g.fillStyle = col; for (const [r, al] of [[7, 0.08], [4.5, 0.12], [2.5, 0.2]]) { g.globalAlpha = al; g.fillRect(W / 2 - r * devicePixelRatio, 0, 2 * r * devicePixelRatio, H); }
+  g.globalAlpha = 1; g.fillStyle = '#fff'; g.fillRect(W / 2 - devicePixelRatio, 0, 2 * devicePixelRatio, H);
 }
 
 // ======================= Mixer UI =======================
@@ -2965,36 +2967,50 @@ function init() {
   window.addEventListener('beforeunload', (e) => { if (decks.A.playing || decks.B.playing) { e.preventDefault(); e.returnValue = ''; } });
 
   const LE = { waveA: $('#waveA'), waveB: $('#waveB'), vuA: $('#vuA'), vuB: $('#vuB'), pkA: $('#pkA'), pkB: $('#pkB') };
-  let frame = 0;
-  const loop = () => {
-    frame++;
-    if (!document.hidden) {
-      for (const d of [decks.A, decks.B]) {
-        updateDeckLive(d);
-        const cv = LE['wave' + d.id];
-        // ridisegna la waveform solo se qualcosa è cambiato (posizione, tempo, loop, cue, dimensioni)
-        const key = d.buffer ? `${d.pos.toFixed(4)}|${d.rate}|${zoomSec}|${d.loop ? d.loop.start : ''}|${d.cue}|${d.hot.join()}|${cv.clientWidth}|${cv.clientHeight}|${d.a ? 1 : 0}|${d.track && d.track.bpmMult}|${Automix.on ? 1 : 0}|${Automix.plan ? Automix.plan.m + ':' + Automix.plan.L : ''}` : 'e' + cv.clientWidth;
-        if (cv._k !== key) { cv._k = key; drawZoom(d, cv); }
-      }
-      if (ctx) for (const id of ['A', 'B']) {
-        const lv = decks[id].ch.level(), db = lv > 0 ? 20 * Math.log10(lv) : -99;
-        const h = clamp((db + 48) / 48, 0, 1) * 100, pk = meterPk[id];
-        pk.v = h >= pk.v ? h : Math.max(0, pk.v - 0.6);
-        const tf = `scaleY(${(h / 100).toFixed(3)})`, vu = LE['vu' + id], pe = LE['pk' + id];
-        if (vu._t !== tf) { vu._t = tf; vu.style.transform = tf; }
-        const pb = pk.v.toFixed(1); if (pe._b !== pb) { pe._b = pb; pe.style.bottom = pb + '%'; pe.classList.toggle('hot', pk.v > 87.5); }
-      }
-      if (frame % 3 === 0) rangeFills();
-      if (frame % 6 === 0) SegInd.tick();
-      Coach.tick(); SetMemory.tick(); MixHud.tick(); SetHistory.tick();
-    }
+  let frame = 0, lastT = 0, lastErr = '';
+  // la prossima chiamata si prenota subito: un errore in un disegno non deve fermare per sempre tutta l'interfaccia
+  const loop = (t) => {
     requestAnimationFrame(loop);
+    if (document.hidden || t - lastT < 11.5) return; // sui monitor a 120-240 Hz bastano 60-80 disegni al secondo
+    lastT = t; frame++;
+    try { draw(); } catch (e) { if (lastErr !== e.message) { lastErr = e.message; console.error('Interfaccia:', e); } }
   };
+  const draw = () => {
+    for (const d of [decks.A, decks.B]) {
+      updateDeckLive(d);
+      const cv = LE['wave' + d.id];
+      // ridisegna la waveform solo se qualcosa è cambiato (posizione, tempo, loop, cue, dimensioni)
+      const key = d.buffer ? `${d.pos.toFixed(4)}|${d.rate}|${zoomSec}|${d.loop ? d.loop.start : ''}|${d.cue}|${d.hot.join()}|${cv.clientWidth}|${cv.clientHeight}|${d.a ? 1 : 0}|${d.track && d.track.bpmMult}|${Automix.on ? 1 : 0}|${Automix.plan ? Automix.plan.m + ':' + Automix.plan.L : ''}` : 'e' + cv.clientWidth;
+      if (cv._k !== key) { cv._k = key; drawZoom(d, cv); }
+    }
+    if (ctx) for (const id of ['A', 'B']) {
+      const lv = decks[id].ch.level(), db = lv > 0 ? 20 * Math.log10(lv) : -99;
+      const h = clamp((db + 48) / 48, 0, 1) * 100, pk = meterPk[id];
+      pk.v = h >= pk.v ? h : Math.max(0, pk.v - 0.6);
+      const tf = `scaleY(${(h / 100).toFixed(2)})`, vu = LE['vu' + id], pe = LE['pk' + id];
+      if (vu._t !== tf) { vu._t = tf; vu.style.transform = tf; }
+      const pb = pk.v.toFixed(0); if (pe._b !== pb) { pe._b = pb; pe.style.transform = `translateY(calc(${100 - pb}% - 2px))`; pe.classList.toggle('hot', pk.v > 87.5); }
+    }
+    if (frame % 3 === 0) rangeFills();
+    if (frame % 6 === 0) SegInd.tick();
+    markLiveDeck(); Coach.tick(); SetMemory.tick(); MixHud.tick(); SetHistory.tick();
+  };
+  document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
   window.__dj = { Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; for (const x of [decks.A, decks.B]) x.el.classList.toggle('focus', x === d); }
+// deck in onda: quello che suona e si sente di più; con tutti e due alla pari resta acceso quello di prima
+let liveDeck = null;
+function markLiveDeck() {
+  const { A, B } = decks, vol = (d) => d.playing ? 0.001 + (d.ch ? d.ch.xf.gain.value * d.ch.fader.gain.value : 0) : 0, a = vol(A), b = vol(B);
+  let d = a || b ? liveDeck : null;
+  if (a > b * 1.15) d = A; else if (b > a * 1.15) d = B; else if (!d && a) d = focusDeck || A;
+  if (d === liveDeck) return; liveDeck = d;
+  for (const x of [A, B]) x.el.classList.toggle('live', x === d);
+  document.body.classList.toggle('has-live', !!d);
+}
 function selectTrack(t) { lib.sel = t; renderLibraryMarks(); Mashup.show(t); Info.render(t); }
 function showTab(name) { $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name)); $$('.tabbody').forEach(b => b.hidden = b.id !== 'tab-' + name); if (name === 'mashup') Mashup.render(); if (name === 'info') Info.render(lib.sel); }
 
