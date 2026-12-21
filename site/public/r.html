@@ -1,28 +1,32 @@
 <!doctype html>
 <html lang="it"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b0d12">
+<meta name="theme-color" content="#060709">
 <title>Chiedi un brano al DJ · MixMafia</title>
 <link rel="icon" href="/icon.png"><link rel="stylesheet" href="/style.css">
+<link rel="preload" href="/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-body{min-height:100vh}
-.req{max-width:520px;margin:0 auto;padding:18px 18px 60px}
-.req nav{padding:6px 0 14px}
-.req h1{font-size:28px;line-height:1.15;margin:4px 0 4px;letter-spacing:-.4px}
-.req h1 span{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
-.req .card{padding:18px;border-radius:16px;margin-top:16px}
-.req label{margin:10px 0 5px}
-.req .row{margin-top:14px}
-.req h3{margin:0 0 8px;font-size:15px;color:var(--muted);font-weight:600;letter-spacing:.2px}
-.it{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+@font-face{font-family:"Archivo";font-weight:100 900;font-stretch:62% 125%;font-display:swap;src:url(/fonts/archivo-latin.woff2) format("woff2")}
+body{min-height:100vh;background:radial-gradient(380px 300px at 0 -40px,rgba(63,162,255,.20),transparent 70%),radial-gradient(380px 300px at 100% -40px,rgba(255,122,61,.18),transparent 70%),#060709;font-family:"Archivo",-apple-system,"Segoe UI",sans-serif}
+.req{max-width:520px;margin:0 auto;padding:18px 20px 60px}
+.req nav{padding:6px 0 26px}.req nav .name{margin-left:auto;font-size:15px}
+.req h1{font-stretch:62%;font-weight:900;font-size:clamp(52px,16vw,72px);line-height:.9;margin:6px 0 20px;letter-spacing:-.005em}
+.req .card{padding:0;border:0;background:none;margin-top:30px}
+.req form.card{margin-top:0}
+.req label{margin:12px 0 5px}
+.req input{background:#11141a;border-color:#232833;padding:14px 15px;border-radius:12px;font-size:17px}
+.req .row{margin-top:16px}
+.req .btn{background:#fff;color:#0b0d12;padding:15px 22px;font-size:17px}
+.req h2{margin:0 0 4px;font-size:21px;font-stretch:85%;font-weight:750;color:var(--text)}
+.it{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid #1d212a}
 .it:first-of-type{border-top:0}
-.it .t{flex:1;min-width:0}.it .t b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.it .t span{color:var(--muted);font-size:14px}
-.st{font-size:12.5px;font-weight:600;padding:4px 10px;border-radius:999px;background:#1a1f2b;white-space:nowrap}
-.st.queued{background:#1d2a45;color:#9cc8ff}.st.played{background:#163a2c;color:var(--ok)}.st.rejected{color:var(--muted)}
-.vote{border:1px solid var(--line);background:transparent;color:var(--text);border-radius:999px;padding:7px 12px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
-.vote.on{background:var(--grad);border-color:transparent;color:#fff}
-.empty{color:var(--muted);font-size:14px}
+.it .t{flex:1;min-width:0}.it .t b{display:block;font-weight:650;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it .t span{color:var(--muted);font-size:15px}
+.st{font-size:14px;font-weight:600;white-space:nowrap;color:var(--muted)}
+.st.queued{color:#7fbcff}.st.played{color:var(--ok)}
+.vote{border:0;background:#1a1e27;color:var(--text);border-radius:999px;min-height:44px;padding:0 16px;font:inherit;font-size:15px;font-weight:650;font-variant-numeric:tabular-nums;cursor:pointer;white-space:nowrap}
+.vote.on{background:#fff;color:#0b0d12}
+.empty{color:var(--muted);font-size:15px}
 .closed{text-align:center;padding:60px 10px}
 </style>
 </head><body>
@@ -30,16 +34,16 @@ body{min-height:100vh}
   <nav><img src="/logo.svg" alt="MixMafia"><span class="name">MixMafia</span></nav>
   <div id="main" class="hidden">
     <div class="small" id="evt"></div>
-    <h1>Chiedi un brano <span>al DJ</span></h1>
+    <h1>Chiedi un brano al DJ</h1>
     <form class="card" id="f" autocomplete="off">
       <label for="title">Titolo</label><input id="title" maxlength="120" required placeholder="Es. Gasolina">
       <label for="artist">Artista</label><input id="artist" maxlength="80" placeholder="Es. Daddy Yankee">
       <label for="name">Il tuo nome (facoltativo)</label><input id="name" maxlength="30" placeholder="Per farti salutare">
-      <div class="row"><button class="btn grad" id="send">Invia richiesta</button></div>
+      <div class="row"><button class="btn" id="send">Invia richiesta</button></div>
       <div class="msg" id="m"></div>
     </form>
-    <section class="card" id="mineBox" hidden><h3>Le tue richieste</h3><div id="mine"></div></section>
-    <section class="card"><h3>Più richieste adesso · vota con +1</h3><div id="open"></div></section>
+    <section class="card" id="mineBox" hidden><h2>Le tue richieste</h2><div id="mine"></div></section>
+    <section class="card"><h2>Vota le più richieste</h2><div id="open"></div></section>
     <p class="small" style="text-align:center;margin-top:22px">Il DJ sceglie i brani che stanno bene col momento della serata. Nessuna app da scaricare, nessun account.</p>
   </div>
   <div id="end" class="closed hidden"><h1>Grazie!</h1><p class="small" id="endMsg"></p></div>
@@ -71,7 +75,7 @@ async function load() {
     else if ($('#m').textContent.startsWith('Il DJ al momento')) msg('');
     $('#mineBox').hidden = !j.mine.length;
     $('#mine').innerHTML = j.mine.map((r) => row(r, `<span class="st ${r.status}">${LABEL[r.status] || ''}</span>`)).join('');
-    $('#open').innerHTML = j.open.length ? j.open.map((r) => row(r, `<button class="vote${r.voted ? ' on' : ''}" data-id="${esc(r.id)}" ${r.voted ? 'disabled' : ''}>+1 · ${r.votes}</button>`)).join('') : '<div class="empty">Ancora nessuna richiesta: sii il primo.</div>';
+    $('#open').innerHTML = j.open.length ? j.open.map((r) => row(r, `<button class="vote${r.voted ? ' on' : ''}" data-id="${esc(r.id)}" ${r.voted ? 'disabled' : ''}>+1&ensp;${r.votes}</button>`)).join('') : '<div class="empty">Ancora nessuna richiesta: sii il primo.</div>';
   } catch (e) {
     if (e.status === 404 || e.closed) end(e.message);
   }

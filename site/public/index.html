@@ -5,18 +5,13 @@
 <meta name="description" content="Analizza BPM, tonalità e frasi dei tuoi brani, mixa da solo entrando sul drop, impara come mixi tu e fa chiedere le canzoni al pubblico con un QR. Nel browser o su Windows, con la tua console.">
 <link rel="icon" href="/logo.svg">
 <link rel="preload" href="/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" as="image" href="/img/vinile-1600.webp" imagesrcset="/img/vinile-1600.webp 1600w, /img/vinile-2560.webp 2560w" imagesizes="max(100vw, 1500px)" media="(min-width: 901px)" fetchpriority="high">
+<meta property="og:title" content="MixMafia, software DJ"><meta property="og:description" content="Analizza i tuoi brani, entra sul drop al momento giusto e impara come mixi tu."><meta property="og:image" content="https://mixmafia.vercel.app/img/anteprima.jpg"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/landing.css">
-<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0b0d12"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#050608"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <script src="/pwa.js" defer></script><script src="/landing.js" defer></script><script src="/cookie.js" defer></script>
-</head><body class="landing">
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <defs>
-    <linearGradient id="mmG" gradientUnits="userSpaceOnUse" x1="-40" y1="-40" x2="40" y2="40"><stop offset="0" stop-color="#3fa2ff"/><stop offset=".5" stop-color="#a78bfa"/><stop offset="1" stop-color="#ff7a3d"/></linearGradient>
-    <g id="mmA" stroke-width="12" stroke-linecap="round"><line x1="0" y1="-40" x2="0" y2="40"/><line x1="-34.6" y1="-20" x2="34.6" y2="20"/><line x1="-34.6" y1="20" x2="34.6" y2="-20"/></g>
-    <linearGradient id="mmR" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff7a3d"/><stop offset="1" stop-color="#ff2d4d"/></linearGradient>
-  </defs>
-</svg>
-
+</head><body class="landing home">
+<a class="skip" href="#contenuto">Vai al contenuto</a>
 <header class="top wrap">
   <a href="/" class="brand" aria-label="MixMafia, home"><img src="/logo.svg" alt=""></a>
   <span class="sp"></span>
@@ -27,75 +22,91 @@
   <span class="name">MixMafia</span>
 </header>
 
-<main>
-  <section class="hero wrap">
-    <div class="hero-copy">
-      <svg class="ast big" viewBox="-50 -50 100 100" aria-hidden="true"><g stroke="url(#mmG)" stroke-width="13" stroke-linecap="round"><line x1="0" y1="-40" x2="0" y2="40"/><line x1="-34.6" y1="-20" x2="34.6" y2="20"/><line x1="-34.6" y1="20" x2="34.6" y2="-20"/></g></svg>
+<main id="contenuto">
+  <section class="hero">
+    <div class="disc-pic" data-keep>
+      <picture>
+        <source media="(max-width: 900px)" srcset="/img/vinile-telefono.webp" width="1170" height="1500">
+        <img src="/img/vinile-1600.webp" srcset="/img/vinile-1600.webp 1600w, /img/vinile-2560.webp 2560w" sizes="max(100vw, 1500px)" width="2560" height="1440" fetchpriority="high" alt="Un vinile al buio, illuminato di blu da un lato e di arancio dall'altro. Al centro gira l'asterisco di MixMafia in metallo.">
+      </picture>
+      <video class="disc-spin" muted loop playsinline preload="none" aria-hidden="true" data-src="/img/asterisco"></video>
+    </div>
+    <div class="wrap hero-copy">
       <h1 class="display desc">Il software DJ che analizza i tuoi brani, entra sul drop al momento giusto e impara come mixi tu<i class="dot">.</i></h1>
-      <p class="lede">Trascini la tua musica e MixMafia trova BPM, tonalità, frasi ed energia di ogni brano. Mixa da solo con il tuo stile quando ti allontani dalla consolle, ti suggerisce i mashup e fa chiedere le canzoni al pubblico con un QR. Funziona nel browser o su Windows, con la tua console.</p>
+      <p class="lede">Carichi la tua musica e MixMafia trova BPM, tonalità, frasi ed energia di ogni brano. Suoni tu, oppure lo lasci mixare da solo con il tuo stile. Nel browser o su Windows, con la tua console.</p>
       <div class="cta">
-        <a class="btn grad" href="/account?signup=1">Prova Pro gratis per 30 giorni</a>
-        <a class="btn ghost" href="#cosa-fa">Guarda cosa fa</a>
+        <a class="btn" href="/account?signup=1">Prova Pro gratis per 30 giorni</a>
+        <a class="txt" href="#cosa-fa">Guarda cosa fa</a>
       </div>
       <p class="whisper">Senza carta. A fine prova scegli tu se continuare.</p>
     </div>
   </section>
 
-  <section id="cosa-fa" class="what wrap">
-    
-    <h2 class="display sm">Cosa fa, senza giri di parole.</h2>
-    <div class="rows">
-      <article class="row-f">
-        <h3>Conosce i tuoi brani meglio di te</h3>
-        <p>Trascini una cartella o la chiavetta USB (MP3, WAV, FLAC, AIFF, M4A) e MixMafia analizza tutto da solo: BPM, griglia dei beat, frasi da 8 battute, tonalità in codice Camelot, energia da 1 a 10, dove finisce l'intro e dove parte l'outro. Lo fa una volta e se lo ricorda.</p>
-      </article>
-      <article class="row-f">
-        <h3>Un automix che entra sul drop</h3>
-        <p>Sceglie l'uscita su una frase e fa partire il brano nuovo in modo che il suo drop arrivi proprio quando esce il vecchio. Allinea i BPM, scambia i bassi, poi riporta ogni brano al suo tempo originale. Cambia tipo di passaggio da solo: loop che si stringe, tape stop, echo, scratch, filtro. Non taglia mai un brano nell'intro e va avanti da solo, come una coda.</p>
-      </article>
-      <article class="row-f">
-        <h3>Impara come mixi tu</h3>
-        <p>Ogni volta che mixi a mano, MixMafia osserva quanto duri i passaggi e quali effetti usi. Quando passi all'automix, mixa con le tue abitudini, non con quelle di un computer.</p>
-      </article>
-      <article class="row-f">
-        <h3>Mashup in un clic</h3>
-        <p>Per ogni brano ti mostra quelli che ci stanno sopra, per BPM e tonalità, calcolando la tonalità vera dopo il cambio di tempo. Li carica già a tempo sulla stessa frase e puoi abbassare la voce o la base di uno dei due per sentire subito il mashup.</p>
-      </article>
-      <article class="row-f">
-        <h3>La pista chiede dal telefono</h3>
-        <p>Mostri un QR, il pubblico chiede le canzoni e vota quelle degli altri, senza app e senza account. MixMafia trova il brano nella tua libreria anche se è scritto male e ti dice se entra adesso, per BPM e tonalità, o se è meglio più tardi.</p>
-      </article>
-      <article class="row-f">
-        <h3>La tua console, le tue playlist</h3>
-        <p>Colleghi il controller via USB e parte: ci sono preset pronti per oltre 90 modelli, e per gli altri impari i comandi con il MIDI learn. Importi le playlist da rekordbox, VirtualDJ, Serato e file m3u. Registri il set e lo riascolti.</p>
-      </article>
-    </div>
-  </section>
-
-  <section class="unique wrap">
-    
-    <div class="vault">
-      <h2 class="display sm">Quello che gli altri non hanno.</h2>
-      <div class="secrets">
-        <div>
-          <h3>Un automix che ha studiato da te</h3>
-          <p>Gli automix di solito fanno una dissolvenza e basta. Questo ragiona per frasi, sceglie il passaggio in base alla distanza tra i BPM e, soprattutto, copia il tuo modo di mixare.</p>
-        </div>
-        <div>
-          <h3>Le richieste arrivano già con BPM e tonalità</h3>
-          <p>Niente bigliettini e niente telefoni sotto il naso. Ogni richiesta è già abbinata alla tua libreria, con un'etichetta che ti dice se ci sta adesso.</p>
-        </div>
-        <div>
-          <h3>Niente da installare</h3>
-          <p>Apri un link in Chrome o Edge, colleghi la console e suoni. Se vuoi lo installi come app con un clic, e funziona anche senza rete fino a 7 giorni.</p>
-        </div>
+  <section id="cosa-fa" class="booth">
+    <img class="full" src="/img/console-1600.webp" srcset="/img/console-1000.webp 1000w, /img/console-1600.webp 1600w, /img/console-2400.webp 2400w" sizes="(max-width: 900px) 170vw, 100vw" width="2400" height="1350" loading="lazy" data-keep alt="Una console con due piatti illuminati, blu e arancio, davanti a un portatile con aperto MixMafia.">
+    <div class="wrap split">
+      <h2 class="display sm">Colleghi la console e suoni</h2>
+      <div class="two">
+        <p>Ci sono preset pronti per oltre 90 controller. Per gli altri tocchi un comando, muovi la manopola e MixMafia lo impara.</p>
+        <p>Porti con te le playlist di rekordbox, VirtualDJ, Serato ed Engine DJ, anche dalla chiavetta. Registri il set e a fine serata hai la scaletta con gli orari.</p>
       </div>
     </div>
   </section>
 
+  <section class="study">
+    <div class="wrap study-g">
+      <div>
+        <h2 class="display sm">Ogni brano arriva già studiato</h2>
+        <p>Trascini una cartella e l'analisi parte da sola: BPM, griglia dei beat, frasi da 8 battute, tonalità Camelot, energia da 1 a 10, dove finisce l'intro e dove comincia l'outro. La fa una volta e se la ricorda.</p>
+        <p>Poi, con un clic, la libreria mostra solo i brani che si abbinano a quello che sta suonando.</p>
+      </div>
+    </div>
+    <figure class="shot" data-keep><img src="/img/libreria.webp" width="1600" height="776" loading="lazy" alt="La libreria di MixMafia: copertine, titolo, artista, BPM, tonalità ed energia di ogni brano."></figure>
+  </section>
+
+  <section class="mixes">
+    <div class="wrap split">
+      <h2 class="display sm">Un automix che entra sul drop</h2>
+      <div class="two">
+        <p>Sceglie l'uscita su una frase e fa partire il brano nuovo in modo che il suo drop arrivi proprio quando esce il vecchio. Allinea i BPM, scambia i bassi, poi riporta ogni brano al suo tempo.</p>
+        <p>I passaggi cambiano ogni volta: fusioni lunghe, loop che si stringe, tape stop, echo, scratch. Non taglia mai un brano nell'intro e va avanti finché non lo fermi.</p>
+      </div>
+    </div>
+    <div class="wave-pic" data-keep><img src="/img/onde-1600.webp" srcset="/img/onde-1000.webp 1000w, /img/onde-1600.webp 1600w, /img/onde-2400.webp 2400w" sizes="(max-width: 900px) 200vw, 112vw" width="2400" height="1200" loading="lazy" alt="Le onde di due brani durante un cambio: il blu esce piano mentre l'arancio cresce."></div>
+    <div class="wrap pair">
+      <article>
+        <h3>Impara come mixi tu</h3>
+        <p>Quando mixi a mano, MixMafia osserva quanto durano i tuoi passaggi e quali effetti usi. Quando passi all'automix, mixa con le tue abitudini.</p>
+      </article>
+      <article>
+        <h3>Mashup in un clic</h3>
+        <p>Per ogni brano vedi quelli che ci stanno sopra, con la tonalità ricalcolata dopo il cambio di tempo. Partono già a tempo sulla stessa frase e puoi togliere la voce o la base.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="ask">
+    <div class="wrap ask-g">
+      <div class="ask-copy">
+        <h2 class="display sm">La pista chiede dal telefono</h2>
+        <p>Mostri un QR. Il pubblico chiede le canzoni e vota quelle degli altri, senza app e senza account.</p>
+        <p>MixMafia trova il brano nella tua libreria anche se è scritto male e ti dice se entra adesso, per BPM e tonalità, o se è meglio più tardi. Decidi sempre tu.</p>
+      </div>
+    </div>
+    <img class="phone" src="/img/telefono.webp" width="1400" height="1565" loading="lazy" data-keep alt="Un telefono con la pagina delle richieste: Chiedi un brano al DJ.">
+  </section>
+
+  <section class="only wrap">
+    <h2 class="display sm">Quello che gli altri non hanno</h2>
+    <dl>
+      <div><dt>Un automix che ha studiato da te</dt><dd>Di solito un automix fa una dissolvenza e basta. Questo ragiona per frasi, sceglie il passaggio in base ai due brani e copia il tuo modo di mixare.</dd></div>
+      <div><dt>Richieste già con BPM e tonalità</dt><dd>Niente bigliettini e niente telefoni sotto il naso. Ogni richiesta è già abbinata alla tua libreria.</dd></div>
+      <div><dt>Niente da installare</dt><dd>Apri un link in Chrome o Edge, colleghi la console e suoni. Se vuoi lo installi con un clic, e funziona anche senza rete fino a 7 giorni.</dd></div>
+    </dl>
+  </section>
+
   <section id="prezzi" class="plans wrap">
-    
-    <h2 class="display sm">Due piani. Nessuna fregatura.</h2>
+    <h2 class="display sm">Free o Pro</h2>
     <div class="plan-grid">
       <div class="plan">
         <h3>Free</h3><div class="price">0 € <small>per sempre</small></div>
@@ -103,7 +114,6 @@
           <li>Due deck con sync, cue, loop e pitch</li>
           <li>Libreria locale e chiavetta USB</li>
           <li>Analisi di BPM, tonalità ed energia</li>
-          <li class="no">Automix</li><li class="no">Mashup e richieste via QR</li><li class="no">Registrazione del mix</li>
         </ul>
         <a class="btn ghost" href="/account?signup=1">Inizia gratis</a>
       </div>
@@ -116,7 +126,7 @@
           <li>Richieste del pubblico via QR</li>
           <li>Registrazione del mix</li>
         </ul>
-        <a class="btn grad" href="/account?signup=1">Prova 30 giorni gratis</a>
+        <a class="btn" href="/account?signup=1">Prova 30 giorni gratis</a>
         <p class="small">Senza carta. A fine prova scegli tu: paghi e resti Pro, oppure torni a Free.</p>
       </div>
     </div>

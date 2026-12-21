@@ -1,0 +1,58 @@
+/* ---------- aspetto 2026: due luci, blu dal lato di A e arancio dal lato di B ----------
+   Si carica per ultimo. Regole da rispettare: niente backdrop-filter, niente sfocature, niente animazioni infinite
+   (il PC scalda); tutto qui è disegno statico. */
+@font-face{font-family:"Archivo MM";font-weight:500 800;font-stretch:62% 100%;font-display:block;src:url(__FONT__) format("woff2")}
+:root{--num:"Archivo MM","SF Pro Display","Segoe UI",sans-serif;--glass:#101217;--panel:#101217;--line:rgba(255,255,255,.065);--dim:#a3a8b4;--faint:#7b818e}
+body.bg-image{--glass:rgba(14,16,21,.86)}
+
+/* superfici: piene, con la luce che arriva dal lato del deck */
+.deck,.mixer,.panel,.side,.waves{border-radius:14px;box-shadow:inset 0 1px 0 rgba(255,255,255,.045),0 8px 22px -14px #000}
+.deck{border-color:var(--line)}
+#deckA{background-image:radial-gradient(420px 260px at 0 0,color-mix(in srgb,var(--a) 13%,transparent),transparent 72%)}
+#deckB{background-image:radial-gradient(420px 260px at 100% 0,color-mix(in srgb,var(--b) 12%,transparent),transparent 72%)}
+.mixer{background-image:linear-gradient(180deg,rgba(255,255,255,.035),transparent 38%)}
+.waves{background:#07080b}
+
+/* numeri da leggere al volo, stretti e pesanti come sul display di un lettore */
+.stat .v,.db,.deck .elapsed,.pitchv{font-family:var(--num);font-stretch:75%;font-variant-numeric:tabular-nums}
+.stat .v{font-size:25px;font-weight:700;letter-spacing:0;line-height:1}
+.stat .v.key{font-size:18px}
+.pitchv,.deck .elapsed{font-size:14px;font-weight:600}
+.db{font-weight:650;font-size:14px}
+.deck .title{font-size:16px}
+.seg.mini button,.hot .pad,.hbeat{font-family:var(--num);font-stretch:88%;font-variant-numeric:tabular-nums}
+.hot .pad{font-size:14px}
+
+/* tonalità: colore sul testo e non un blocco pieno, così la lista non abbaglia al buio */
+.keychip{background:color-mix(in srgb,var(--k,#9a9fab) 17%,transparent)!important;color:color-mix(in srgb,var(--k,#fff) 82%,#fff);font-family:var(--num);font-stretch:82%;font-size:13.5px;font-weight:700;min-width:32px;text-align:center;padding:2px 6px}
+.stat .keychip{font-size:17px}
+
+/* libreria: copertina, titolo, energia a tacche */
+#libBody td{padding-top:3px;padding-bottom:3px;height:34px;border-bottom:1px solid rgba(255,255,255,.028)}
+#libBody td:nth-child(2){font-size:13.5px}
+#libBody td.num{font-family:var(--num);font-stretch:85%;font-size:14px;font-weight:550}
+#libBody td:nth-child(4){color:var(--text)}
+.cov{display:inline-block;width:27px;height:27px;margin-right:10px;border-radius:4px;vertical-align:middle;background:#1a1d24 center/cover no-repeat;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+.cov.none{background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-100 -100 200 200'><g stroke='%23474d5b' stroke-width='13' stroke-linecap='round'><path d='M0-34V34M-29.4-17 29.4 17M-29.4 17 29.4-17'/></g></svg>")}
+body.density-compact .cov{width:22px;height:22px}
+.en{display:inline-grid;grid-template-columns:auto 26px;gap:7px;align-items:center}
+.en i{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--text) calc(var(--e)*10%),rgba(255,255,255,.12) 0)}
+tr.trk.playingA td{background:color-mix(in srgb,var(--a) 9%,transparent)}
+tr.trk.playingB td{background:color-mix(in srgb,var(--b) 9%,transparent)}
+th{background:#14161c}
+/* i tasti della riga compaiono al passaggio, ma lo sfondo della riga arriva fino in fondo */
+#libBody td.act{opacity:1}#libBody td.act button{opacity:0;transition:opacity .2s}
+#libBody tr.trk:hover td.act button,#libBody tr.trk.sel td.act button,#libBody td.act button:focus-visible{opacity:1}
+
+/* pulsanti: rilievo piccolo, luce solo su quello che suona davvero */
+.deck .play.on{box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+.hot .pad.set{box-shadow:inset 0 1px 0 rgba(255,255,255,.3),inset 0 -2px 0 rgba(0,0,0,.18)}
+.toggle input:checked+.sw{box-shadow:none}
+.qbtn.on{box-shadow:none}
+.knob .cap{background:conic-gradient(from 210deg,#23262e,#4a4f5b 12%,#23262e 26%,#1a1c22 50%,#3b404b 63%,#1f2229 78%,#23262e);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07),inset 0 0 0 4px #1b1d23,0 2px 5px rgba(0,0,0,.7)}
+.knob:hover .cap{background:conic-gradient(from 210deg,#2b2f38,#5a606d 12%,#2b2f38 26%,#20232a 50%,#4a505c 63%,#262a32 78%,#2b2f38)}
+
+/* libreria vuota: il vinile di MixMafia sotto l'invito a trascinare i brani */
+.emptylib{padding-top:34px}
+.emptylib b{font-size:19px;letter-spacing:-.015em}
+.emptyicon{order:3;width:min(400px,80%);height:auto;aspect-ratio:600/338;margin:4px 0 0;border:0;border-radius:0;font-size:0;background:url(__VINYL__) center/contain no-repeat;-webkit-mask:radial-gradient(closest-side,#000 60%,transparent);mask:radial-gradient(closest-side,#000 60%,transparent)}

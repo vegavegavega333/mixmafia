@@ -12,3 +12,4 @@ app/electron/index.html
 app/test/*.png
 app/test/sil_dbg.js
 app/test/stab_i.js
+__pycache__
