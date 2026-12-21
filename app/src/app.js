@@ -1504,11 +1504,11 @@ const Automix = {
   // quanti beat suonano insieme i due brani prima del drop del nuovo. 32 di solito, 16 se le tonalità stonano o i tempi sono lontani.
   // Se Vega mixa a mano, conta la lunghezza dei suoi mix (Set memory). Poi si adatta all'intro del nuovo, mai sotto i 16.
   autoLen(o) {
-    if (o.diff > 0.25) return 8;            // tempi lontanissimi: solo la scia del vecchio sotto l'ingresso del nuovo
     if (o.diff > 0.1) return 16;
     let K = SetMemory.len() || (o.pace === 'club' && o.keyS >= 0.8 ? 64 : 32);
     if (o.keyS < 0.4) K = Math.min(K, 16);
-    if (o.intro < K) K = Math.max(16, Math.floor(o.intro / 8) * 8);
+    // intro corta: da 8 beat in su si ripete in loop fino ad arrivare a 32, più corta di così ci si ferma a 16
+    if (o.intro < K) K = o.intro >= 32 ? Math.floor(o.intro / 16) * 16 : o.intro >= 8 ? Math.min(K, 32) : 16;
     return K;
   },
   add(t) { if (!t) return; this.queue.push(t); Analyzer.bump(t); this.renderQueue(); if (this.on && !this.plan && !this.trans) this.prepareNext(); },
@@ -1755,14 +1755,14 @@ const Automix = {
     // Tutti gli switch hanno la stessa forma: per L beat i due brani suonano insieme (il nuovo entra piano senza bassi, il vecchio
     // se ne va con l'effetto scelto) e il vecchio è GIÀ uscito quando il nuovo droppa. "m" = beat del vecchio dove entra il nuovo.
     let style = this.chooseStyle(sel, diff, false, iFull, sctx);
-    const far = diff > 0.25 ? 'wash' : diff > 0.1 ? 'loop' : null;   // tempi lontani: il vecchio passa a un loop già al tempo del nuovo, o a una scia
-    const R = far === 'wash' ? 4 : far || Math.abs(rO - O.rate) < 1e-4 ? 0 : Math.abs(rO / O.rate - 1) < 0.005 ? 4 : 16;     // beat di rincorsa del vecchio prima dell'ingresso
+    const far = diff > 0.1 ? 'loop' : null; // tempi lontani: le ultime battute del vecchio vanno in loop già al tempo del nuovo, senza cambiare nota
+    const R = far || Math.abs(rO - O.rate) < 1e-4 ? 0 : Math.abs(rO / O.rate - 1) < 0.005 ? 4 : 16;     // beat di rincorsa del vecchio prima dell'ingresso
     const ent = (I.track && I.track.entry) || 'auto', clampB = (k) => Math.max(0, k);
     let land = drop, inBeat = null; // land = beat del nuovo in cui arrivano i suoi bassi
     if (ent === 'intro') inBeat = clampB(b.barOffset + Math.floor((b.firstSoundBeat - b.barOffset) / 4) * 4);
     else if (ent === 'cue' && I.track.hot && I.track.hot[0] != null) inBeat = clampB(Math.round(gBeatOf(b, I.track.hot[0])));
     const Lsel = this.L, first = clampB(b.mixIn);
-    let L = Lsel === 'auto' ? this.autoLen({ keyS: kr.s, diff, pace, intro: drop - first }) : far === 'wash' ? 8 : far ? Math.min(Lsel, 16) : Lsel;
+    let L = Lsel === 'auto' ? this.autoLen({ keyS: kr.s, diff, pace, intro: drop - first }) : far ? Math.min(Lsel, 16) : Lsel;
     if (mode === 'now') L = Math.min(L, 32);
     if (inBeat != null) {
       const d0 = drop - inBeat;
@@ -1780,7 +1780,7 @@ const Automix = {
       }
     }
     const oBeats = (n) => n * b.beatLen * rO / a.beatLen; // beat del vecchio che passano in n beat del nuovo
-    const room = far ? (far === 'wash' ? 0 : 4) : Math.ceil(oBeats(L));
+    const room = far ? 4 : Math.ceil(oBeats(L));
     let minStart = curBeat + R + 4;
     if (mode !== 'now') {
       // il brano deve farsi sentire: dopo il drop (almeno 8 battute oltre l'intro), almeno 64 beat e almeno 1'20" DA QUANDO È ENTRATO
@@ -1914,7 +1914,7 @@ const Automix = {
     if (p.loopIn) { const q = p.loopIn; I.loop = { start: I.posOfBeat(q.from), end: I.posOfBeat(q.from + q.len), beats: q.len }; loopExit = tB(q.wraps * q.len) + 0.03; }
     { const pos = I.posOfBeat(p.inBeat); I.play(tS + Math.max(0, -pos), Math.max(0, pos)); }
     const hand = p.far ? null : SetMemory.hand(); // tempi imparati dai mix a mano di Vega
-    const up = p.far === 'wash' ? 2 : hand && hand.inn != null ? clamp(L * hand.inn * 1.6, 4, L * 0.6) : clamp(L / 4, 4, 8);
+    const up = hand && hand.inn != null ? clamp(L * hand.inn * 1.6, 4, L * 0.6) : clamp(L / 4, 4, 8);
     // le intro sono spesso molto più basse del brano in onda: durante il passaggio si alzano (al massimo +6 dB) perché il nuovo si senta
     const lift = this.introLift(O, I, p);
     ci.autoGain.gain.setValueCurveAtTime(curve(0, 0.9 * lift, 'sin'), tS, up * u); lin(ci.autoGain.gain, 0.9 * lift, tB(up) + 0.005, lift, tB(Math.max(up + 1, L / 2)));
@@ -2071,25 +2071,29 @@ const Automix = {
       default: out(h, L);
     }
   },
-  // tempi lontani. "loop": l'ultima battuta del vecchio gira già al tempo del nuovo, senza bassi, e poi esce con l'effetto scelto.
-  // "wash" (oltre il 25%): il vecchio al suo tempo si scioglie in eco e riverbero, e sulla scia cresce il nuovo.
+  // tempi lontani (oltre il 10%): le ultime due battute del vecchio girano in loop già al tempo del nuovo, senza bassi, e poi
+  // escono con l'effetto scelto. L'intonazione viene corretta nel worker, così il vecchio non diventa più acuto o più grave.
   farExit(x, style) {
-    const { O, p, tB, tS, tD, L, u, co, lin, exp, g, out, lowOut, now, bO } = x;
-    if (p.far === 'loop') {
-      const keep = L - 4; const seq = style === 'looproll' || style === 'roll' ? [[4, keep / 4], [2, 1], [1, 2]] : [[4, L / 4]];
-      this.loops(x, 0, seq, O.posAt(tS)); lowOut(0); exp(co.autoHP.frequency, 60, tB(0), 260, tB(L / 2)); co.autoHP.frequency.exponentialRampToValueAtTime(1200, tD);
-      const wet = style === 'echo' || style === 'scratch' ? co.echoSend.gain : co.revSend.gain; co.echoDelay.delayTime.setValueAtTime(clamp(u * 0.75, 0.05, 3.9), now);
-      lin(wet, 0, tB(L * 0.25), 0.7, tB(L * 0.75)); lin(wet, 0.7, tB(L - 1), 0, tB(L - 0.5)); out(L * 0.4, L - 0.5); x.tail = 3; return;
-    }
-    const t0 = tS - p.R * bO, wetE = lin; co.echoDelay.delayTime.setValueAtTime(clamp(u * 0.75, 0.05, 3.9), now); co.echoFb.gain.setValueAtTime(0.6, now);
-    if (style !== 'reverb') wetE(co.echoSend.gain, 0, t0, 0.8, tS - 0.02);
-    lin(co.revSend.gain, 0, t0, style === 'reverb' ? 1 : 0.5, tS - 0.02); exp(co.autoHP.frequency, 10, t0, 300, tS);
-    lin(co.autoLow.gain, 0, tS - 0.03, -40, tS);
-    if (style === 'brake' || style === 'tapestop') { const E = style === 'brake' ? 1 : 2, r0 = O.rate; let t = tS - E * bO; for (let k = 1; k <= 24; k++) { O.setRate(Math.max(0.02, r0 * (1 - k / 24)), t); t += E * bO / 24; } }
-    else if (style === 'backspin') { const a = tS - bO * 1.5; lin(co.gate.gain, 1, a - 0.004, 0, a); const s = this.piece(co, this.reversed(O, O.posAt(a), 3.5), a, 0, 3, tS); s.playbackRate.setValueAtTime(3, a); s.playbackRate.exponentialRampToValueAtTime(0.25, tS); }
-    lin(g, 1, tS - 0.03, 0, tS + 0.02);
-    for (const pr of style !== 'reverb' ? [co.echoSend.gain, co.revSend.gain] : [co.revSend.gain]) pr.linearRampToValueAtTime(0, tS + 0.1);
-    x.tail = 4;
+    const { O, p, tB, tS, tD, L, u, co, lin, exp, out, lowOut, now } = x, per = u * p.rO, n8 = Math.min(8, L);
+    const end = O.posAt(tS), from = Math.max(0, end - n8 * per), sr = O.buffer.sampleRate;
+    const seq = style === 'looproll' || style === 'roll' ? (L >= 16 ? [[8, 1], [4, 1], [2, 1], [1, 2]] : [[4, 1], [2, 1], [1, 2]]) : L >= 16 ? [[8, L / 8]] : [[4, L / 4]];
+    lin(co.gate.gain, 1, tS - 0.004, 0, tS + 0.002);
+    const play = (buf, off) => { let k = 0; for (const [len, n] of seq) for (let i = 0; i < n; i++) { this.piece(co, buf, tB(k), off + (n8 - seq[0][0]) * per, p.rO, tB(k + len)); k += len; } };
+    let done = false; const plain = () => { if (!done) { done = true; play(O.buffer, from); } };
+    const wait = (tS - ctx.currentTime - 0.12) * 1000;
+    if (Stems.ok && wait > 60) {
+      const a = Math.floor(from * sr), n = Math.ceil((n8 * per + 0.05) * sr), semis = -12 * Math.log2(p.rO), timer = setTimeout(plain, wait);
+      Promise.all([0, 1].map(c => { const d = O.buffer.getChannelData(c).slice(a, a + n); return Stems.call({ op: 'shift', x: d, semis }, [d.buffer]); })).then(r => {
+        if (done || !this.trans || this.trans.O !== O) return; done = true; clearTimeout(timer);
+        const b = ctx.createBuffer(2, r[0].voice.length, sr); r.forEach((q, c) => b.copyToChannel(q.voice, c)); play(b, from - a / sr);
+      }).catch(() => { clearTimeout(timer); plain(); });
+    } else plain();
+    lowOut(0); exp(co.autoHP.frequency, 60, tB(0), 240, tB(L / 2)); co.autoHP.frequency.exponentialRampToValueAtTime(1100, tD);
+    const wet = style === 'echo' || style === 'scratch' ? co.echoSend.gain : co.revSend.gain; co.echoDelay.delayTime.setValueAtTime(clamp(u * 0.75, 0.05, 3.9), now);
+    lin(wet, 0, tB(L * 0.4), 0.7, tB(L * 0.8)); lin(wet, 0.7, tB(L - 1), 0, tB(L - 0.5));
+    if (style === 'silence') { out(L * 0.5, L - 1); const gi = x.ci.autoGain.gain; gi.cancelScheduledValues(tB(L - 1) - 0.04); gi.setValueAtTime(x.lift, tB(L - 1) - 0.03); gi.linearRampToValueAtTime(0, tB(L - 1)); gi.setValueAtTime(0, tD - 0.012); gi.linearRampToValueAtTime(1, tD - 0.002); }
+    else out(L * 0.5, L - 0.25);
+    x.tail = 3;
   },
   // pulsante "Esegui mix con questo effetto": funziona anche con l'Automix spento
   async fxSwitch(fxId) {
@@ -2777,6 +2781,7 @@ const SegInd = {
 let zoomSec = 8;
 function drawZoom(d, cv) {
   const cw = Math.round(cv.clientWidth * devicePixelRatio), ch = Math.round(cv.clientHeight * devicePixelRatio);
+  if (cw < 1 || ch < 1) return; // canvas nascosto (layout senza waveform): un tile alto 0 fa fallire drawImage
   if (cv.width !== cw) cv.width = cw; if (cv.height !== ch) cv.height = ch;
   const W = cw, H = ch, g = cv._g || (cv._g = cv.getContext('2d'));
   g.clearRect(0, 0, W, H);
@@ -2831,8 +2836,9 @@ function drawZoom(d, cv) {
   if (d.loop) { g.fillStyle = 'rgba(255,204,77,.18)'; g.fillRect((d.loop.start - t0) * pxPerSec, 0, (d.loop.end - d.loop.start) * pxPerSec, H); }
   const cx = (d.cue - t0) * pxPerSec; g.fillStyle = '#ffcc4d'; g.fillRect(cx - 1, 0, 2, H * 0.3);
   d.hot.forEach((h, i) => { if (h != null) { const x = (h - t0) * pxPerSec; g.fillStyle = HOT_COLORS[i]; g.fillRect(x - 1, 0, 3, H); g.fillText(String(i + 1), x + 4, H - 6); } });
-  // testina: linea bianca con alone
-  g.shadowColor = col; g.shadowBlur = 10 * devicePixelRatio; g.fillStyle = '#fff'; g.fillRect(W / 2 - devicePixelRatio, 0, 2 * devicePixelRatio, H); g.shadowBlur = 0;
+  // testina: linea bianca con alone (strisce trasparenti: shadowBlur a ogni fotogramma costa molto di più)
+  g.fillStyle = col; for (const [r, al] of [[7, 0.08], [4.5, 0.12], [2.5, 0.2]]) { g.globalAlpha = al; g.fillRect(W / 2 - r * devicePixelRatio, 0, 2 * r * devicePixelRatio, H); }
+  g.globalAlpha = 1; g.fillStyle = '#fff'; g.fillRect(W / 2 - devicePixelRatio, 0, 2 * devicePixelRatio, H);
 }
 
 // ======================= Mixer UI =======================
@@ -3378,36 +3384,50 @@ function init() {
   window.addEventListener('beforeunload', (e) => { if (decks.A.playing || decks.B.playing) { e.preventDefault(); e.returnValue = ''; } });
 
   const LE = { waveA: $('#waveA'), waveB: $('#waveB'), vuA: $('#vuA'), vuB: $('#vuB'), pkA: $('#pkA'), pkB: $('#pkB') };
-  let frame = 0;
-  const loop = () => {
-    frame++;
-    if (!document.hidden) {
-      for (const d of [decks.A, decks.B]) {
-        updateDeckLive(d);
-        const cv = LE['wave' + d.id];
-        // ridisegna la waveform solo se qualcosa è cambiato (posizione, tempo, loop, cue, dimensioni)
-        const key = d.buffer ? `${d.pos.toFixed(4)}|${d.rate}|${zoomSec}|${d.loop ? d.loop.start : ''}|${d.cue}|${d.hot.join()}|${cv.clientWidth}|${cv.clientHeight}|${d.a ? 1 : 0}|${d.track && d.track.bpmMult}|${Automix.on ? 1 : 0}|${Automix.plan ? Automix.plan.m + ':' + Automix.plan.L : ''}` : 'e' + cv.clientWidth;
-        if (cv._k !== key) { cv._k = key; drawZoom(d, cv); }
-      }
-      if (ctx) for (const id of ['A', 'B']) {
-        const lv = decks[id].ch.level(), db = lv > 0 ? 20 * Math.log10(lv) : -99;
-        const h = clamp((db + 48) / 48, 0, 1) * 100, pk = meterPk[id];
-        pk.v = h >= pk.v ? h : Math.max(0, pk.v - 0.6);
-        const tf = `scaleY(${(h / 100).toFixed(3)})`, vu = LE['vu' + id], pe = LE['pk' + id];
-        if (vu._t !== tf) { vu._t = tf; vu.style.transform = tf; }
-        const pb = pk.v.toFixed(1); if (pe._b !== pb) { pe._b = pb; pe.style.bottom = pb + '%'; pe.classList.toggle('hot', pk.v > 87.5); }
-      }
-      if (frame % 3 === 0) rangeFills();
-      if (frame % 6 === 0) SegInd.tick();
-      Coach.tick(); SetMemory.tick(); TempoHome.tick(); MixHud.tick(); SetHistory.tick();
-    }
+  let frame = 0, lastT = 0, lastErr = '';
+  // la prossima chiamata si prenota subito: un errore in un disegno non deve fermare per sempre tutta l'interfaccia
+  const loop = (t) => {
     requestAnimationFrame(loop);
+    if (document.hidden || t - lastT < 11.5) return; // sui monitor a 120-240 Hz bastano 60-80 disegni al secondo
+    lastT = t; frame++;
+    try { draw(); } catch (e) { if (lastErr !== e.message) { lastErr = e.message; console.error('Interfaccia:', e); } }
   };
+  const draw = () => {
+    for (const d of [decks.A, decks.B]) {
+      updateDeckLive(d);
+      const cv = LE['wave' + d.id];
+      // ridisegna la waveform solo se qualcosa è cambiato (posizione, tempo, loop, cue, dimensioni)
+      const key = d.buffer ? `${d.pos.toFixed(4)}|${d.rate}|${zoomSec}|${d.loop ? d.loop.start : ''}|${d.cue}|${d.hot.join()}|${cv.clientWidth}|${cv.clientHeight}|${d.a ? 1 : 0}|${d.track && d.track.bpmMult}|${Automix.on ? 1 : 0}|${Automix.plan ? Automix.plan.m + ':' + Automix.plan.L : ''}` : 'e' + cv.clientWidth;
+      if (cv._k !== key) { cv._k = key; drawZoom(d, cv); }
+    }
+    if (ctx) for (const id of ['A', 'B']) {
+      const lv = decks[id].ch.level(), db = lv > 0 ? 20 * Math.log10(lv) : -99;
+      const h = clamp((db + 48) / 48, 0, 1) * 100, pk = meterPk[id];
+      pk.v = h >= pk.v ? h : Math.max(0, pk.v - 0.6);
+      const tf = `scaleY(${(h / 100).toFixed(2)})`, vu = LE['vu' + id], pe = LE['pk' + id];
+      if (vu._t !== tf) { vu._t = tf; vu.style.transform = tf; }
+      const pb = pk.v.toFixed(0); if (pe._b !== pb) { pe._b = pb; pe.style.transform = `translateY(calc(${100 - pb}% - 2px))`; pe.classList.toggle('hot', pk.v > 87.5); }
+    }
+    if (frame % 3 === 0) rangeFills();
+    if (frame % 6 === 0) SegInd.tick();
+    markLiveDeck(); Coach.tick(); SetMemory.tick(); TempoHome.tick(); MixHud.tick(); SetHistory.tick();
+  };
+  document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; for (const x of [decks.A, decks.B]) x.el.classList.toggle('focus', x === d); }
+// deck in onda: quello che suona e si sente di più; con tutti e due alla pari resta acceso quello di prima
+let liveDeck = null;
+function markLiveDeck() {
+  const { A, B } = decks, vol = (d) => d.playing ? 0.001 + (d.ch ? d.ch.xf.gain.value * d.ch.fader.gain.value : 0) : 0, a = vol(A), b = vol(B);
+  let d = a || b ? liveDeck : null;
+  if (a > b * 1.15) d = A; else if (b > a * 1.15) d = B; else if (!d && a) d = focusDeck || A;
+  if (d === liveDeck) return; liveDeck = d;
+  for (const x of [A, B]) x.el.classList.toggle('live', x === d);
+  document.body.classList.toggle('has-live', !!d);
+}
 function selectTrack(t) { lib.sel = t; renderLibraryMarks(); Mashup.show(t); Info.render(t); }
 function showTab(name) { $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name)); $$('.tabbody').forEach(b => b.hidden = b.id !== 'tab-' + name); if (name === 'mashup') Mashup.render(); if (name === 'info') Info.render(lib.sel); }
 
