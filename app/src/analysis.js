@@ -129,6 +129,30 @@ var DJAnalysis = (function () {
     };
   }
 
+  // Il brano cambia tempo a metà? Finestre di 24 s: se per almeno 48 s di fila, dall'inizio, il tempo più forte è stabile e non ha
+  // niente a che fare col BPM trovato (né doppio, né metà, né terzine), quel pezzo ha un tempo suo. Lo stesso se il pezzo estraneo è
+  // il finale. Ritorna il secondo del cambio, o 0. Il primo pezzo deve durare almeno un minuto, altrimenti si tiene il BPM trovato.
+  function tempoChange(oc, fps, bpm) {
+    const mag = (b, a, z) => { const w = 2 * Math.PI * b / 60 / fps, cw = Math.cos(w), sw = Math.sin(w); let c = 1, s = 0, x = 0, y = 0; for (let n = a; n < z; n++) { x += oc[n] * c; y -= oc[n] * s; const nc = c * cw - s * sw; s = c * sw + s * cw; c = nc; } return Math.hypot(x, y); };
+    const force = (b, a, z) => mag(b, a, z) + mag(2 * b, a, z) + 0.5 * mag(4 * b, a, z) + 0.5 * mag(b / 2, a, z);
+    const W = Math.round(24 * fps), S = W >> 1, w = [];
+    for (let a = 0; a + W <= oc.length; a += S) {
+      let g = 0, top = 0, at = 0; for (let b = bpm * 0.99; b <= bpm * 1.01; b += 0.4) g = Math.max(g, force(b, a, a + W));
+      for (let b = 70; b < 180; b += 0.5) { const v = force(b, a, a + W); if (v > top) { top = v; at = b; } }
+      const kin = [1 / 3, 1 / 2, 2 / 3, 3 / 4, 1, 4 / 3, 3 / 2, 2, 3].some((r) => Math.abs(at / bpm / r - 1) < 0.015);
+      w.push(!kin && g < 0.6 * top ? at : 0);
+    }
+    const run = (from, dir) => { const b = w[from]; let n = 0; if (b) while (w[from + n * dir] && Math.abs(w[from + n * dir] / b - 1) < 0.015) n++; return n; };
+    const p = run(0, 1), q = run(w.length - 1, -1); let i, b1, b2; // i = finestra intorno al cambio
+    if (p >= 3 && p < w.length) { i = p; b1 = w[0]; b2 = bpm; } else if (q >= 3 && q < w.length) { i = w.length - q; b1 = bpm; b2 = w[w.length - 1]; } else return 0;
+    // il punto esatto: dove a sinistra vince il primo tempo e a destra il secondo (pezzi di 6 s, passo 1 s)
+    const h = Math.round(6 * fps), st = Math.round(fps), a0 = Math.max(0, (i - 2) * S), z0 = Math.min(oc.length - h, (i + 2) * S), d = [];
+    const near = (b, a) => { let v = 0; for (let x = b * 0.99; x <= b * 1.01; x += b * 0.005) v = Math.max(v, force(x, a, a + h)); return v; };
+    for (let a = a0; a <= z0; a += st) { const u = near(b1, a), v = near(b2, a); d.push((u - v) / (u + v + 1e-9)); }
+    let tot = 0; for (const x of d) tot -= x; let best = -1e9, k = 0; for (let j = 0; j < d.length; j++) { if (tot > best) { best = tot; k = j; } tot += 2 * d[j]; }
+    const t = (a0 + k * st + h / 2) / fps; return t >= 60 && oc.length / fps - t >= 30 ? t : 0;
+  }
+
   // ---------- Analisi principale ----------
   function analyze(mono, srIn, opts) {
     opts = opts || {};
@@ -269,6 +293,17 @@ var DJAnalysis = (function () {
       const r = tempoMag(ri, oc); if (r.mag >= best.mag * 0.97) best = { bpm: ri, mag: r.mag, phase: r.phase };
     }
     const bpm = best.bpm;
+    // Brani che cambiano tempo a metà ("beat switch"): un BPM solo sarebbe sbagliato per tutti e due i pezzi. Il brano si analizza
+    // come se finisse al cambio (l'Automix esce prima) e la griglia dei beat continua col tempo nuovo.
+    if (!opts._part) {
+      const cut = tempoChange(oc, fps, bpm);
+      if (cut) {
+        const at = Math.round(cut * srIn), P = Object.assign({}, opts, { _part: true }), a = analyze(mono.subarray(0, at), srIn, P), z = analyze(mono.subarray(at), srIn, P), t0 = at / srIn;
+        const beats = (r) => r.beatTimes ? Array.from(r.beatTimes) : Array.from({ length: r.nBeats }, (_, k) => r.firstBeat + k * r.beatLen);
+        const one = beats(a), two = beats(z).map((t) => t + t0).filter((t) => t > one[one.length - 1] + 0.6 * z.beatLen);
+        return Object.assign(a, { duration, beatTimes: Float32Array.from(one.concat(two)), tempoChange: { time: t0, bpm: z.bpm }, wave: { fps, low: norm8(wLow), mid: norm8(wMid), high: norm8(wHigh) } });
+      }
+    }
     best.phase = tempoMag(bpm, oc).phase;
     const tempoConfidence = Math.max(0, Math.min(1, best.mag / (Math.sqrt(nFrames) * (Math.sqrt(ac[bestL] || 0) + 1e-9)) / 2.5));
 
@@ -492,7 +527,7 @@ var DJAnalysis = (function () {
     const key = detectKey(y, sr);
 
     return {
-      version: 5, duration, bpm, beatLen, firstBeat, nBeats, barOffset: bar, phraseOffset: phrase, beatTimes,
+      version: 7, duration, bpm, beatLen, firstBeat, nBeats, barOffset: bar, phraseOffset: phrase, beatTimes,
       tempoConfidence, key, energy, loudDb,
       introEnd, outroStart, mixIn, firstSoundBeat: firstSound, lastSoundBeat: lastSound,
       lowBeats: (function () { const srt = Float32Array.from(bLow).sort(); const ref = srt[Math.floor(srt.length * 0.9)] || 1; const o8 = new Uint8Array(nBeats); for (let k = 0; k < nBeats; k++) o8[k] = Math.min(255, Math.round(200 * bLow[k] / ref)); return o8; })(),

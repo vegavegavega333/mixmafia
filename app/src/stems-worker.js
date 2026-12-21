@@ -1,4 +1,5 @@
 /* Separazione voce / base calcolata una volta per brano (Web Worker, e in Node per i test). Nessuna dipendenza.
+ * Con la rete (net/voice-net.js) la voce la trova la rete; senza (file mancante) si usa il metodo descritto qui sotto.
  * La voce è ciò che sta al centro dello stereo, tra 130 Hz e 11 kHz, NON si ripete da una battuta all'altra (beat, 808 e
  * giri di synth si ripetono: confronto con le battute vicine sulla griglia dei beat) e ha l'andamento di una nota, non di
  * un colpo. Dove in una frase non c'è voce il canale voce resta muto, così la base non si sporca e l'acapella è pulita.
@@ -108,13 +109,80 @@ const StemsDSP = (() => {
     const out = new Float32Array(n); for (let i = 0; i < n; i++) { const p = i * ratio, j = Math.floor(p), a = p - j; out[i] = (y[j] || 0) * (1 - a) + (y[j + 1] || 0) * a; }
     return out;
   }
-  return { separate, shift };
+  // ---- Rete neurale (net/voice-net.js, Open-Unmix): trova la voce molto meglio del metodo qui sopra, che resta di riserva ----
+  let net = null;
+  const b64 = (t) => { const s = atob(t), a = new Uint8Array(s.length); for (let i = 0; i < a.length; i++) a[i] = s.charCodeAt(i); return a; };
+  const NB = 1487, NO = 2049, HD = 512, Q = 256, T = 1024, PAD = 96;
+  async function load(d) {
+    const { instance } = await WebAssembly.instantiate(b64(d.wasm), {}), X = instance.exports, raw = b64(d.w), p0 = X.heap();
+    const nw = HD * 2 * NB + HD + 6 * (4 * Q * HD + 4 * Q + 4 * Q * Q) + 2 * HD * HD + HD + 2 * NO * HD + 2 * NO, F4 = T * (2 * NB + 2 * NO + 6 * HD + 4 * Q) + 4096;
+    X.memory.grow(Math.max(0, Math.ceil((p0 + 4 * (nw + F4) - X.memory.buffer.byteLength) / 65536)));
+    const f = new Float32Array(X.memory.buffer), wp = p0 >> 2; let o = 0, w = wp;
+    const fl = (n) => { const a = new Float32Array(raw.buffer.slice(o, o + 4 * n)); o += 4 * n; return a; };
+    const mean = fl(NB), scale = fl(NB);
+    const mat = (rows, cols, bias) => {
+      const s = fl(rows), b = fl(rows), q = new Int8Array(raw.buffer, o, rows * cols); o += Math.ceil(rows * cols / 4) * 4;
+      for (let r = 0, i = 0; r < rows; r++) { const k = s[r]; for (let c = 0; c < cols; c++) f[w++] = q[i++] * k; }
+      if (bias) { f.set(b, w); w += rows; }
+    };
+    mat(HD, 2 * NB, true); for (let i = 0; i < 6; i++) { mat(4 * Q, HD, true); mat(4 * Q, Q, false); } mat(HD, 2 * HD, true); mat(2 * NO, HD, true);
+    const x = (w + 3) & ~3, m = x + T * 2 * NB, sc = m + T * 2 * NO;
+    net = { X, f, mean, scale, w: wp * 4, x, m, s: sc };
+  }
+  // ricampionamento con filtro (la rete lavora a 44,1 kHz, molti PC suonano a 48)
+  function resample(x, from, to) {
+    if (from === to) return x;
+    const g = (a, b) => b ? g(b, a % b) : a, d = g(from, to), up = to / d, dn = from / d, W = 16, cut = Math.min(1, to / from) * 0.97, n = Math.floor(x.length * up / dn), out = new Float32Array(n), tab = new Float32Array(up * 2 * W);
+    for (let p = 0; p < up; p++) { let s = 0; for (let k = 0; k < 2 * W; k++) { const t = k - W + 1 - p / up, u = Math.PI * t * cut, v = (Math.abs(u) < 1e-9 ? 1 : Math.sin(u) / u) * (0.5 + 0.5 * Math.cos(Math.PI * Math.max(-1, Math.min(1, t / W)))); tab[p * 2 * W + k] = v; s += v; } for (let k = 0; k < 2 * W; k++) tab[p * 2 * W + k] /= s; }
+    for (let i = 0, q = 0, p = 0; i < n; i++) { let s = 0; const o = p * 2 * W, a = q - W + 1; if (a >= 0 && a + 2 * W <= x.length) for (let k = 0; k < 2 * W; k++) s += x[a + k] * tab[o + k]; else for (let k = 0; k < 2 * W; k++) s += (x[a + k] || 0) * tab[o + k]; out[i] = s; p += dn; while (p >= up) { p -= up; q++; } }
+    return out;
+  }
+  // voce stereo di un brano intero; voce + base = originale, sempre
+  function separateNet(L0, R0, sr0, grid) {
+    const n0 = L0.length, sr = 44100, L = resample(L0, sr0, sr), R = resample(R0, sr0, sr), n = L.length, F = Math.floor(n / H) + 5, at = (f) => f * H - N + H, { X, f, mean, scale } = net;
+    let vL = new Float32Array(n), vR = new Float32Array(n); const re = new Float64Array(N), im = new Float64Array(N), sc = 1 / 1.5 / N;
+    const load2 = (k) => { const s = at(k); for (let i = 0; i < N; i++) { const p = s + i, w = win[i]; if (p >= 0 && p < n) { re[i] = L[p] * w; im[i] = R[p] * w; } else { re[i] = 0; im[i] = 0; } } fft(re, im); };
+    const step = T - 2 * PAD;
+    for (let c0 = 0; c0 < F; c0 += step) {
+      const a = Math.max(0, c0 - PAD), t = Math.min(F, c0 + step + PAD) - a;
+      for (let q = 0; q < t; q++) {
+        load2(a + q); const o = net.x + q * 2 * NB;
+        for (let k = 0; k < NB; k++) { const j = (N - k) & (N - 1), lr = (re[k] + re[j]) / 2, li = (im[k] - im[j]) / 2, rr = (im[k] + im[j]) / 2, ri = (re[j] - re[k]) / 2; f[o + k] = (Math.sqrt(lr * lr + li * li) + mean[k]) * scale[k]; f[o + NB + k] = (Math.sqrt(rr * rr + ri * ri) + mean[k]) * scale[k]; }
+      }
+      X.run(net.w, net.x * 4, net.m * 4, net.s * 4, t);
+      for (let q = c0 - a; q < Math.min(t, c0 - a + step); q++) {
+        load2(a + q); const o = net.m + q * 2 * NO;
+        // le due maschere sullo spettro di sinistra e destra, poi una sola FFT inversa per i due canali (coniugato)
+        for (let k = 0; k <= N / 2; k++) {
+          const j = (N - k) & (N - 1), gl = Math.min(1, f[o + k]), gr = Math.min(1, f[o + NO + k]);
+          const lr = gl * (re[k] + re[j]) / 2, li = gl * (im[k] - im[j]) / 2, rr = gr * (im[k] + im[j]) / 2, ri = gr * (re[j] - re[k]) / 2;
+          re[k] = lr - ri; im[k] = -(li + rr); if (j !== k) { re[j] = lr + ri; im[j] = -(rr - li); }
+        }
+        fft(re, im); const s = at(a + q); for (let i = 0; i < N; i++) { const p = s + i; if (p >= 0 && p < n) { const w = win[i] * sc; vL[p] += re[i] * w; vR[p] -= im[i] * w; } }
+      }
+    }
+    // dove non si canta il canale voce resta muto (la rete lascia un filo di musica)
+    const hop = 441, E = Math.ceil(n / hop), en = new Float32Array(E), sm = new Float32Array(E); for (let i = 0; i < n; i++) en[(i / hop) | 0] += vL[i] * vL[i] + vR[i] * vR[i];
+    { const W = 15; let run = 0; for (let i = -W; i < E; i++) { if (i + W < E) run += en[i + W]; if (i - W - 1 >= 0) run -= en[i - W - 1]; if (i >= 0) sm[i] = Math.max(0, run); } }
+    const ref = Float32Array.from(sm).sort()[Math.floor(E * 0.85)] || 1e-9, g = new Float32Array(E + 1), db = (e) => 10 * Math.log10(e / ref + 1e-12);
+    for (let i = 0; i < E; i++) g[i] = Math.max(0, Math.min(1, (db(sm[i]) + 34) / 8)); g[E] = g[E - 1] || 0;
+    for (let i = 0; i < n; i++) { const k = (i / hop) | 0, q = i / hop - k, y = g[k] + (g[k + 1] - g[k]) * q; vL[i] *= y; vR[i] *= y; }
+    let beats = null;
+    if (grid && grid.beatLen > 0) {
+      const nb = Math.max(0, Math.floor((n / sr - grid.firstBeat) / grid.beatLen)); beats = new Float32Array(nb);
+      for (let b = 0; b < nb; b++) { const a = Math.max(0, Math.floor((grid.firstBeat + b * grid.beatLen) * 100)), z = Math.min(E, Math.ceil((grid.firstBeat + (b + 1) * grid.beatLen) * 100)); let e = 0; for (let i = a; i < z; i++) e = Math.max(e, sm[i]); beats[b] = Math.max(0, Math.min(1, (db(e) + 16) / 8)); }
+    }
+    if (sr0 !== sr) { const fit = (v) => { const y = resample(v, sr, sr0); if (y.length === n0) return y; const z = new Float32Array(n0); z.set(y.subarray(0, n0)); return z; }; vL = fit(vL); vR = fit(vR); }
+    return { voice: vL, voiceR: vR, beats };
+  }
+  return { separate: (L, R, sr, grid) => net ? separateNet(L, R, sr, grid) : separate(L, R, sr, grid), dsp: separate, load, resample, shift };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = StemsDSP;
-else if (typeof self !== 'undefined') self.onmessage = (e) => {
+else if (typeof self !== 'undefined') self.onmessage = async (e) => {
   const d = e.data;
   try {
+    if (d.op === 'net') { await StemsDSP.load(d); self.postMessage({ id: d.id }); return; }
     if (d.op === 'shift') { const voice = StemsDSP.shift(d.x, d.semis); self.postMessage({ id: d.id, voice }, [voice.buffer]); }
-    else { const r = StemsDSP.separate(d.L, d.R, d.sr, d.grid); self.postMessage({ id: d.id, voice: r.voice, beats: r.beats }, [r.voice.buffer]); }
+    else { const r = StemsDSP.separate(d.L, d.R, d.sr, d.grid); self.postMessage({ id: d.id, voice: r.voice, voiceR: r.voiceR, beats: r.beats }, r.voiceR ? [r.voice.buffer, r.voiceR.buffer] : [r.voice.buffer]); }
   } catch (err) { self.postMessage({ id: d.id, error: String(err && err.stack || err) }); }
 };

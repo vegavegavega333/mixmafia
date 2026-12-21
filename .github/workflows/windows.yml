@@ -25,6 +25,7 @@ jobs:
         run: |
           node app/build.js --api="$MM_API" --site="$MM_SITE"
           cp app/dist/index.html app/electron/index.html
+          cp app/dist/voice-net.js app/electron/voice-net.js
       - name: Installer Windows
         working-directory: app/electron
         shell: bash

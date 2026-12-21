@@ -26,3 +26,6 @@ let h=r('index.template.html').replace('/*__CSS__*/',()=>r('style.css')+'\n'+r('
  .replace('/*__STEMS__*/',()=>r('stems-worker.js').replace(/<\/script/g,'<\\/script')).replace('/*__ANALYSIS__*/',()=>r('analysis.js').replace(/<\/script/g,'<\\/script')).replace('/*__APP__*/',()=>r('app.js').replace('/*__LICENSE__*/',()=>LICENSE).replace('/*__MIDI__*/',()=>r('midi-presets.js')+'\n'+r('midi.js')+'\n'+REQUESTS+'\n'+r('avatars.js')+'\n'+r('link.js')+'\n'+r('remote.js')+'\n'+r('b2b.js')).replace(/<\/script/g,'<\\/script'));
 fs.mkdirSync(path.join(__dirname,'dist'),{recursive:true});
 fs.writeFileSync(path.join(__dirname,'dist','index.html'),h); console.log('dist/index.html',h.length);
+
+// rete per separare la voce: file a parte, l'app lo carica solo quando serve
+fs.copyFileSync(path.join(__dirname,'net','voice-net.js'),path.join(__dirname,'dist','voice-net.js'));

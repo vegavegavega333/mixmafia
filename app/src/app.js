@@ -134,8 +134,8 @@ function reverbIR() {
   for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2); }
   return b;
 }
-// Stems: voce e base separate una volta per brano in un worker (src/stems-worker.js), poi il brano ha tre canali:
-// sinistra, destra e voce. Il canale del mixer somma o toglie la voce con due guadagni: nessun calcolo durante il set,
+// Stems: voce e base separate una volta per brano in un worker (src/stems-worker.js), poi il brano ha quattro canali:
+// sinistra, destra e voce (sinistra e destra). Il canale del mixer somma o toglie la voce con due guadagni: nessun calcolo durante il set,
 // nessun ritardo audio, e i cambi voce/base cadono sul beat esatto.
 const Stems = {
   ok: false, worker: null, cb: new Map(), seq: 1, jobs: new Map(),
@@ -144,10 +144,18 @@ const Stems = {
       try {
         const w = new Worker(URL.createObjectURL(new Blob([$('#stems-src').textContent], { type: 'text/javascript' })));
         w.onmessage = (e) => { const c = this.cb.get(e.data.id); this.cb.delete(e.data.id); c && c(e.data); };
-        this.worker = w; this.ok = true;
+        this.worker = w; this.ok = true; this.net = this.loadNet();
       } catch (e) { console.warn('Separazione voce non disponibile', e); this.worker = false; }
     }
     return Promise.resolve(this.ok);
+  },
+  // la rete che trova la voce sta in un file a parte (9 MB), caricato solo la prima volta che serve. Se manca si usa il metodo semplice
+  loadNet() {
+    return new Promise((res) => {
+      const s = document.createElement('script'); s.src = (/\/player$/.test(location.pathname) ? 'player/' : '') + 'voice-net.js';
+      s.onload = () => { const n = window.MM_VOICE_NET; window.MM_VOICE_NET = null; s.remove(); if (!n) return res(false); this.call({ op: 'net', wasm: n.wasm, w: n.w }).then(() => res(true), (e) => { console.warn('Rete voce non disponibile', String(e)); res(false); }); };
+      s.onerror = () => { s.remove(); res(false); }; document.head.appendChild(s);
+    });
   },
   call(msg, transfer) { return new Promise((res, rej) => { const id = this.seq++; this.cb.set(id, (d) => d.error ? rej(new Error(d.error)) : res(d)); this.worker.postMessage(Object.assign({ id }, msg), transfer); }); },
   ready(d) { return !!(d && d.buffer && d.buffer._voice); },
@@ -156,11 +164,12 @@ const Stems = {
     await this.init();
     const t = d.track, buf = d.buffer; if (!this.ok || !t || !t.a || !buf) return false;
     if (buf._voice) return true;
+    await this.net;
     if (!this.jobs.has(t.id)) this.jobs.set(t.id, (async () => {
       try {
         const L = buf.getChannelData(0).slice(), R = buf.getChannelData(1).slice();
         const r = await this.call({ op: 'separate', L, R, sr: buf.sampleRate, grid: { beatLen: t.a.beatLen, firstBeat: t.a.firstBeat } }, [L.buffer, R.buffer]);
-        const nb = this.withVoice(buf, r.voice); nb._vb = r.beats; nb._vg = { beatLen: t.a.beatLen, firstBeat: t.a.firstBeat };
+        const nb = this.withVoice(buf, r.voice, r.voiceR); nb._vb = r.beats; nb._vg = { beatLen: t.a.beatLen, firstBeat: t.a.firstBeat };
         if (bufferCache.has(t.id)) cacheBuffer(t.id, nb);
         for (const x of [decks.A, decks.B]) if (x.track === t && x.buffer === buf) x.swapBuffer(nb);
         return true;
@@ -168,9 +177,9 @@ const Stems = {
     })());
     return (await this.jobs.get(t.id)) && this.ready(d);
   },
-  withVoice(buf, voice) {
-    const nb = ctx.createBuffer(3, buf.length, buf.sampleRate);
-    nb.copyToChannel(buf.getChannelData(0), 0); nb.copyToChannel(buf.getChannelData(1), 1); nb.copyToChannel(voice, 2);
+  withVoice(buf, voice, voiceR) {
+    const nb = ctx.createBuffer(4, buf.length, buf.sampleRate);
+    nb.copyToChannel(buf.getChannelData(0), 0); nb.copyToChannel(buf.getChannelData(1), 1); nb.copyToChannel(voice, 2); nb.copyToChannel(voiceR || voice, 3);
     nb._voice = true; nb._vb = buf._vb; nb._vg = buf._vg; return nb;
   },
   // quanto si canta (0-1) sul deck tra le posizioni p0 e p1 (secondi del brano); null se non si sa ancora
@@ -189,12 +198,12 @@ class Channel {
     // sorgenti del deck: sinistra, destra e (se il brano è già separato) voce. "gate" chiude il deck quando l'Automix
     // lo sostituisce con un loop o uno scratch, che entrano in "entry" e passano dagli stessi filtri ed effetti.
     this.gate = c.createGain(); this.entry = c.createGain(); this.input = c.createGain();
-    for (const n of [this.gate, this.entry]) { n.channelCount = 3; n.channelCountMode = 'explicit'; n.channelInterpretation = 'discrete'; }
-    const sp = c.createChannelSplitter(3), mg = c.createChannelMerger(2);
-    this.stL = c.createGain(); this.stR = c.createGain(); this.stVoc = c.createGain(); this.stVoc.gain.value = 0;
+    for (const n of [this.gate, this.entry]) { n.channelCount = 4; n.channelCountMode = 'explicit'; n.channelInterpretation = 'discrete'; }
+    const sp = c.createChannelSplitter(4), mg = c.createChannelMerger(2);
+    this.stL = c.createGain(); this.stR = c.createGain(); this.stVoc = c.createGain(); this.stVocR = c.createGain(); this.stVoc.gain.value = this.stVocR.gain.value = 0;
     this.gate.connect(this.entry); this.entry.connect(sp);
-    sp.connect(this.stL, 0); sp.connect(this.stR, 1); sp.connect(this.stVoc, 2);
-    this.stL.connect(mg, 0, 0); this.stR.connect(mg, 0, 1); this.stVoc.connect(mg, 0, 0); this.stVoc.connect(mg, 0, 1);
+    sp.connect(this.stL, 0); sp.connect(this.stR, 1); sp.connect(this.stVoc, 2); sp.connect(this.stVocR, 3);
+    this.stL.connect(mg, 0, 0); this.stR.connect(mg, 0, 1); this.stVoc.connect(mg, 0, 0); this.stVocR.connect(mg, 0, 1);
     mg.connect(this.input);
     this.stemV = 1; this.stemI = 1;
     this.low = c.createBiquadFilter(); this.low.type = 'lowshelf'; this.low.frequency.value = 220;
@@ -253,18 +262,27 @@ class Channel {
       this.lp.Q.value = this.hp.Q.value = Math.abs(v) > 0.03 ? 4 : 0.7;
     }
   }
-  resetAuto() {
-    const now = ctx.currentTime;
+  // riporta a riposo i nodi dell'Automix. Un filtro chiuso che torna aperto di colpo fa uno scoppio più forte della musica:
+  // se il deck suona i valori scivolano in 0,25 s, se è fermo il canale resta muto finché i filtri si sono scaricati.
+  resetAuto(live) {
+    const now = ctx.currentTime, hp = this.autoHP.frequency.value, lp = this.autoLP.frequency.value, lo = this.autoLow.gain.value, g0 = this.autoGain.gain.value;
+    const shut = hp > 40 || lp < 15000 || lo < -3;
+    if (shut && !live) this._quiet = now + 0.4;
     for (const p of [this.autoGain.gain, this.autoLow.gain, this.autoMid.gain, this.autoHi.gain, this.autoHP.frequency, this.autoLP.frequency, this.echoSend.gain, this.revSend.gain, this.gate.gain, this.autoHP.Q, this.echoFb.gain]) p.cancelScheduledValues(now);
     this.gate.gain.setValueAtTime(1, now); this.autoHP.Q.setValueAtTime(1, now); this.echoFb.gain.setValueAtTime(this.manualEcho ? 0.45 : 0.5, now);
     this.autoMid.gain.setValueAtTime(0, now); this.autoHi.gain.setValueAtTime(0, now);
     this.revSend.gain.setValueAtTime(0, now); this.fxIn.gain.cancelScheduledValues(now); this.fxIn.gain.setValueAtTime(1, now); this.fxHP.frequency.cancelScheduledValues(now); this.fxHP.frequency.setValueAtTime(10, now);
     this.autoGain.gain.setValueAtTime(1, now); this.autoLow.gain.setValueAtTime(0, now); this.autoHP.frequency.setValueAtTime(10, now); this.autoLP.frequency.setValueAtTime(22000, now);
     if (!this.manualEcho) this.echoSend.gain.setValueAtTime(0, now);
+    if (shut && live) {
+      const t = now + 0.25, glide = (p, a, b, m) => { p.setValueAtTime(a, now); p[m](b, t); };
+      glide(this.autoHP.frequency, Math.max(10, hp), 10, 'exponentialRampToValueAtTime'); glide(this.autoLP.frequency, lp, 22000, 'exponentialRampToValueAtTime');
+      glide(this.autoLow.gain, lo, 0, 'linearRampToValueAtTime'); glide(this.autoGain.gain, g0, 1, 'linearRampToValueAtTime');
+    } else if (this._quiet > now) { const g = this.autoGain.gain; g.setValueAtTime(0, now); g.setValueAtTime(0, this._quiet); g.linearRampToValueAtTime(1, this._quiet + 0.01); }
   }
   // voce e base accese/spente. Con "when" il cambio è programmato sull'istante esatto (non dipende dai timer del browser)
   setStems(v, i, when) {
-    const now = ctx.currentTime, ps = [[this.stL.gain, i], [this.stR.gain, i], [this.stVoc.gain, v - i]];
+    const now = ctx.currentTime, ps = [[this.stL.gain, i], [this.stR.gain, i], [this.stVoc.gain, v - i], [this.stVocR.gain, v - i]];
     if (when == null) { this.stemV = v; this.stemI = i; for (const [p] of ps) p.cancelScheduledValues(now); }
     for (const [p, x] of ps) p.setTargetAtTime(x, Math.max(now, when || 0), 0.015);
   }
@@ -649,7 +667,7 @@ async function prepTrack(t) {
   const meta = await DB.get('meta', t.key);
   if (meta) { t.bpmMult = meta.bpmMult || 1; t.hot = meta.hot || null; t.cue = meta.cue != null ? meta.cue : null; t.grid = meta.grid || null; }
   const cached = await DB.get('ana', t.key);
-  if (cached && cached.version === 5 && (cached.minBpm || 80) === +$('#bpmRange').value) { t.a = cached; t.status = 'pronto'; renderRow(t); }
+  if (cached && cached.version === 7 && (cached.minBpm || 80) === +$('#bpmRange').value) { t.a = cached; t.status = 'pronto'; renderRow(t); }
   else Analyzer.enqueue(t);
 }
 async function wake(list) { for (const t of list) if (t.lazy) await prepTrack(t); }
@@ -1368,7 +1386,7 @@ const Analyzer = {
     try {
       const buf = await this.decode(t);
       const n = buf.length, mono = new Float32Array(n);
-      const nc = Math.min(2, buf.numberOfChannels); // un eventuale terzo canale è la voce separata
+      const nc = Math.min(2, buf.numberOfChannels); // gli eventuali altri canali sono la voce separata
       for (let c = 0; c < nc; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += d[i]; }
       if (nc > 1) for (let i = 0; i < n; i++) mono[i] /= nc;
       const opts = { minBpm: +$('#bpmRange').value };
@@ -1780,7 +1798,7 @@ const Automix = {
   stop() {
     this.on = false; this.oneShot = false; clearInterval(this.timer); this.timer = null;
     this.ui(false); this._wait = false;
-    for (const d of [decks.A, decks.B]) { d.ch.resetAuto(); if (d.playing && d.segs.length > 1) { d.rateNow = d.rate; d.setRate(d.rate); } }
+    for (const d of [decks.A, decks.B]) { d.ch.resetAuto(d.playing); if (d.playing && d.segs.length > 1) { d.rateNow = d.rate; d.setRate(d.rate); } }
     // a metà transizione resta in onda il deck che si sente: il vecchio se il nuovo non è ancora entrato
     if (this.trans) { const tr = this.trans, out = ctx.currentTime < tr.tStart && tr.O.playing ? tr.I : tr.O; out.stop(); out.rateNow = 1; out.setRate(1); this.trans = null; }
     // voci/basi spente dallo switch: tornano
@@ -2066,13 +2084,16 @@ const Automix = {
     // 2) il nuovo: entra dall'intro (o da un pezzo dell'intro in loop) e deve sentirsi presto, senza bassi
     let loopExit = 0;
     I.loop = null;
+    if (p.style === 'vocalswap') this.swapBed(I, p);
     if (p.loopIn) { const q = p.loopIn; I.loop = { start: I.posOfBeat(q.from), end: I.posOfBeat(q.from + q.len), beats: q.len }; loopExit = tB(q.wraps * q.len) + 0.03; }
     { const pos = I.posOfBeat(p.inBeat); I.play(tS + Math.max(0, -pos), Math.max(0, pos)); }
     const hand = p.far ? null : SetMemory.hand(); // tempi imparati dai mix a mano di Vega
     const up = hand && hand.inn != null ? clamp(L * hand.inn * 1.6, 4, L * 0.6) : clamp(L / 4, 4, 8);
     // le intro sono spesso molto più basse del brano in onda: durante il passaggio si alzano (al massimo +6 dB) perché il nuovo si senta
-    const lift = this.introLift(O, I, p);
-    ci.autoGain.gain.setValueCurveAtTime(curve(0, 0.9 * lift, 'sin'), tS, up * u); lin(ci.autoGain.gain, 0.9 * lift, tB(up) + 0.005, lift, tB(Math.max(up + 1, L / 2)));
+    const guard = p.style === 'vocalswap' ? null : this.voiceClash(O, I, p, tB, L);
+    const swapOk = p.style === 'vocalswap' && !p.far && Stems.ready(O) && Stems.ready(I);
+    const lift0 = this.introLift(O, I, p, 0, swapOk || (guard && guard.c1)), lift = this.introLift(O, I, p, 1, swapOk), half = tB(Math.max(up + 1, L / 2));
+    ci.autoGain.gain.setValueCurveAtTime(curve(0, 0.9 * lift0, 'sin'), tS, up * u); lin(ci.autoGain.gain, 0.9 * lift0, tB(up) + 0.005, lift0, half - 0.03); lin(ci.autoGain.gain, lift0, half - 0.028, lift, half);
     lin(ci.autoGain.gain, lift, tD - 0.03, 1, tD);
     // 3) i bassi cambiano di mano in un colpo solo sull'1 di una battuta: quando il nuovo li ha, altrimenti sul suo drop
     const lbI = I.a.lowBeats; let swapK = L;
@@ -2087,23 +2108,37 @@ const Automix = {
     const base = { lift, hand, O, I, p, tPrep, tS, tB, tD, L, u, bO, now, curve, lin, exp, g, out, lowOut, swapK, co, ci, tail: 0 };
     if (style === 'vocalswap' && !this.vocalSwap(base)) { style = p.style = 'bassswap'; }
     if (p.far) this.farExit(base, style);
-    else if (style !== 'vocalswap') { this.voiceGuard(base, style); this.exitWith(base, style); }
+    else if (style !== 'vocalswap') { this.voiceGuard(base, guard); this.exitWith(base, style); }
     this.lastStyle = p.style; I._amFrom = p.land;
     // brani dal vivo: il vecchio segue il tempo del nuovo, ma non mentre frena
     const lockEnd = ['brake', 'tapestop'].includes(style) ? tB(L - 4) - 0.1 : tD;
     this.trans = { O, I, tPrep, tStart: tS, tEnd: tD + 0.03, L, ib: !!p.ib, bd: u, style: p.style, kind: p.kind, oBpm: p.oBpm, iBpm: p.iBpm, tail: base.tail, mult: p.mult, loopExit, lockEnd, lock: !p.far && !!(O.a.beatTimes || I.a.beatTimes) };
     this.plan = null;
   },
-  // quanto alzare l'intro del nuovo (1-2) perché medi e alti stiano vicino a quelli del vecchio in quel punto
-  introLift(O, I, p) {
-    const lev = (d, p0, p1) => { const w = d.a.wave; if (!w || !w.mid) return null; const f = w.fps || 100, a = Math.max(0, Math.floor(p0 * f)), b = Math.min(w.mid.length, Math.ceil(p1 * f)); let s = 0; for (let i = a; i < b; i++) s += w.mid[i] + w.high[i]; return b > a ? s / (b - a) : null; };
-    const len = p.loopIn ? p.loopIn.len : p.L, i = lev(I, I.posOfBeat(p.inBeat), I.posOfBeat(p.inBeat + len)), o = lev(O, O.posOfBeat(p.m - 32), O.posOfBeat(p.m + 16));
-    return i && o ? clamp(0.85 * o / i, 1, 2) : 1;
+  // quanto si sentono medi e alti di un brano tra due beat (bassi esclusi, come durante il passaggio); noVoice = senza la voce, 'only' = solo la voce
+  heard(d, b0, b1, noVoice, low) {
+    const B = d.buffer, sr = B.sampleRate, l = B.getChannelData(0), r = B.getChannelData(1), v = noVoice && B._voice ? B.getChannelData(2) : null, v2 = v && B.getChannelData(3);
+    const a = Math.max(0, Math.floor(d.posOfBeat(b0) * sr)), z = Math.min(B.length, Math.floor(d.posOfBeat(b1) * sr)), step = 2, k = Math.exp(-2 * Math.PI * 220 * step / sr); let lp = 0, e = 0, n = 0;
+    for (let i = a; i < z; i += step) { const w = v ? (v[i] + v2[i]) / 2 : 0, x = noVoice === 'only' ? w : (l[i] + r[i]) / 2 - w; lp += (1 - k) * (x - lp); const y = low ? x : x - lp; e += y * y; n++; }
+    return n ? Math.sqrt(e / n) : 0;
+  },
+  // quanto alzare il nuovo nella prima (0) o seconda (1) metà del passaggio perché stia vicino al vecchio: le intro sono
+  // basse, e senza bassi o senza voce (tolti per non coprire il vecchio) resta ancora meno
+  introLift(O, I, p, part, noVoice) {
+    const h = p.L / 2, a = p.inBeat + (p.loopIn ? 0 : part * h), i = this.heard(I, a, a + (p.loopIn ? p.loopIn.len : h), noVoice), o = this.heard(O, p.m - 32, p.m + 16);
+    return i > 1e-4 && o > 0 ? clamp(0.85 * o / i, 1, part === 0 ? (noVoice ? 3 : 2) : noVoice ? 1.4 : 2) : 1;
+  },
+  // Scambio voce: la voce del vecchio deve cantare su una base che si sente. Se prima del drop il nuovo è un break quasi
+  // vuoto, le prime 8 beat del suo drop girano in loop senza voce, e sul drop vero entra la voce nuova.
+  swapBed(I, p) {
+    if (p.far || !Stems.ready(I) || p.L % 8) return;
+    const h = Math.floor(p.L / 8) * 4, bed = p.loopIn ? this.heard(I, p.inBeat, p.inBeat + p.loopIn.len, true, true) : this.heard(I, p.inBeat + h, p.inBeat + p.L, true, true), full = this.heard(I, p.land, p.land + 16, true, true);
+    if (bed < full * 0.5) { p.inBeat = p.land; p.loopIn = { from: p.land, len: 8, wraps: p.L / 8 }; }
   },
   // pezzo di brano suonato a parte (loop, scratch, backspin): passa dagli stessi filtri ed effetti del deck
   piece(co, buf, when, offset, rate, stopAt) {
     const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf; s.playbackRate.value = rate;
-    g.channelCount = 3; g.channelCountMode = 'explicit'; g.channelInterpretation = 'discrete';
+    g.channelCount = 4; g.channelCountMode = 'explicit'; g.channelInterpretation = 'discrete';
     g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(1, when + 0.004);
     g.gain.setValueAtTime(1, Math.max(when + 0.005, stopAt - 0.005)); g.gain.linearRampToValueAtTime(0, stopAt);
     s.connect(g); g.connect(co.entry); s.start(when, Math.max(0, offset)); s.stop(stopAt + 0.01); s.onended = () => g.disconnect(); return s;
@@ -2120,17 +2155,22 @@ const Automix = {
     for (const [len, n] of seq) for (let i = 0; i < n; i++) { this.piece(co, O.buffer, tB(k), endPos - (seq._from || seq[0][0]) * per, p.rO, tB(k + len)); k += len; }
     return k;
   },
-  // le due voci non si coprono: finché canta il vecchio, quella del nuovo sta sotto; da metà passaggio il contrario
-  voiceGuard(x) {
-    const { O, I, p, tB, L, co, ci, lin, now } = x; if (L < 8) return;
-    const h = L / 2, at = (d, t) => d.posAt(t), sung = (d, a, b, per) => Stems.voiceIn(d, a, a + (b - a) * per);
-    const vO1 = sung(O, at(O, tB(0)), at(O, tB(h)), 1), vO2 = sung(O, at(O, tB(h)), at(O, tB(L)), 1);
+  // cantano tutti e due? Nella prima (c1) e nella seconda metà (c2) del passaggio; null se le voci non sono ancora separate
+  voiceClash(O, I, p, tB, L) {
+    if (L < 8) return null;
+    const h = L / 2, sung = (a, b) => Stems.voiceIn(O, O.posAt(a), O.posAt(b)), vO1 = sung(tB(0), tB(h)), vO2 = sung(tB(h), tB(L));
     const i0 = I.posOfBeat(p.inBeat), im = I.posOfBeat(p.inBeat + (p.loopIn ? 0 : h)), i1 = I.posOfBeat(p.inBeat + (p.loopIn ? p.loopIn.len : L));
     const vI1 = Stems.voiceIn(I, i0, p.loopIn ? i1 : im), vI2 = Stems.voiceIn(I, im, i1);
-    if (vO1 != null && vI1 != null) {
-      const c1 = vO1 > 0.25 && vI1 > 0.25, c2 = vO2 > 0.25 && vI2 > 0.25; if (!c1 && !c2) return;
-      if (c1) { ci.setStems(0.15, 1); ci.setStems(1, 1, tB(h) - 0.03); }
-      if (c2) co.setStems(0.1, 1, tB(h) - 0.03);
+    return vO1 == null || vI1 == null ? null : { c1: vO1 > 0.25 && vI1 > 0.25, c2: vO2 > 0.25 && vI2 > 0.25 };
+  },
+  // le due voci non si coprono: finché canta il vecchio, quella del nuovo sta sotto; da metà passaggio il contrario
+  voiceGuard(x, clash) {
+    const { tB, L, co, ci, lin, now } = x; if (L < 8) return;
+    const h = L / 2;
+    if (clash) {
+      if (!clash.c1 && !clash.c2) return;
+      if (clash.c1) { ci.setStems(0.15, 1); ci.setStems(1, 1, tB(h) - 0.03); }
+      if (clash.c2) co.setStems(0.1, 1, tB(h) - 0.03);
       this._stemsRestore = [co, ci]; return;
     }
     // voci non ancora separate: si abbassano i medi, dove sta la voce
@@ -2283,7 +2323,7 @@ const Automix = {
     const outTrack = O.track, outSrc = O.src;
     const restore = () => {
       // il DJ l'ha già fatto ripartire a mano: non si ferma, si riapre soltanto
-      if (!this.on && O.track === outTrack && O.playing && O.src !== outSrc) { O.ch.resetAuto(); return; }
+      if (!this.on && O.track === outTrack && O.playing && O.src !== outSrc) { O.ch.resetAuto(true); return; }
       if (this.lead !== O && O.track === outTrack && !(this.trans && this.trans.I === O)) { O.stop(); O.ch.resetAuto(); O.rateNow = 1; O.setRate(1); updateDeckUI(O); }
     };
     if (tr.tail) { O.ch.autoGain.gain.setValueAtTime(0, ctx.currentTime); setTimeout(restore, tr.tail * 1000); } else restore();
@@ -2599,7 +2639,7 @@ const LiveMash = {
       // la voce cambia velocità ma non diventa più acuta o grave: l'intonazione viene corretta e portata in tonalità con la base
       const semis = fix - 12 * Math.log2(t.r), orig = voc.buffer;
       let vbuf = orig;
-      if (Math.abs(semis) > 0.05) { const x = orig.getChannelData(2).slice(); vbuf = Stems.withVoice(orig, (await Stems.call({ op: 'shift', x, semis }, [x.buffer])).voice); }
+      if (Math.abs(semis) > 0.05) { const [vl, vr] = await Promise.all([2, 3].map(c => { const x = orig.getChannelData(c).slice(); return Stems.call({ op: 'shift', x, semis }, [x.buffer]); })); vbuf = Stems.withVoice(orig, vl.voice, vr.voice); }
       if (base.track !== bt || voc.track !== vt || voc.buffer !== orig) return; // nel frattempo è cambiato un brano
       if (Automix.on) Automix.stop();
       if (voc.playing) voc.stop();
@@ -2614,6 +2654,9 @@ const LiveMash = {
       base.ch.setStems(0, 1, near - 0.05); setStemUI(base, 0, 1);
       voc.ch.setStems(1, 0); setStemUI(voc, 1, 0);
       voc.play(near, voc.posOfBeat(this.vocalPhrase(voc)));
+      // la voce sta appena sopra la base: i due brani possono essere registrati a volumi molto diversi
+      const pv = this.vocalPhrase(voc), lv = Automix.heard(voc, pv, pv + 32, 'only'), lb = Automix.heard(base, nb, nb + 32, true);
+      if (lv > 1e-4 && lb > 0) voc.ch.autoGain.gain.setValueAtTime(clamp(1.15 * lb / lv, 0.7, 2.5), ctx.currentTime);
       const xf = $('#xfader'); if (xf) { xf.value = 0.5; xf.dispatchEvent(new Event('input', { bubbles: true })); }
       for (const d of [base, voc]) { const f = $(`.ch[data-ch="${d.id}"] .fader`); if (f && +f.value < 0.6) { f.value = 0.85; f.dispatchEvent(new Event('input', { bubbles: true })); } }
       this.on = true; this.base = base; this.voc = voc;
@@ -2625,7 +2668,7 @@ const LiveMash = {
   stop() {
     const { base, voc } = this;
     if (voc) {
-      const now = ctx.currentTime, g = voc.ch.autoGain.gain, tr = voc.track; g.cancelScheduledValues(now); g.setValueAtTime(1, now); g.linearRampToValueAtTime(0, now + 0.35);
+      const now = ctx.currentTime, g = voc.ch.autoGain.gain, tr = voc.track, g0 = g.value; g.cancelScheduledValues(now); g.setValueAtTime(g0, now); g.linearRampToValueAtTime(0, now + 0.35);
       setTimeout(() => { if (voc.track === tr) { voc.stop(); if (voc._origBuf) voc.buffer = voc._origBuf; voc.rateNow = 1; voc.setRate(1); } voc._origBuf = null; voc.ch.resetAuto(); voc.ch.setStems(1, 1); setStemUI(voc, 1, 1); updateDeckUI(voc); }, 420);
     }
     if (base) { base.ch.setStems(1, 1); setStemUI(base, 1, 1); }
