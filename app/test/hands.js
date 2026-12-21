@@ -62,8 +62,8 @@ const { chromium } = require('playwright'), path = require('path');
   await p.click('#deckA .fxcar .hsel'); const t1 = await p.evaluate(() => H.S.A.fx.on); await p.hover('#deckA .fxcar .hsel'); await p.click('#deckA .fxcar .hsel'); await p.mouse.down(); await p.waitForTimeout(500); const t2 = await p.evaluate(() => H.S.A.fx.on); await p.mouse.up(); const t3 = await p.evaluate(() => H.S.A.fx.on); ok('tocco = acceso, tenuto = solo finché premi', t1 && t2 && !t3, [t1, t2, t3]);
   // --- MIDI ---
   const mi = await p.evaluate(async () => {
-    const M = __dj.Midi; await M.init(true); const L = (a, d, st, n) => { M.startLearn(a, d, a); __send(st, n, 1); }; A.buffer = real; A.play(null, 30);
-    L('touch', 'A', 0x90, 1); L('jog', 'A', 0xB0, 2); L('roll', 'A', 0x90, 3); L('fxsel', 'A', 0xB0, 4); L('fxon', 'A', 0x90, 5); L('brake', 'A', 0xB0, 6); L('fxamt', 'A', 0xB0, 7); L('loopoff', 'A', 0x90, 8); L('rollsel', 'A', 0xB0, 9);
+    const M = __dj.Midi; await M.init(true); const L = (a, d, st, n) => { M.startLearn(a, d, a); if (a === 'fxamt') for (let i = 0; i < 60; i++) __send(st, n, i); else for (let i = 0; i < (a === 'jog' ? 30 : 1); i++) __send(st, n, 1); }; A.buffer = real; A.play(null, 30);
+    L('touch', 'A', 0x90, 1); L('jog', 'A', 0xB0, 2); await wait(800); L('roll', 'A', 0x90, 3); L('fxsel', 'A', 0xB0, 4); L('fxon', 'A', 0x90, 5); L('brake', 'A', 0xB0, 6); L('fxamt', 'A', 0xB0, 7); L('loopoff', 'A', 0x90, 8); L('rollsel', 'A', 0xB0, 9);
     M.calibrate(); for (let i = 0; i < 100; i++) __send(0xB0, 2, 2); M.calibrate(); const turn = M.turn['Prova MIDI'];
     await wait(100); __send(0x90, 1, 127); const q = A.pos; for (let i = 0; i < 50; i++) { __send(0xB0, 2, 126); await wait(2); } const sc = A.pos - q; __send(0x80, 1, 0); await wait(250); const pl = A.playing && !A.scr;
     __send(0x90, 3, 127); await wait(100); const r1 = !!A._roll; __send(0x90, 3, 0); await wait(50); const r2 = !!A._roll;

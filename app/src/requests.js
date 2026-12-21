@@ -62,11 +62,20 @@ const Requests = (() => {
   }
 
   // brano "in onda": quello che guida l'automix, altrimenti il deck che suona più forte
+  let airId = null;
   function onAir() {
     if (Automix.on && Automix.lead && Automix.lead.track) return Automix.lead.track;
     const p = [decks.A, decks.B].filter((d) => d.playing && d.track);
-    if (p.length === 1) return p[0].track;
-    if (p.length === 2) { const x = +$('#xfader').value; return (x > 0.5 ? p[1] : p[0]).track; }
+    if (p.length === 1) { airId = p[0].track.id; return p[0].track; }
+    if (p.length === 2) {
+      // conta quello che esce davvero: fader del canale e crossfader insieme.
+      // A pari livello resta il brano di prima, così la lista non salta durante il mix.
+      const lv = (d) => (d.ch ? d.ch.fader.gain.value * d.ch.xf.gain.value : 0), [a, b] = p.map(lv);
+      const old = p.findIndex((d) => d.track.id === airId);
+      const i = Math.abs(a - b) < 0.1 && old >= 0 ? old : b > a ? 1 : 0;
+      airId = p[i].track.id;
+      return p[i].track;
+    }
     return (focusDeck && focusDeck.track) || null;
   }
 

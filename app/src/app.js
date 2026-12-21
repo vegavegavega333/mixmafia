@@ -103,15 +103,17 @@ async function readTags(file) {
 }
 
 // ======================= Audio =======================
-let ctx = null, master = null, limiter = null, recDest = null;
+let ctx = null, master = null, limiter = null, outBus = null;
 function audio() {
   if (ctx) return ctx;
   ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
   limiter = ctx.createDynamicsCompressor();
   limiter.threshold.value = -2; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.002; limiter.release.value = 0.12;
   master = ctx.createGain(); master.gain.value = Math.pow(+$('#master').value, 2) * 1.1;
-  master.connect(limiter); limiter.connect(ctx.destination);
-  recDest = ctx.createMediaStreamDestination(); limiter.connect(recDest);
+  // il compressore del browser aggiunge da solo +1,1 dB di compenso: coi due deck al massimo l'uscita superava lo zero e
+  // gracchiava. Qui si toglie quel compenso e resta un filo di margine.
+  outBus = ctx.createGain(); outBus.gain.value = 0.87;
+  master.connect(limiter); limiter.connect(outBus); outBus.connect(ctx.destination);
   return ctx;
 }
 function resumeAudio() { audio(); if (Hold.on) return; if (ctx.state !== 'running') ctx.resume(); }
@@ -2859,7 +2861,7 @@ const BG_THEMES = [
 
 const Settings = {
   K: 'mmSettings',
-  def: { logo: 'classic', word: 'classic', pal: 'classic', a: '', b: '', bg: 'night', deckBg: 'glass', wave: 'deck', layout: 'standard', density: 'comfort', motion: 'full', fxOff: [], guard: true, cutEcho: true },
+  def: { logo: 'classic', word: 'classic', pal: 'classic', a: '', b: '', bg: 'night', deckBg: 'glass', wave: 'deck', layout: 'standard', density: 'comfort', motion: 'full', rec: 'wav', fxOff: [], guard: true, cutEcho: true },
   s: null, bgUrl: null,
   load() {
     try { this.s = Object.assign({}, this.def, JSON.parse(localStorage.getItem(this.K) || '{}')); } catch (e) { this.s = Object.assign({}, this.def); }
@@ -2953,6 +2955,10 @@ const Settings = {
       h += `<h3>Durante il set</h3>`;
       h += this.row('Protezione del set', `<label class="toggle"><input type="checkbox" id="stGuard" ${s.guard !== false ? 'checked' : ''}><span class="sw"></span></label>`, 'Sul deck in onda CUE e caricamento sono bloccati finché non metti in pausa; in Automix il crossfader resta al centro');
       h += this.row('Eco sui tagli secchi', `<label class="toggle"><input type="checkbox" id="stCutEcho" ${s.cutEcho !== false ? 'checked' : ''}><span class="sw"></span></label>`, 'Se passi di colpo da un deck all\'altro, una coda a tempo copre il vuoto');
+    } else if (this.sec === 'rec') {
+      h += `<h3>Registrazione</h3>`;
+      h += `<div class="st-hint">Il mix si scrive sul disco mentre suoni. Se l'app si chiude all'improvviso, alla riapertura puoi salvare quello che c'era.</div>`;
+      h += this.row('Formato', this.seg('rec', [['wav', 'WAV'], ['small', 'Compatto']]), 'WAV: qualità piena, circa 600 MB all\'ora. Compatto: circa 115 MB all\'ora');
     } else if (this.sec === 'account') {
       const st = window.MixMafiaLicense ? MixMafiaLicense.state : { tier: PLAN.tier };
       const L = window.MixMafiaLicense;
@@ -3230,33 +3236,18 @@ function bindMixer() {
 }
 
 // ======================= Registrazione =======================
-let recorder = null, recChunks = [];
-async function saveFile(filename, blob) {
+// il registratore è in src/rec.js
+// true se il file è stato consegnato
+async function saveFile(filename, blob, what = 'File salvato') {
   // dentro claude.ai il salvataggio passa dalla funzione downloads; altrove (browser, app desktop) è un normale download
   let dl = null;
   try { dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch (e) { dl = null; }
   if (dl) {
-    try { await dl.save({ filename, data: blob }); toast('Mix salvato'); } catch (e) { toast(e && e.code === 'declined' ? 'Salvataggio annullato' : 'Impossibile salvare il mix qui'); }
-    return;
+    try { await dl.save({ filename, data: blob }); toast(what); return true; } catch (e) { toast(e && e.code === 'declined' ? 'Salvataggio annullato' : 'Impossibile salvare qui'); return false; }
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; document.body.appendChild(a); a.click(); a.remove();
-  toast('Mix salvato nei download');
-}
-function toggleRec() {
-  if (!requirePro('record')) return;
-  audio(); resumeAudio();
-  if (recorder) { recorder.stop(); return; }
-  if (!window.MediaRecorder) { toast('Registrazione non supportata da questo browser'); return; }
-  const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find(m => MediaRecorder.isTypeSupported(m)) || '';
-  recorder = new MediaRecorder(recDest.stream, mime ? { mimeType: mime, audioBitsPerSecond: 256000 } : undefined); recChunks = [];
-  recorder.ondataavailable = (e) => e.data.size && recChunks.push(e.data);
-  recorder.onstop = () => {
-    const blob = new Blob(recChunks, { type: recorder.mimeType || 'audio/webm' }); recorder = null; $('#rec').classList.remove('on'); $('#rec').querySelector('.lbl').textContent = 'Rec';
-    const d = new Date(), pad = (n) => String(n).padStart(2, '0');
-    const filename = `mix-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.webm`;
-    SetHistory.recStop(filename); saveFile(filename, blob);
-  };
-  recorder.start(1000); SetHistory.recStart(); $('#rec').classList.add('on'); $('#rec').querySelector('.lbl').textContent = 'Stop';
+  setTimeout(() => URL.revokeObjectURL(a.href), 600e3); // il download di un file grande legge ancora da qui
+  toast(what + ' nei download'); return true;
 }
 
 // ---------- rekordbox su chiavetta: PIONEER/rekordbox/export.pdb (DeviceSQL) + file di analisi ANLZ ----------
@@ -3683,7 +3674,7 @@ function init() {
   $('#queue').addEventListener('click', (e) => { if (e.target.dataset.qe != null) { const t = Automix.queue[+e.target.dataset.qe]; t.entry = nextEntry(t.entry); Automix.renderQueue(); return; } const qa = e.target.dataset.qa, i = +e.target.dataset.i; if (qa === 'up') Automix.move(i, -1); if (qa === 'down') Automix.move(i, 1); if (qa === 'rm') Automix.remove(i); });
   $('#zoomIn').onclick = () => { zoomSec = Math.max(2, zoomSec / 1.5); };
   $('#zoomOut').onclick = () => { zoomSec = Math.min(40, zoomSec * 1.5); };
-  $('#rec').onclick = toggleRec;
+  $('#rec').onclick = () => Rec.toggle(); Rec.init();
   $('#helpBtn').onclick = () => $('#help').hidden = false;
   SetMemory.load(); $('#amLearn').checked = SetMemory.on; $('#amLearn').onchange = (e) => { SetMemory.on = e.target.checked; localStorage.setItem('mmLearn', SetMemory.on ? '1' : '0'); };
   document.addEventListener('click', (e) => { if (e.target.id === 'stLearnExp') SetMemory.exportLog(); });
@@ -3745,7 +3736,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; for (const x of [decks.A, decks.B]) x.el.classList.toggle('focus', x === d); }
