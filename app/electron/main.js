@@ -25,6 +25,11 @@ function createWindow() {
     if (/^https:\/\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
+  // finestra chiusa per sbaglio mentre la musica suona: si chiede conferma (senza questo la X non farebbe niente)
+  win.webContents.on('will-prevent-unload', (e) => {
+    const r = dialog.showMessageBoxSync(win, { type: 'warning', buttons: ['Continua a suonare', 'Chiudi'], defaultId: 0, cancelId: 0, title: 'MixMafia', message: 'C\'è musica in onda.', detail: 'Se chiudi MixMafia la musica si ferma.' });
+    if (r === 1) e.preventDefault();
+  });
   win.loadFile(path.join(__dirname, 'index.html'));
   // il titolo della pagina non deve coprire il numero di versione (serve per capire se l'app è aggiornata)
   win.on('page-title-updated', (e) => e.preventDefault());

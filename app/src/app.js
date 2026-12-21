@@ -114,7 +114,7 @@ function audio() {
   recDest = ctx.createMediaStreamDestination(); limiter.connect(recDest);
   return ctx;
 }
-function resumeAudio() { audio(); if (ctx.state !== 'running') ctx.resume(); }
+function resumeAudio() { audio(); if (Hold.on) return; if (ctx.state !== 'running') ctx.resume(); }
 document.addEventListener('pointerdown', resumeAudio, { capture: true });
 document.addEventListener('keydown', resumeAudio, { capture: true });
 
@@ -226,6 +226,15 @@ class Channel {
     this.autoLP.connect(this.echoSend); this.echoSend.connect(this.echoDelay); this.echoDelay.connect(this.echoTone); this.echoTone.connect(this.echoFb); this.echoFb.connect(this.echoDelay); this.echoTone.connect(this.fader);
     this.autoLP.connect(this.revSend); this.revSend.connect(this.rev); this.rev.connect(this.revWet); this.revWet.connect(this.fader);
     this.fxIn.connect(this.fxHP); this.fxHP.connect(this.fader);
+    // eco dei tagli secchi: ascolta sempre il canale dopo il fader, così al taglio ha già in memoria l'ultimo pezzo
+    // e lo ripete subito. Esce dritto nel master: non passa dal crossfader che lo ha appena spento
+    this.cutIn = c.createGain(); this.cutDelay = c.createDelay(1.5); this.cutDelay.delayTime.value = 0.25;
+    this.cutFb = c.createGain(); this.cutFb.gain.value = 0;
+    this.cutLP = c.createBiquadFilter(); this.cutLP.type = 'lowpass'; this.cutLP.frequency.value = 6000; this.cutLP.Q.value = 0.5;
+    this.cutHP = c.createBiquadFilter(); this.cutHP.type = 'highpass'; this.cutHP.frequency.value = 250;
+    this.cutOut = c.createGain(); this.cutOut.gain.value = 0; this.cutOn = false;
+    this.fader.connect(this.cutIn); this.cutIn.connect(this.cutDelay); this.cutDelay.connect(this.cutLP); this.cutLP.connect(this.cutFb); this.cutFb.connect(this.cutDelay);
+    this.cutDelay.connect(this.cutHP); this.cutHP.connect(this.cutOut); this.cutOut.connect(master);
     this.autoGain.connect(this.fader); this.fader.connect(this.xf); this.xf.connect(master); this.xf.connect(this.an);
     this.vuBuf = new Float32Array(1024);
   }
@@ -264,8 +273,77 @@ class Channel {
     this.echoDelay.delayTime.setValueAtTime(clamp(beatSec * 0.75, 0.05, 3.9), now); this.echoFb.gain.setValueAtTime(0.45, now);
     this.echoSend.gain.setTargetAtTime(on ? 0.6 : 0, now, 0.02);
   }
+  // coda di eco a tempo dopo un taglio secco. alone = l'altro deck non suona: coda più lunga e con i bassi, copre il silenzio
+  cutEcho(beatSec, alone) {
+    const now = ctx.currentTime, dur = beatSec * (alone ? 8 : 4), g = this.cutOut.gain;
+    clearTimeout(this._cutT); this.cutOn = true;
+    this.cutDelay.delayTime.setValueAtTime(clamp(beatSec / 2, 0.12, 1.4), now);
+    this.cutHP.frequency.setValueAtTime(alone ? 40 : 250, now);
+    this.cutFb.gain.cancelScheduledValues(now); this.cutFb.gain.setValueAtTime(alone ? 0.8 : 0.6, now);
+    this.cutIn.gain.cancelScheduledValues(now); this.cutIn.gain.setValueAtTime(1, now); this.cutIn.gain.linearRampToValueAtTime(0, now + 0.008);
+    g.cancelScheduledValues(now); g.setValueAtTime(0, now); g.linearRampToValueAtTime(0.9, now + 0.008);
+    g.setValueAtTime(0.9, now + dur * 0.6); g.linearRampToValueAtTime(0, now + dur);
+    this._cutT = setTimeout(() => this.cutStop(), dur * 1000 + 50);
+  }
+  cutStop() {
+    const now = ctx.currentTime, g = this.cutOut.gain; clearTimeout(this._cutT); this.cutOn = false;
+    if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(now); else g.cancelScheduledValues(now);
+    g.setTargetAtTime(0, now, 0.03);
+    this.cutFb.gain.cancelScheduledValues(now); this.cutFb.gain.setValueAtTime(0, now);
+    this.cutIn.gain.cancelScheduledValues(now); this.cutIn.gain.setValueAtTime(1, now);
+  }
   level() { this.an.getFloatTimeDomainData(this.vuBuf); let m = 0; for (let i = 0; i < this.vuBuf.length; i++) m = Math.max(m, Math.abs(this.vuBuf[i])); return m; }
 }
+
+// ======================= Protezioni durante il set =======================
+// Regola (voluta dal DJ): la pausa ferma subito e davvero, tutto il resto non deve mai fermare la musica.
+// I comandi che non servono mentre il deck suona (CUE, caricare un brano) sono bloccati finché non è in pausa.
+const Guard = {
+  k: null, t: 0,
+  get on() { return !Settings.s || Settings.s.guard !== false; },
+  level(d) { return d.playing && ctx ? d.ch.fader.gain.value * d.ch.xf.gain.value * d.ch.autoGain.gain.value : 0; },
+  mixing(d) { const tr = Automix.on && Automix.trans; return !!tr && (tr.O === d || tr.I === d); },
+  // il pubblico lo sente?
+  onAir(d) { return !!d.playing && ((Automix.on && Automix.lead === d) || this.mixing(d) || this.level(d) > 0.05); },
+  // conferma per ciò che ferma tutto (prova mashup). true = procedi. La seconda pressione vale dopo 180 ms (un rimbalzo del tasto non conta) ed entro 2,5 s
+  ask(key, msg) {
+    if (!this.on) return true;
+    const n = performance.now(), dt = this.k === key ? n - this.t : Infinity;
+    if (dt >= 180 && dt <= 2500) { this.k = null; return true; }
+    if (dt > 2500) { this.k = key; this.t = n; toast(msg, 2500); }
+    return false;
+  }
+};
+// Pausa a metà transizione: i due brani sono già programmati sul motore audio, quindi si congela tutto il motore
+// e alla ripresa la transizione continua dal punto esatto in cui era.
+const Hold = {
+  on: false,
+  set(v) {
+    if (this.on === v || !ctx) return;
+    this.on = v; if (v) ctx.suspend(); else ctx.resume();
+    for (const d of [decks.A, decks.B]) updateDeckUI(d);
+  }
+};
+// riconosce lo switch secco: un deck che si sentiva sparisce in meno di ~0,16 s (crossfader o fader del canale)
+const CutWatch = {
+  h: { A: [], B: [] }, last: { A: -1e9, B: -1e9 }, WIN: 160,
+  note(id) {
+    const d = decks[id]; if (!d || !ctx) return;
+    const x = xfVal, xg = id === 'A' ? (x <= 0.5 ? 1 : Math.cos((x - 0.5) * Math.PI)) : (x >= 0.5 ? 1 : Math.cos((0.5 - x) * Math.PI));
+    const lv = Math.pow(mixerState[id].fader ?? 0.85, 2) * xg, n = performance.now(), H = this.h[id];
+    H.push({ t: n, lv });
+    while (H.length > 1 && H[1].t <= n - 2000) H.shift();
+    let ref = H[0], peak = 0; for (const h of H) { if (h.t <= n - this.WIN) ref = h; peak = Math.max(peak, h.lv); }
+    if (d.ch.cutOn) { if (lv > 0.1) d.ch.cutStop(); return; } // il deck è tornato: via l'eco
+    // un attimo fa era ancora (quasi) tutto aperto e adesso è chiuso: una dissolvenza, anche svelta, non conta
+    if (ref.lv < 0.2 || ref.lv < peak * 0.92 || lv > ref.lv * 0.06 || !d.playing || Automix.trans) return;
+    if (Settings.s && Settings.s.cutEcho === false) return;
+    if (n - this.last[id] < 1000) return; // tagli ripetuti (scratch, transformer): niente eco a raffica
+    this.last[id] = n;
+    const o = d.other, oAir = o.playing && Math.pow(mixerState[o.id].fader ?? 0.85, 2) * (o.id === 'A' ? (x <= 0.5 ? 1 : Math.cos((x - 0.5) * Math.PI)) : (x >= 0.5 ? 1 : Math.cos((0.5 - x) * Math.PI))) > 0.05;
+    d.ch.cutEcho(d.a ? d.a.beatLen / d.rate : 0.5, !oAir);
+  }
+};
 
 // ======================= Deck =======================
 class Deck {
@@ -309,6 +387,7 @@ class Deck {
   async load(t, opts = {}) {
     if (!t) return;
     if (this.playing && !opts.force && Automix.on && Automix.lead === this) { toast('Questo deck è in onda in Automix'); return false; }
+    if (!opts.force && Guard.on && Guard.onAir(this)) { toast(`Il deck ${this.id} è in onda: mettilo in pausa per caricare un altro brano`); return false; }
     const token = ++this.loadToken;
     this.stop();
     this.el.querySelector('.title').textContent = 'Caricamento…';
@@ -322,7 +401,7 @@ class Deck {
       this.pausedPos = this.a ? Math.max(0, this.posOfBeat(this.a.mixIn)) : 0;
       if (this.pausedPos > 2) this.pausedPos = 0;
       if (t.cue != null && t.cue < buf.duration) this.pausedPos = t.cue;
-      this.cue = this.pausedPos; this.hot = (t.hot || [null, null, null, null]).slice(); this.loop = null;
+      this.cue = this.pausedPos; this.hot = (t.hot || [null, null, null, null]).slice(); this.loop = null; this.syncOn = false;
       this.ch.resetAuto();
       this.ch.setStems(1, 1); setStemUI(this, 1, 1); // un brano nuovo parte sempre intero, con voce e base
       this.setRate(1);
@@ -331,6 +410,8 @@ class Deck {
       t.wasPlayed = true; if (lib.view === this.id) renderLibrary();
       // brano caricato a mano sul deck libero mentre l'Automix è attivo: diventa il prossimo (in entrambe le modalità)
       if (Automix.on && !Automix.trans && !Automix._loading && Automix.lead && Automix.lead.other === this && Automix.lead.playing) setTimeout(() => { if (Automix.on && !Automix.trans && this.track === t) Automix.prepareNext(t); }, 0);
+      // cambiato il brano in onda mentre l'Automix era in pausa: il piano di prima non vale più
+      else if (Automix.on && !Automix.trans && !Automix._loading && Automix.lead === this) { this._amFrom = this.beatOf(this.pausedPos); Automix.plan = null; if (this.a) Automix.prepareNext(this.other.track || null); }
       return true;
     } catch (e) {
       console.error(e); toast('Impossibile leggere ' + t.name + ' (formato non supportato?)');
@@ -341,7 +422,7 @@ class Deck {
   // ---- trasporto ----
   play(when, pos) {
     if (!this.buffer) return;
-    audio(); resumeAudio();
+    Hold.set(false); audio(); resumeAudio();
     when = when || ctx.currentTime;
     if (pos == null) pos = this.pausedPos;
     if (this.syncOn && this.a && this.other.playing && this.other.a && when - ctx.currentTime < 0.01) {
@@ -373,7 +454,17 @@ class Deck {
   killSrc() { if (this.src) { const s = this.src; this.src = null; try { s.onended = null; s.stop(); } catch (e) { } s.disconnect(); } }
   pause() { if (!this.playing) return; this.pausedPos = this.pos; this.killSrc(); this.playing = false; updateDeckUI(this); }
   stop() { this.pause(); this.playing = false; }
-  toggle() { this.playing ? this.pause() : this.play(); }
+  // play/pausa (schermo, Spazio, console, telefono): una sola pressione, sempre. In Automix si ferma anche lui e aspetta
+  toggle() {
+    if (Hold.on) return Hold.set(false);
+    if (Guard.mixing(this)) return Hold.set(true);
+    this.playing ? this.pause() : this.play();
+  }
+  // SYNC: si spegne solo se è davvero agganciato, altrimenti si aggancia al primo clic
+  syncBtn() {
+    const o = this.other, locked = this.syncOn && (this._b2b || (this.a && o.a && Math.abs(bestTempoRatio(o.effBpm(), this.a.bpm).r - this.rate) < 0.002));
+    if (locked) { this.syncOn = false; updateDeckUI(this); } else this.sync();
+  }
   seek(p) {
     if (!this.buffer) return;
     p = clamp(p, 0, this.buffer.duration - 0.05);
@@ -383,7 +474,10 @@ class Deck {
   }
   cueBtn() {
     if (!this.buffer) return;
-    if (this.playing) { this.pause(); this.pausedPos = this.cue; }
+    if (this.playing) {
+      if (Guard.on) { toast(`Il deck ${this.id} sta suonando: mettilo in pausa per usare CUE`); return; }
+      this.pause(); this.pausedPos = this.cue;
+    }
     else { if (Math.abs(this.pausedPos - this.cue) < 0.02) return; this.cue = this.snap(this.pausedPos); this.pausedPos = this.cue; }
     updateDeckUI(this);
   }
@@ -869,6 +963,9 @@ const Playlists = {
   async play(p, ordered) {
     const tr = this.tracks(p).filter(t => t.status !== 'errore');
     if (tr.length < 2) { toast('Servono almeno 2 brani nella playlist'); return; }
+    // musica in onda: non si ferma niente, la playlist parte dal prossimo brano
+    const air = Automix.on ? (Automix.trans ? Automix.trans.I : Automix.lead) : [decks.A, decks.B].filter(d => Guard.onAir(d)).sort((a, b) => Guard.level(b) - Guard.level(a))[0];
+    if (air && air.track && (air.playing || Automix.on)) return this.playLive(p, ordered, tr, air);
     const list = ordered ? tr : Automix.orderByCompat(tr, null);
     if (Automix.on) Automix.stop();
     for (const d of [decks.A, decks.B]) d.stop();
@@ -877,6 +974,30 @@ const Playlists = {
     await decks.A.load(list[0], { force: true }); await decks.B.load(list[1], { force: true });
     showTab('automix');
     Automix.start();
+  },
+  // cambio di playlist o di ordine a set in corso: il brano in onda resta, cambia solo quello che viene dopo
+  async playLive(p, ordered, tr, air) {
+    const AM = Automix, cur = air.track, i = tr.indexOf(cur);
+    const rot = (i >= 0 ? [...tr.slice(i + 1), ...tr.slice(0, i)] : tr).filter(t => t !== cur);
+    let rest = rot.filter(t => !AM.played.has(t.id)); if (!rest.length) rest = rot; // niente brani già suonati, se si può
+    if (!ordered) rest = AM.orderByCompat(rest, cur.a ? cur : null);
+    AM.queueSource = `Playlist "${p.name}" · ${ordered ? 'in ordine' : 'ordinata per BPM e tonalità'}`;
+    AM.queue = rest; AM.renderQueue(); showTab('automix');
+    const how = ordered && !/per compatibilità/.test(p.name) ? 'in ordine' : 'per compatibilità';
+    if (!AM.on) {
+      const first = AM.queue.shift(); AM.renderQueue();
+      await AM.start(first);
+      if (!AM.on) { AM.queue.unshift(first); AM.renderQueue(); return; }
+      toast(`Automix ${how}: continua da "${cur.title}"`); return;
+    }
+    if (AM.oneShot) { AM.oneShot = false; AM.ui(true); }
+    if (AM.trans) { toast(`Automix ${how} dal prossimo brano`); return; }
+    // se la transizione sta per partire il brano già pronto resta, il nuovo ordine vale da quello dopo
+    const O = AM.lead, left = AM.plan ? O.timeAtPos(O.posOfBeat(AM.prepBeat(AM.plan))) - ctx.currentTime : Infinity;
+    if (left < 12) { AM.queue = AM.queue.filter(t => t !== O.other.track); AM.renderQueue(); toast(`Automix ${how}: vale dopo il cambio che sta per partire`); return; }
+    const first = AM.queue.shift(); AM.renderQueue();
+    toast(`Automix ${how} dal prossimo brano: la musica non si ferma`);
+    await AM.prepareNext(first);
   }
 };
 // barra sopra la tabella: percorso, sottocartelle, ordine e Automix
@@ -1399,6 +1520,7 @@ const Mashup = {
   },
   async tryPair(baseT, otherT) {
     resumeAudio();
+    if ((Guard.onAir(decks.A) || Guard.onAir(decks.B)) && !Guard.ask('try' + otherT.id, 'C\'è musica in onda: clicca di nuovo per fermarla e provare il mashup')) return;
     if (Automix.on) Automix.stop();
     const okA = await decks.A.load(baseT, { force: true }); const okB = await decks.B.load(otherT, { force: true });
     if (!okA || !okB || !decks.A.a || !decks.B.a) return;
@@ -1607,14 +1729,32 @@ const Automix = {
       el.appendChild(d);
     });
   },
-  async start() {
-    if (!requirePro('automix')) return;
+  ui(on, label) { const b = $('#amToggle'); b.textContent = label || (on ? 'Ferma Automix' : 'Avvia Automix'); b.classList.toggle('on', on); },
+  // tasto Automix (schermo, tastiera, console): accende e spegne senza toccare il brano in onda
+  toggle() {
+    if (!this.on) return this.start();
+    if (this.oneShot) { // sta finendo un singolo switch (o si stava per spegnere): resta acceso
+      if (!requirePro('automix')) return;
+      this.oneShot = false; this.ui(true); toast('Automix acceso'); if (!this.trans && !this.plan) this.prepareNext(); return;
+    }
+    this.softStop();
+  },
+  // spegne l'Automix senza toccare la musica: a metà transizione prima la finisce
+  softStop() {
+    if (!this.on) return;
+    if (Hold.on) { for (const d of [decks.A, decks.B]) d.pause(); this.stop(); Hold.set(false); return; }
+    if (this.trans) { this.oneShot = true; this.ui(true, 'Si ferma a fine transizione'); return; }
+    const t = this.lead && this.lead.playing && this.lead.track; this.stop(); if (t) setFocusDeck(decks.A.track === t ? decks.A : decks.B);
+    if (t) toast(`Automix spento: "${t.title}" continua, poi il prossimo lo metti tu`);
+  },
+  async start(nextTrack) {
+    if (this.on || !requirePro('automix')) return;
     resumeAudio();
     Stems.init();
     const A_ = decks.A, B_ = decks.B;
     let lead = null, next = null;
     if (A_.playing || B_.playing) {
-      lead = A_.playing && B_.playing ? (A_.ch.fader.gain.value >= B_.ch.fader.gain.value ? A_ : B_) : (A_.playing ? A_ : B_);
+      lead = A_.playing && B_.playing ? (Guard.level(A_) >= Guard.level(B_) ? A_ : B_) : (A_.playing ? A_ : B_);
       if (lead.other.track && !lead.other.playing) next = lead.other.track;
     } else if (A_.track || B_.track) {
       lead = A_.track ? A_ : B_;
@@ -1625,8 +1765,9 @@ const Automix = {
       this.renderQueue();
       await A_.load(t, { force: true }); lead = A_;
     }
+    if (nextTrack) next = nextTrack;
     if (!lead.a) { toast('Il brano non è ancora analizzato, riprova tra qualche secondo'); return; }
-    this.on = true; this.oneShot = false; this.firstMix = true; $('#amToggle').textContent = 'Ferma Automix'; $('#amToggle').classList.add('on');
+    this.on = true; this.oneShot = false; this.firstMix = true; this.ui(true);
     for (const id of ['A', 'B']) { mixerSet(id, 'low', 0); mixerSet(id, 'filter', 0); mixerSet(id, 'fader', 0.85); }
     setXfader(0.5);
     lead.syncOn = false; lead.ch.resetAuto(); lead.other.ch.resetAuto();
@@ -1638,13 +1779,17 @@ const Automix = {
   },
   stop() {
     this.on = false; this.oneShot = false; clearInterval(this.timer); this.timer = null;
-    $('#amToggle').textContent = 'Avvia Automix'; $('#amToggle').classList.remove('on');
+    this.ui(false); this._wait = false;
     for (const d of [decks.A, decks.B]) { d.ch.resetAuto(); if (d.playing && d.segs.length > 1) { d.rateNow = d.rate; d.setRate(d.rate); } }
-    if (this.trans) { this.trans.O.stop(); this.trans.O.rateNow = 1; this.trans.O.setRate(1); this.trans = null; }
+    // a metà transizione resta in onda il deck che si sente: il vecchio se il nuovo non è ancora entrato
+    if (this.trans) { const tr = this.trans, out = ctx.currentTime < tr.tStart && tr.O.playing ? tr.I : tr.O; out.stop(); out.rateNow = 1; out.setRate(1); this.trans = null; }
+    // voci/basi spente dallo switch: tornano
+    if (this.restoreStems) this.restoreStems(); else if (this._stemsRestore) { for (const c of this._stemsRestore) c.setStems(1, 1); this._stemsRestore = null; }
     this.plan = null; amIdle('Automix spento');
   },
   async prepareNext(preloaded) {
-    this.plan = null;
+    const gen = this._gen = (this._gen || 0) + 1; // una richiesta più recente annulla questa
+    this.plan = null; this._wait = false;
     const O = this.lead; if (!O || !O.a) return;
     const I = O.other;
     let t = preloaded || null;
@@ -1660,8 +1805,15 @@ const Automix = {
       else t = this.pickNext(O.track, new Set([...this.played, O.track.id]));
     }
     if (!t) { this.status('Nessun altro brano da mixare: questo resta in onda fino alla fine. Aggiungi brani in coda per continuare.'); return; }
-    if (!t.a) { this.status('Il prossimo brano è ancora in analisi…'); this.queue.unshift(t); setTimeout(() => this.on && !this.plan && !this.trans && this.prepareNext(), 1500); return; }
-    if (!(I.track === t && I.buffer)) { this._loading = true; let ok = false; try { ok = await I.load(t, { force: true }); } finally { this._loading = false; } if (!ok) return this.prepareNext(); }
+    // non ancora analizzato e il brano in onda sta per finire: meglio un altro già pronto che il silenzio
+    if (!t.a && O.playing && (O.buffer.duration - O.pos) / O.rate < 30) {
+      const i = this.queue.findIndex(x => x.a), alt = i >= 0 ? this.queue.splice(i, 1)[0] : this.pickNext(O.track, new Set([...this.played, O.track.id]));
+      if (alt) { this.queue.unshift(t); this.renderQueue(); t = alt; }
+    }
+    if (!t.a) { this.status('Il prossimo brano è ancora in analisi…'); Analyzer.bump(t); this._wait = true; this.queue.unshift(t); setTimeout(() => this.on && gen === this._gen && !this.plan && !this.trans && this.prepareNext(), 1500); return; }
+    if (!(I.track === t && I.buffer)) { this._loading = true; let ok = false; try { ok = await I.load(t, { force: true }); } finally { if (gen === this._gen) this._loading = false; }
+      if (gen !== this._gen || !this.on) return; // nel frattempo è cambiato il prossimo brano, o l'Automix è stato spento
+      if (!ok) return this.prepareNext(); }
     I.stop(); I.rateNow = 1; I.setRate(1); I.ch.resetAuto(); I.ch.autoGain.gain.setValueAtTime(0, ctx.currentTime); I.syncOn = false; I.loop = null;
     this.plan = this.makePlan(O, I, $('#amPoint').value || 'smart');
     this.status();
@@ -1867,9 +2019,12 @@ const Automix = {
   tick() {
     if (!this.on || !ctx) return;
     const now = ctx.currentTime, O = this.lead;
+    // pausa voluta dal DJ: il brano aspetta fermo, non parte quello dopo (a fine brano invece pausedPos è alla fine)
+    if (!this.trans && O && O.buffer && !O.playing && O.pausedPos < O.buffer.duration - 0.05) { this.status(); return; }
     if (this.trans) { const tr = this.trans; if (tr.loopExit && now >= tr.loopExit) { tr.loopExit = 0; if (tr.I.loop) tr.I.exitLoop(); } if (now >= tr.tEnd) this.finish(); else this.phaseLock(now); this.status(); return; }
     if (!O || !O.playing) {
       if (O && !O.playing && this.plan) { const I = O.other; I.rateNow = 1; I.setRate(1); I.ch.resetAuto(); I.play(now + 0.05, I.posOfBeat(this.plan.inBeat)); this.lead = I; this.played.add(I.track.id); this.firstMix = false; this.prepareNext(); }
+      else if (this._loading || this._wait) return; // il prossimo sta arrivando: non chiudere il set
       else if (O && !O.playing && !this.plan) { this.status('Fine della scaletta.'); this.stop(); }
       return;
     }
@@ -2100,7 +2255,8 @@ const Automix = {
   async fxSwitch(fxId) {
     resumeAudio();
     if (this.trans) return;
-    let O = this.on ? this.lead : (decks.A.playing && decks.B.playing ? focusDeck : decks.A.playing ? decks.A : decks.B.playing ? decks.B : null);
+    const airs = [decks.A, decks.B].filter(d => Guard.onAir(d));
+    let O = this.on ? this.lead : airs.length === 1 ? airs[0] : (decks.A.playing && decks.B.playing ? focusDeck : decks.A.playing ? decks.A : decks.B.playing ? decks.B : null);
     if (!O || !O.playing) { toast('Fai partire un brano, poi carica l\'altro deck'); return; }
     const I = O.other;
     if (!I.buffer || !I.a) {
@@ -2110,6 +2266,8 @@ const Automix = {
     }
     if (I.playing) I.stop();
     I.rateNow = 1; I.setRate(1);
+    // crossfader o fader chiusi sul deck che entra: dopo lo switch non si sentirebbe niente
+    if (!this.on) { setXfader(0.5); if ((mixerState[I.id].fader ?? 0.85) < 0.5) mixerSet(I.id, 'fader', 0.85); }
     if (!this.on) { this.oneShot = true; this.on = true; this.lead = O; clearInterval(this.timer); this.timer = setInterval(() => this.tick(), 50); }
     this.plan = this.makePlan(O, I, 'now', fxId === 'auto' ? 'auto' : fxId);
     if (this.oneShot) SetMemory.note(O.id, 'fx:' + this.plan.style);
@@ -2122,13 +2280,17 @@ const Automix = {
     this.restoreStems();
     // la coda (echo/riverbero) finisce dopo qualche secondo: nel frattempo sul deck può essere già caricato il
     // prossimo brano o essere partita un'altra transizione, che non va fermata
-    const outTrack = O.track;
-    const restore = () => { if (this.lead !== O && O.track === outTrack && !(this.trans && this.trans.I === O)) { O.stop(); O.ch.resetAuto(); O.rateNow = 1; O.setRate(1); updateDeckUI(O); } };
+    const outTrack = O.track, outSrc = O.src;
+    const restore = () => {
+      // il DJ l'ha già fatto ripartire a mano: non si ferma, si riapre soltanto
+      if (!this.on && O.track === outTrack && O.playing && O.src !== outSrc) { O.ch.resetAuto(); return; }
+      if (this.lead !== O && O.track === outTrack && !(this.trans && this.trans.I === O)) { O.stop(); O.ch.resetAuto(); O.rateNow = 1; O.setRate(1); updateDeckUI(O); }
+    };
     if (tr.tail) { O.ch.autoGain.gain.setValueAtTime(0, ctx.currentTime); setTimeout(restore, tr.tail * 1000); } else restore();
     for (const p of [I.ch.autoGain.gain, I.ch.autoLow.gain, I.ch.autoHP.frequency, I.ch.autoLP.frequency]) p.cancelScheduledValues(ctx.currentTime);
     I.ch.resetAuto();
-    this.lead = I; this.played.add(I.track.id); this.firstMix = false;
-    if (this.oneShot) { this.oneShot = false; this.on = false; clearInterval(this.timer); this.timer = null; this.plan = null; amIdle('Switch completato'); return; }
+    this.lead = I; this.played.add(I.track.id); this.firstMix = false; setFocusDeck(I);
+    if (this.oneShot) { this.oneShot = false; this.on = false; clearInterval(this.timer); this.timer = null; this.plan = null; this.ui(false); amIdle('Switch completato'); return; }
     this.prepareNext();
   },
   status(msg) {
@@ -2147,7 +2309,7 @@ const Automix = {
       h += row(`${tr.O.id} → ${tr.I.id}`, tr.I.track && tr.I.track.title, `${STYLE_NAMES[tr.style]} · ${phase}`);
       h += `<div class="prog"><i style="width:${(prog * 100).toFixed(1)}%"></i></div>`;
     } else if (O && O.track) {
-      h += row('In onda', O.track.title, `Deck ${O.id}`);
+      h += row(O.playing ? 'In onda' : 'In pausa', O.track.title, `Deck ${O.id}`);
       if (this.plan && O.a) {
         const p = this.plan, left = O.timeAtPos(O.posOfBeat(this.prepBeat(p))) - ctx.currentTime;
         const nt = O.other.track, ent = (nt && nt.entry) || 'auto';
@@ -2176,13 +2338,14 @@ function deckHtmlBind(d) {
   const el = d.el;
   el.querySelector('.play').onclick = () => d.toggle();
   el.querySelector('.cue').onclick = () => d.cueBtn();
-  el.querySelector('.sync').onclick = () => { if (d.syncOn && !d._justSynced) { d.syncOn = false; updateDeckUI(d); } else d.sync(); };
+  el.querySelector('.sync').onclick = () => d.syncBtn();
   el.querySelectorAll('.bj').forEach(b => b.onclick = () => d.beatJump(+b.dataset.j));
   el.querySelectorAll('.hot button').forEach((b, i) => b.onclick = (e) => { d.hotCue(i, e.shiftKey); b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); });
   el.querySelectorAll('.loops button').forEach(b => b.onclick = () => { SetMemory.note(d.id, 'loop'); d.setLoop(+b.dataset.l); });
   el.querySelector('.x2').onclick = () => setMult(d, 2);
   el.querySelector('.echo').onclick = () => { if (!ctx) audio(); const on = !d.ch.manualEcho; if (on) SetMemory.note(d.id, 'echo'); d.ch.setEcho(on, d.a ? d.a.beatLen / d.rate : 0.5); el.querySelector('.echo').classList.toggle('on', on); };
-  el.addEventListener('pointerdown', () => setFocusDeck(d));
+  // i comandi dell'altro deck funzionano subito senza rubare la priorità a quello in onda; per spostarla: clic sul deck, non sui tasti
+  el.addEventListener('pointerdown', (e) => { if (e.target.closest('button,input,select,canvas')) focusSoft(d); else setFocusDeck(d); });
   el.querySelectorAll('.stem').forEach(b => b.onclick = async () => {
     audio(); resumeAudio();
     if (!d.buffer) return;
@@ -2207,7 +2370,9 @@ function deckHtmlBind(d) {
     b.onpointerdown = on; b.onpointerup = off; b.onpointerleave = off;
   });
   const ov = el.querySelector('.overview');
-  ov.onclick = (e) => { if (!d.buffer) return; const r = ov.getBoundingClientRect(); d.seek((e.clientX - r.left) / r.width * d.buffer.duration); };
+  ov.onclick = (e) => { if (!d.buffer) return;
+    if (Guard.on && Guard.mixing(d)) { toast('Transizione in corso: aspetta che finisca'); return; }
+    const r = ov.getBoundingClientRect(); d.seek((e.clientX - r.left) / r.width * d.buffer.duration); };
   el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drag'); });
   el.addEventListener('dragleave', () => el.classList.remove('drag'));
   el.addEventListener('drop', async (e) => {
@@ -2227,10 +2392,11 @@ function updateDeckUI(d) {
   { const ti = el.querySelector('.title'), ar = el.querySelector('.artist'), tt = t ? t.title : '—', at = t ? (t.artist || t.name) : 'Trascina un brano qui';
     if (ti.textContent !== tt) { ti.textContent = tt; if (t) { ti.classList.remove('swap'); ar.classList.remove('swap'); void ti.offsetWidth; ti.classList.add('swap'); ar.classList.add('swap'); } }
     if (ar.textContent !== at) ar.textContent = at; }
-  el.classList.toggle('playing', d.playing);
+  const on = d.playing && !Hold.on;
+  el.classList.toggle('playing', on);
   if (d.a && d.a.bpm) { const bt = (60 / d.effBpm()).toFixed(2) + 's'; if (el._bt !== bt) { el._bt = bt; el.style.setProperty('--beat', bt); } }
-  el.querySelector('.play').classList.toggle('on', d.playing);
-  { const pb = el.querySelector('.play'), st = d.playing ? 'pause' : 'play'; if (pb.dataset.st !== st) { pb.dataset.st = st; pb.innerHTML = st === 'pause' ? '<svg viewBox="0 0 24 24"><rect x="7" y="5.5" width="3.6" height="13" rx="1" fill="currentColor"/><rect x="13.4" y="5.5" width="3.6" height="13" rx="1" fill="currentColor"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>'; } }
+  el.querySelector('.play').classList.toggle('on', on);
+  { const pb = el.querySelector('.play'), st = on ? 'pause' : 'play'; if (pb.dataset.st !== st) { pb.dataset.st = st; pb.innerHTML = st === 'pause' ? '<svg viewBox="0 0 24 24"><rect x="7" y="5.5" width="3.6" height="13" rx="1" fill="currentColor"/><rect x="13.4" y="5.5" width="3.6" height="13" rx="1" fill="currentColor"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>'; } }
   el.querySelector('.sync').classList.toggle('on', d.syncOn);
   const sl = el.querySelector('.pitchSl'); if (!sl.matches(':active')) sl.value = clamp((d.rate - 1) / d.range, -1, 1);
   el.querySelectorAll('.hot button').forEach((b, i) => { const s = d.hot[i] != null; b.classList.toggle('set', s); b.style.background = s ? HOT_COLORS[i] : ''; });
@@ -2417,6 +2583,7 @@ const LiveMash = {
   },
   async start(vocId) {
     if (!requirePro('mashup') || this.busy) return;
+    if (Automix.trans) { toast('Transizione in corso: riprova appena finisce'); return; }
     audio(); resumeAudio();
     const A = decks.A, B = decks.B;
     if (!A.a || !B.a) { toast('Carica un brano analizzato su entrambi i deck'); return; }
@@ -2544,7 +2711,7 @@ const BG_THEMES = [
 
 const Settings = {
   K: 'mmSettings',
-  def: { logo: 'classic', word: 'classic', pal: 'classic', a: '', b: '', bg: 'night', deckBg: 'glass', wave: 'deck', layout: 'standard', density: 'comfort', motion: 'full', fxOff: [] },
+  def: { logo: 'classic', word: 'classic', pal: 'classic', a: '', b: '', bg: 'night', deckBg: 'glass', wave: 'deck', layout: 'standard', density: 'comfort', motion: 'full', fxOff: [], guard: true, cutEcho: true },
   s: null, bgUrl: null,
   load() {
     try { this.s = Object.assign({}, this.def, JSON.parse(localStorage.getItem(this.K) || '{}')); } catch (e) { this.s = Object.assign({}, this.def); }
@@ -2634,6 +2801,10 @@ const Settings = {
     } else if (this.sec === 'fx') {
       h += `<h3>Banco effetti</h3><div class="st-hint">Scegli quali switch vedere nella scheda Effetti e quali può usare l'Automix quando è su Casuale.</div><div class="st-fx">${FX.map(f => `<label class="st-fxi"><input type="checkbox" data-fxon="${f.id}" ${s.fxOff.includes(f.id) ? '' : 'checked'}><span class="sw"></span><b>${f.name}</b><small>${f.kind === 'blend' ? 'Blend' : 'FX'} · ${f.desc}</small></label>`).join('')}</div>
         <div class="st-actions"><button data-fxall="1">Tutti</button><button data-fxall="blend">Solo blend</button><button data-fxall="fx">Solo effetti</button></div>`;
+    } else if (this.sec === 'live') {
+      h += `<h3>Durante il set</h3>`;
+      h += this.row('Protezione del set', `<label class="toggle"><input type="checkbox" id="stGuard" ${s.guard !== false ? 'checked' : ''}><span class="sw"></span></label>`, 'Sul deck in onda CUE e caricamento sono bloccati finché non metti in pausa; in Automix il crossfader resta al centro');
+      h += this.row('Eco sui tagli secchi', `<label class="toggle"><input type="checkbox" id="stCutEcho" ${s.cutEcho !== false ? 'checked' : ''}><span class="sw"></span></label>`, 'Se passi di colpo da un deck all\'altro, una coda a tempo copre il vuoto');
     } else if (this.sec === 'account') {
       const st = window.MixMafiaLicense ? MixMafiaLicense.state : { tier: PLAN.tier };
       const L = window.MixMafiaLicense;
@@ -2685,6 +2856,8 @@ const Settings = {
     ov.addEventListener('change', (e) => {
       const t = e.target;
       if (t.dataset.fxon) { const off = new Set(this.s.fxOff); t.checked ? off.delete(t.dataset.fxon) : off.add(t.dataset.fxon); if (off.size >= FX.length) { t.checked = true; toast('Lascia acceso almeno un effetto'); return; } return this.set('fxOff', [...off]); }
+      if (t.id === 'stGuard') return this.set('guard', t.checked);
+      if (t.id === 'stCutEcho') return this.set('cutEcho', t.checked);
       if (t.id === 'stCoach') { if (Coach.on !== t.checked) Coach.toggle(); }
       if (t.id === 'stLearn') { SetMemory.on = t.checked; localStorage.setItem('mmLearn', t.checked ? '1' : '0'); const a = $('#amLearn'); if (a) a.checked = t.checked; }
     });
@@ -2858,14 +3031,20 @@ function mixerSet(id, key, v) {
   SetMemory.note(id, key, v);
   mixerState[id][key] = v;
   decks[id].ch.set(key, v);
+  if (key === 'fader') CutWatch.note(id);
   const chEl = $(`.ch[data-ch="${id}"]`);
   const k = chEl.querySelector(`[data-k="${key}"]`);
   if (k) { if (k.classList.contains('knob')) { k.dataset.v = v; knobRender(k); } else k.value = v; }
 }
+let xfVal = 0.5, xfMsg = 0;
 function setXfader(v) {
-  $('#xfader').value = v;
+  // in Automix il crossfader sta al centro: spostarlo (anche solo sfiorandolo sulla console) spegnerebbe il brano in onda
+  if (v !== 0.5 && Guard.on && Automix.on && (!Automix.oneShot || Automix.trans)) {
+    v = 0.5; const n = performance.now(); if (n - xfMsg > 4000) toast('In Automix il crossfader resta al centro'); xfMsg = n;
+  }
+  xfVal = v; $('#xfader').value = v;
   const gA = v <= 0.5 ? 1 : Math.cos((v - 0.5) * Math.PI), gB = v >= 0.5 ? 1 : Math.cos((0.5 - v) * Math.PI);
-  if (ctx) { decks.A.ch.xf.gain.setTargetAtTime(gA, ctx.currentTime, 0.01); decks.B.ch.xf.gain.setTargetAtTime(gB, ctx.currentTime, 0.01); }
+  if (ctx) { decks.A.ch.xf.gain.setTargetAtTime(gA, ctx.currentTime, 0.01); decks.B.ch.xf.gain.setTargetAtTime(gB, ctx.currentTime, 0.01); CutWatch.note('A'); CutWatch.note('B'); }
 }
 const meterPk = { A: { v: 0 }, B: { v: 0 } };
 // colora la parte "piena" dei cursori (pitch dal centro, fader e master dal basso)
@@ -3311,7 +3490,7 @@ function init() {
   $('#libBody').addEventListener('click', (e) => {
     const tr = e.target.closest('tr.trk'); if (!tr) return; const t = byId(tr.dataset.id);
     const act = e.target.dataset.act;
-    if (act === 'A' || act === 'B') { decks[act].load(t); setFocusDeck(decks[act]); }
+    if (act === 'A' || act === 'B') { decks[act].load(t); focusSoft(decks[act]); }
     else if (act === 'Q') { Automix.add(t); toast('In scaletta: ' + t.title); }
     else if (act === 'M') { selectTrack(t); showTab('mashup'); }
     else if (act === 'X') removeTrack(t);
@@ -3346,7 +3525,7 @@ function init() {
     const t = lib.sel; t.bpmMult = +m; saveTrackMeta(t); renderRow(t); Info.render(t);
     for (const d of [decks.A, decks.B]) if (d.track === t) { d.a = gridView(t); d.renderOverview(); updateDeckUI(d); }
   });
-  $('#amToggle').onclick = () => Automix.on ? Automix.stop() : Automix.start();
+  $('#amToggle').onclick = () => Automix.toggle();
   $('#amNow').onclick = () => Automix.mixNow();
   $('#amFill').onclick = () => Automix.fill();
   $('#amClear').onclick = () => Automix.clear();
@@ -3372,13 +3551,15 @@ function init() {
     if (e.code === 'Space') {
       e.preventDefault();
       // Spazio = play/pausa del deck selezionato; Shift+Spazio = l'altro deck
+      const am = Automix.on && Automix.lead; // in Automix lo Spazio ferma e riprende sempre quello che si sente
+      if (am && !e.shiftKey) { am.toggle(); return; }
       const d = e.shiftKey ? focusDeck.other : focusDeck;
       if (!d.buffer && d.other.buffer && !e.shiftKey) { setFocusDeck(d.other); d.other.toggle(); } else d.toggle();
       return;
     }
     if (e.target.matches('input[type=range]') && /^arrow/.test(k)) return;
     const map = { z: () => decks.A.cueBtn(), x: () => decks.A.toggle(), c: () => decks.A.sync(), ',': () => decks.B.cueBtn(), '.': () => decks.B.toggle(), '-': () => decks.B.sync(),
-      arrowleft: () => setFocusDeck(decks.A), arrowright: () => setFocusDeck(decks.B), a: () => Automix.on ? Automix.stop() : Automix.start(), m: () => Automix.mixNow(), f: () => Automix.fxSwitch(Automix.fxChoice) };
+      arrowleft: () => setFocusDeck(decks.A), arrowright: () => setFocusDeck(decks.B), a: () => Automix.toggle(), m: () => Automix.mixNow(), f: () => Automix.fxSwitch(Automix.fxChoice) };
     if (map[k] && !e.ctrlKey && !e.metaKey) { e.preventDefault(); map[k](); }
   });
   window.addEventListener('resize', () => { decks.A.renderOverview(); decks.B.renderOverview(); });
@@ -3415,10 +3596,11 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; for (const x of [decks.A, decks.B]) x.el.classList.toggle('focus', x === d); }
+function focusSoft(d) { if (!focusDeck || focusDeck === d || !Guard.onAir(focusDeck)) setFocusDeck(d); }
 // deck in onda: quello che suona e si sente di più; con tutti e due alla pari resta acceso quello di prima
 let liveDeck = null;
 function markLiveDeck() {

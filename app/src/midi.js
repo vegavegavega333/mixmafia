@@ -114,11 +114,11 @@ const Midi = {
     switch (a) {
       case 'play': d.toggle(); break;
       case 'cue': d.cueBtn(); break;
-      case 'sync': if (d.syncOn) { d.syncOn = false; updateDeckUI(d); } else d.sync(); break;
+      case 'sync': d.syncBtn(); break;
       case 'hot1': case 'hot2': case 'hot3': case 'hot4': d.hotCue(+a.slice(3) - 1, false); break;
       case 'loop': d.loop ? d.exitLoop() : d.setLoop(4); updateDeckUI(d); break;
       case 'load': if (lib.sel) d.load(lib.sel); else toast('Seleziona un brano in libreria'); break;
-      case 'automix': Automix.on ? Automix.stop() : Automix.start(); break;
+      case 'automix': Automix.toggle(); break;
       case 'mixnow': Automix.mixNow(); break;
       case 'fxswitch': Automix.fxSwitch(Automix.fxChoice); break;
       case 'livemash': if (v > 0) LiveMash.toggle(); break;

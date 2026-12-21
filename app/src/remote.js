@@ -120,7 +120,7 @@ const Remote = {
   audible(d) { return !!(d.playing && ((Automix.on && (Automix.lead === d || (Automix.trans && Automix.trans.I === d))) || (meterPk[d.id] && meterPk[d.id].v > 4))); },
   deck(d) {
     const t = linkTrack(d.track);
-    return { id: d.id, t, pos: d.track ? +d.pos.toFixed(2) : 0, dur: d.buffer ? +d.buffer.duration.toFixed(2) : 0, rate: +d.rate.toFixed(4), bpm: d.a ? +d.effBpm().toFixed(1) : 0, play: d.playing, air: this.audible(d) };
+    return { id: d.id, t, pos: d.track ? +d.pos.toFixed(2) : 0, dur: d.buffer ? +d.buffer.duration.toFixed(2) : 0, rate: +d.rate.toFixed(4), bpm: d.a ? +d.effBpm().toFixed(1) : 0, play: d.playing && !Hold.on, air: this.audible(d) };
   },
   amState() {
     const st = { on: Automix.on, full: $('#amAuto').checked, pace: $('#amPace').value, sw: $('#amSwitch').value, len: $('#amLen').value };
@@ -173,7 +173,8 @@ const Remote = {
     const selSet = (sel, v) => { const el = $(sel); if (!el || ![...el.options].some((o) => o.value === v)) return false; el.value = v; el.dispatchEvent(new Event('change')); return true; };
     try {
       switch (p.c) {
-        case 'am': if (!!p.on !== Automix.on) { if (p.on) await Automix.start(); else Automix.stop(); } msg = Automix.on ? 'Automix acceso' : 'Automix spento'; break;
+        case 'am': if (p.on) { if (!Automix.on) await Automix.start(); else if (Automix.oneShot) Automix.toggle(); } else Automix.softStop();
+          msg = Automix.on ? (Automix.oneShot ? 'Automix si spegne a fine transizione' : 'Automix acceso') : 'Automix spento'; break;
         case 'full': { const ck = $('#amAuto'); ck.checked = !!p.v; ck.dispatchEvent(new Event('change')); msg = p.v ? 'Automix completo' : 'Automix parziale'; break; }
         case 'pace': ok = selSet('#amPace', String(p.v)); break;
         case 'sw': ok = selSet('#amSwitch', String(p.v)); break;
@@ -181,7 +182,7 @@ const Remote = {
           if (Automix.on) { if (Automix.trans) { ok = false; msg = 'Transizione già in corso'; } else { Automix.mixNow(); msg = 'Switch in arrivo'; } }
           else { ok = false; msg = 'Accendi prima l\'Automix'; }
           break;
-        case 'play': { const d = decks[p.d]; if (!d || !d.track) { ok = false; msg = 'Deck vuoto'; break; } resumeAudio(); d.toggle(); msg = `Deck ${d.id}: ${d.playing ? 'play' : 'pausa'}`; break; }
+        case 'play': { const d = decks[p.d]; if (!d || !d.track) { ok = false; msg = 'Deck vuoto'; break; } resumeAudio(); d.toggle(); msg = `Deck ${d.id}: ${d.playing && !Hold.on ? 'play' : 'pausa'}`; break; }
         case 'load': {
           const d = decks[p.d], t = tr(p.id);
           if (!d || !t) { ok = false; msg = 'Brano non trovato'; break; }
