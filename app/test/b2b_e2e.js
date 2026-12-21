@@ -116,7 +116,7 @@ const DIR = process.argv[2] || '/tmp/sim', PORT = 8900 + Math.floor(Math.random(
   await H.evaluate(() => { const d = __dj.decks.A, t = d.track; __dj.B2B.jamDo({ op: 'add', j: 'zz1', item: { j: 'zz1', title: t.title, artist: t.artist, bpm: 120, key: '8A', kc: '#fff', by: 'Vega' } }); });
   ok(await wf(G, () => __dj.B2B.state.jam.some((x) => x.j === 'zz1' && x.played), 26000), 'brano in onda da 20 s segnato "suonato" per tutti e due');
   // profilo: Marco cambia nome, Vega lo vede
-  await G.evaluate(() => __dj.Profile.set('name', 'Marco B'));
+  await G.evaluate(() => __dj.Profile.save({ name: 'Marco B' }));
   ok(await wf(H, () => document.querySelector('#b2bBar .bb-who b').textContent === 'Marco B'), 'nome aggiornato al volo');
   // Marco esce
   await G.evaluate(() => __dj.B2B.click('bLeave'));

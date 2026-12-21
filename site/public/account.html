@@ -2,11 +2,25 @@
 <html lang="it"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Il tuo account · MixMafia</title>
-<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css">
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/account.css">
 <link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0b0b0f"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><script src="/pwa.js" defer></script>
-</head><body>
+</head><body class="acct">
 <div class="wrap">
-  <nav><a href="/"><img src="/logo.svg" alt="MixMafia"></a><span class="sp"></span><button class="btn ghost sm" data-install hidden>Installa app</button><button id="logout" class="btn ghost sm hidden">Esci</button><span class="name">MixMafia</span></nav>
+  <nav class="bar" aria-label="MixMafia">
+    <a href="/" class="bar-logo"><img src="/logo.svg" alt="MixMafia, home"></a><span class="sp"></span>
+    <span class="name">MixMafia</span>
+    <div class="me-menu hidden" id="meMenu">
+      <button id="meBtn" class="me-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="mePop" aria-label="Il tuo profilo"><img data-av alt=""></button>
+      <div id="mePop" class="me-pop" role="menu" aria-label="Il tuo profilo" hidden>
+        <div class="me-id"><img data-av alt=""><div><b data-dj></b><span data-mail></span></div></div>
+        <a role="menuitem" href="#account" tabindex="-1">Account</a>
+        <a role="menuitem" href="#fatturazione" tabindex="-1">Fatturazione<span id="menuPlan" class="me-plan"></span></a>
+        <a role="menuitem" href="/admin" tabindex="-1" id="adminLink" class="hidden">Codici invito e utenti</a>
+        <hr>
+        <button role="menuitem" type="button" tabindex="-1" id="logout">Esci</button>
+      </div>
+    </div>
+  </nav>
 
   <!-- accesso / iscrizione -->
   <section id="auth" class="auth hidden">
@@ -41,42 +55,64 @@
     </div>
   </section>
 
-  <!-- area personale -->
-  <section id="me" class="box hidden">
-    <div class="card">
-      <div style="display:flex;align-items:center;gap:10px"><h2 style="flex:1">Il tuo piano</h2><span id="planBadge" class="badge">…</span></div>
-      <p id="planText" class="small"></p>
-      <div class="row"><button id="billBtn" class="btn grad hidden"></button></div>
-      <p id="billNote" class="small"></p>
-      <form id="codeForm" class="code-row">
-        <input id="codeIn" placeholder="Hai un codice invito? MM-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" aria-label="Codice invito">
-        <button class="btn ghost sm" type="submit">Attiva</button>
-      </form>
-      <p class="small hidden" id="adminLink" style="margin-top:10px"><a href="/admin">Pannello admin: codici invito e utenti</a></p>
-    </div>
-    <div class="card" style="margin-top:18px">
-      <h3>Profilo DJ</h3>
-      <p class="small">Nome e foto che vedono gli altri DJ quando fate una jam insieme.</p>
-      <form id="djForm" class="dj-row">
-        <label class="dj-av" title="Cambia foto"><img id="djAv" alt=""><span id="djAvPh">+</span><input id="djFile" type="file" accept="image/*" hidden></label>
-        <div class="dj-fields"><input id="djName" maxlength="40" placeholder="Il tuo nome da DJ" autocomplete="nickname">
-          <div class="dj-btns"><button class="btn grad sm" type="submit">Salva</button><button class="btn ghost sm hidden" type="button" id="djDel">Togli foto</button></div></div>
-      </form>
-    </div>
-    <div class="card" style="margin-top:18px">
-      <h3>Usa MixMafia</h3>
-      <div class="dl">
-        <button id="openWeb" class="btn grad">Apri MixMafia</button>
-        <button class="btn ghost" data-install hidden>Installa come app</button>
-        <a id="dlWin" class="btn ghost" href="#">Scarica per Windows (.exe)</a>
+  <!-- area personale: si apre sulle cose che servono per suonare, il resto sta nel menu della foto -->
+  <main id="me" class="me hidden">
+    <section class="view" data-view="home" aria-labelledby="hHome" hidden>
+      <h1 id="hHome" tabindex="-1">Ciao<span data-hello></span></h1>
+      <button id="openWeb" class="launch" type="button">
+        <span class="launch-t">Apri MixMafia</span>
+        <svg class="launch-a" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="la" gradientUnits="userSpaceOnUse" x1="20" y1="20" x2="80" y2="80"><stop offset="0" stop-color="#3fa2ff"/><stop offset=".5" stop-color="#a78bfa"/><stop offset="1" stop-color="#ff7a3d"/></linearGradient></defs><path d="M50 14V86M81.2 32L18.8 68M81.2 68L18.8 32" stroke="url(#la)" stroke-width="19" stroke-linecap="round"/></svg>
+      </button>
+      <p class="hint">Funziona in Chrome o Edge, senza installare niente.</p>
+      <div class="lines">
+        <div class="line" data-install hidden><div><h2>Installa come app</h2><p>La trovi tra i programmi del computer, in una finestra tutta sua. Si aggiorna da sola.</p></div><button class="btn ghost sm" type="button" data-install hidden>Installa</button></div>
+        <div class="line" data-install-ios hidden><div><h2>Su iPhone e iPad</h2><p>Tocca Condividi e poi "Aggiungi alla schermata Home".</p></div></div>
+        <div class="line"><div><h2>App per Windows</h2><p>Al primo avvio mostra un codice da confermare qui. Puoi collegare fino a 3 computer.</p></div><a id="dlWin" class="btn ghost sm" href="#">Scarica</a></div>
+        <div class="line"><div><h2 id="homePlan"><span class="sk"></span></h2><p id="homePlanTxt"><span class="sk w"></span></p></div><a class="btn ghost sm" href="#fatturazione" id="homePlanBtn">Fatturazione</a></div>
       </div>
-      <p class="small" data-install-ios hidden style="margin-top:12px">Su iPhone e iPad: tocca Condividi e poi "Aggiungi alla schermata Home".</p>
-      <p class="small" style="margin-top:14px">MixMafia funziona in Chrome o Edge. Con "Installa come app" la trovi tra i programmi del computer, con la sua icona e in una finestra tutta sua, e si aggiorna da sola. L'app per Windows (.exe) è un'alternativa: al primo avvio ti mostra un codice da confermare qui. Puoi collegare fino a 3 computer.</p>
-    </div>
-    <p class="small" style="text-align:center;margin-top:18px" id="who"></p>
-    <div class="msg" id="meMsg"></div>
-  </section>
+    </section>
+
+    <section class="view" data-view="account" aria-labelledby="hAcc" hidden>
+      <a class="back" href="#"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.8 3.2L5 8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Indietro</a>
+      <h1 id="hAcc" tabindex="-1">Account</h1>
+      <form id="djForm" class="block">
+        <h2>Profilo DJ</h2>
+        <p class="hint">Nome e foto che vedono gli altri DJ nella jam. Valgono qui e dentro MixMafia.</p>
+        <div class="pf-top">
+          <button class="pf-big" type="button" data-file title="Carica una foto" aria-label="Carica una foto"><img id="djAv" alt=""></button>
+          <div class="pf-f"><label for="djName">Nome da DJ</label><input id="djName" maxlength="40" placeholder="Come ti chiami in consolle" autocomplete="nickname"></div>
+        </div>
+        <div id="djGrid" class="pf-grid" role="group" aria-label="Avatar pronti"></div>
+        <input id="djFile" type="file" accept="image/*" hidden>
+        <div class="acts"><button class="btn sm" type="submit" id="djSave" disabled>Salva</button><button class="btn ghost sm" type="button" id="djUndo" disabled>Annulla</button><span class="note" id="djMsg" role="status"></span></div>
+      </form>
+      <div class="block">
+        <h2>Accesso</h2>
+        <dl class="kv"><div><dt>Email</dt><dd data-mail></dd></div><div><dt>Entri con</dt><dd id="how"></dd></div></dl>
+      </div>
+    </section>
+
+    <section class="view" data-view="fatturazione" aria-labelledby="hBill" hidden>
+      <a class="back" href="#"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.8 3.2L5 8l4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Indietro</a>
+      <h1 id="hBill" tabindex="-1">Fatturazione</h1>
+      <div class="block plan">
+        <h2 id="planName"><span class="sk"></span></h2>
+        <p id="planText"><span class="sk w"></span></p>
+        <p id="billNote" class="hint"></p>
+        <div class="acts"><button id="billBtn" class="btn sm hidden" type="button"></button></div>
+      </div>
+      <div id="billBody" aria-live="polite"></div>
+      <form id="codeForm" class="block">
+        <h2><label for="codeIn">Codice invito</label></h2>
+        <div class="code-row"><input id="codeIn" placeholder="MM-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false"><button class="btn ghost sm" type="submit">Attiva</button></div>
+        <span class="note" id="codeMsg" role="status"></span>
+      </form>
+      <div id="billEnd"></div>
+    </section>
+    <div class="msg" id="meMsg" role="status"></div>
+  </main>
 </div>
+<script src="/avatars.js"></script>
 <script type="module" src="/account.js"></script>
 <script src="/cookie.js" defer></script>
 </body></html>

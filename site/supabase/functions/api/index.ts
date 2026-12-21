@@ -351,9 +351,10 @@ const routes: Record<string, (req: Request, b: any) => Promise<Response>> = {
     return json(await licenseFor(user));
   },
 
-  // Profilo DJ (nome e foto mostrati nella jam B2B): foto = JPEG piccolo come data URL, già ridimensionato dal sito.
+  // Profilo DJ (nome e foto mostrati nella jam B2B): foto = JPEG piccolo come data URL, già ridimensionato da chi lo manda.
+  // Si cambia dal sito (sessione) e dalle Impostazioni dell'app (dispositivo collegato).
   async profile(req, b) {
-    const user = await userFromSession(req);
+    const user = (await userFromDevice(req)) || (await userFromSession(req));
     if (!user) return json({ error: 'Accesso richiesto' }, 401);
     const row: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if ('name' in b) row.dj_name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 40) || null;

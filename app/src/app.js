@@ -2206,10 +2206,43 @@ const Settings = {
     if (window.decks && decks.A) for (const d of [decks.A, decks.B]) { d.renderOverview && d.renderOverview(); const cv = $('#wave' + d.id); if (cv) cv._k = null; }
   },
   fxEnabled(id) { return !this.s || !this.s.fxOff.includes(id); },
-  open(sec) { $('#settings').hidden = false; this.sec = sec || this.sec || 'look'; this.render(); },
+  open(sec) { this.prof = null; $('#settings').hidden = false; this.sec = sec || this.sec || 'look'; this.render(); },
   close() { $('#settings').hidden = true; },
   seg(key, opts) { return `<div class="seg st-seg" data-k="${key}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(this.s[key]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`; },
   row(label, ctl, hint) { return `<div class="st-row"><div class="st-l"><b>${label}</b>${hint ? `<span>${hint}</span>` : ''}</div><div class="st-c">${ctl}</div></div>`; },
+  // ----- profilo DJ: si prova qui (prof = bozza) e vale solo dopo "Salva" -----
+  prof: null,
+  profHtml() {
+    const cur = Profile.get(); this.prof = this.prof || { name: cur.name, photo: cur.photo };
+    const d = this.prof;
+    return `<form class="pf" id="pfForm">
+      <div class="pf-top"><button type="button" class="pf-big" data-pf="file" title="Carica una foto" aria-label="Carica una foto">${Profile.avatar(d, 'xl')}</button>
+        <div class="pf-f"><label for="pfName">Nome da DJ</label><input id="pfName" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Come ti chiami in consolle" value="${escapeHtml(d.name)}"><small>Nome e foto li vedono gli altri DJ nella jam.</small></div></div>
+      <div class="pf-grid" role="group" aria-label="Avatar pronti">${MMAvatars.list.map((a, i) => `<button type="button" class="pf-av" data-pfav="${i}" title="${a.name}" aria-label="${a.name}"><img alt="" src="${a.src}"></button>`).join('')}
+        <button type="button" class="pf-av pf-up" data-pf="file" title="Carica una foto" aria-label="Carica una foto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 19h14"/></svg></button></div>
+      <div class="pf-act"><span class="pf-msg" id="pfMsg" role="status"></span><button type="button" class="ghost" data-pf="undo">Annulla</button><button class="primary" id="pfSave">Salva</button></div></form>`;
+  },
+  // aggiorna solo quello che cambia, così la foto grande può sfumare da una all'altra
+  profPaint() {
+    const f = $('#pfForm'); if (!f || !this.prof) return;
+    const cur = Profile.get(), d = this.prof, dirty = d.name.trim() !== cur.name || d.photo !== cur.photo;
+    const big = f.querySelector('.pf-big'), next = Profile.avatar(d, 'xl');
+    if (big._k !== next) { const first = big._k === undefined; big._k = next; big.innerHTML = next; if (!first) { big.classList.remove('swap'); void big.offsetWidth; big.classList.add('swap'); } }
+    f.querySelectorAll('[data-pfav]').forEach(b => { const on = MMAvatars.list[+b.dataset.pfav].src === d.photo; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    f.classList.toggle('dirty', dirty); $('#pfSave').disabled = !dirty; f.querySelector('[data-pf="undo"]').disabled = !dirty;
+    if (dirty) this.profMsg('');
+  },
+  profMsg(t, cls) { const m = $('#pfMsg'); if (m) { m.textContent = t; m.className = 'pf-msg ' + (cls || ''); } },
+  async profSave() {
+    if (!this.prof || $('#pfSave').disabled) return;
+    const p = { name: this.prof.name.trim().slice(0, 40), photo: this.prof.photo }, wait = Profile.save(p);
+    this.prof = p; this.profPaint(); this.profMsg('Salvo…');
+    const r = await wait; this.profPaint();
+    if (this.prof !== p) return;   // nel frattempo hai ricominciato a modificare
+    if (r === 'account') this.profMsg('Salvato, anche sul tuo account', 'ok');
+    else if (r === 'wait') this.profMsg('Salvato qui. Arriva sull\'account quando torna la rete.', 'warn');
+    else this.profMsg('Salvato su questo computer', 'ok');
+  },
   render() {
     const box = $('#settings .st-body'); if (!box || $('#settings').hidden) return;
     $$('#settings .st-nav button').forEach(b => b.classList.toggle('on', b.dataset.sec === this.sec));
@@ -2233,12 +2266,14 @@ const Settings = {
         <div class="st-actions"><button data-fxall="1">Tutti</button><button data-fxall="blend">Solo blend</button><button data-fxall="fx">Solo effetti</button></div>`;
     } else if (this.sec === 'account') {
       const st = window.MixMafiaLicense ? MixMafiaLicense.state : { tier: PLAN.tier };
-      h += `<h3>Account</h3>`;
-      h += this.row('Piano', `<span class="st-plan ${st.tier === 'free' ? '' : 'pro'}">${st.tier === 'free' ? 'Free' : 'Pro'}${st.license && st.license.until ? ' · fino al ' + new Date(st.license.until * 1000).toLocaleDateString('it-IT') : ''}</span>`);
+      const L = window.MixMafiaLicense;
+      h += `<h3>Account</h3>${this.profHtml()}<div class="st-rows">`;
+      if (L && !L.linked) h += this.row('Accesso', `<button data-pf="link">Collega account</button>`, 'Così il profilo ti segue su ogni computer');
+      h += this.row('Piano', `<span class="st-plan ${st.tier === 'free' ? '' : 'pro'}">${st.tier === 'free' ? 'Free' : 'Pro'}${st.license && st.license.until ? ' · fino al ' + new Date(st.license.until * 1000).toLocaleDateString('it-IT') : ''}</span>${L && L.linked ? '<button class="ghost" data-pf="bill">Fatturazione</button>' : ''}`);
       h += this.row('Codice', `<div class="st-code"><input id="stCode" placeholder="Inserisci codice" autocomplete="off" spellcheck="false" maxlength="40"><button class="primary" id="stCodeGo">Attiva</button></div><div class="st-msg" id="stCodeMsg"></div>`, 'Hai ricevuto un codice? Attiva qui il Pro');
-      h += this.row('Il tuo stile', `<label class="toggle"><input type="checkbox" id="stLearn" ${SetMemory.on ? 'checked' : ''}><span class="sw"></span>${SetMemory.data.n ? SetMemory.data.n + ' mix imparati' : 'ancora nessun mix'}</label>`, 'L\'Automix impara dai tuoi mix a mano');
+      h += this.row('Il tuo stile', `<label class="toggle"><input type="checkbox" id="stLearn" ${SetMemory.on ? 'checked' : ''}><span class="sw"></span>${SetMemory.data.n ? SetMemory.data.n + ' mix imparati' : 'ancora nessun mix'}</label>`, 'L\'Automix impara dai tuoi mix a mano') + '</div>';
     }
-    box.innerHTML = h;
+    box.innerHTML = h; this.profPaint();
   },
   async redeem() {
     const inp = $('#stCode'), msg = $('#stCodeMsg'), code = (inp.value || '').trim().toUpperCase().replace(/\s+/g, '');
@@ -2260,7 +2295,15 @@ const Settings = {
     ov.addEventListener('click', (e) => {
       if (e.target === ov || e.target.closest('.st-close')) return this.close();
       const t = e.target;
-      const nav = t.closest('.st-nav button'); if (nav) { this.sec = nav.dataset.sec; return this.render(); }
+      const nav = t.closest('.st-nav button'); if (nav) { this.sec = nav.dataset.sec; this.prof = null; return this.render(); }
+      const av = t.closest('[data-pfav]'); if (av) { this.prof = { ...this.prof, photo: MMAvatars.list[+av.dataset.pfav].src }; return this.profPaint(); }
+      const pf = t.closest('[data-pf]'); if (pf) {
+        const a = pf.dataset.pf;
+        if (a === 'file') return Profile.choose().then(src => { if (src && this.prof) { this.prof = { ...this.prof, photo: src }; this.profPaint(); } });
+        if (a === 'undo') { this.prof = Profile.get(); $('#pfName').value = this.prof.name; return this.profPaint(); }
+        if (a === 'link') return MixMafiaLicense.link();
+        if (a === 'bill') return MixMafiaLicense.openAccount('#fatturazione');
+      }
       const sg = t.closest('.st-seg button'); if (sg) { const k = sg.parentNode.dataset.k; if (k === 'bg' && sg.dataset.v === 'image' && !this.bgUrl) { this.s.bg = 'image'; this.render(); return $('#stBgInput').click(); } return this.set(k, sg.dataset.v); }
       const pal = t.closest('[data-pal]'); if (pal) { this.s.a = ''; this.s.b = ''; return this.set('pal', pal.dataset.pal); }
       const lg = t.closest('[data-logo]'); if (lg) return this.set('logo', lg.dataset.logo);
@@ -2275,7 +2318,8 @@ const Settings = {
       if (t.id === 'stCoach') { if (Coach.on !== t.checked) Coach.toggle(); }
       if (t.id === 'stLearn') { SetMemory.on = t.checked; localStorage.setItem('mmLearn', t.checked ? '1' : '0'); const a = $('#amLearn'); if (a) a.checked = t.checked; }
     });
-    ov.addEventListener('input', (e) => { const t = e.target; if (t.dataset.col) { this.s[t.dataset.col] = t.value; this.save(); } });
+    ov.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.id === 'pfForm') this.profSave(); });
+    ov.addEventListener('input', (e) => { const t = e.target; if (t.id === 'pfName') { this.prof = { ...this.prof, name: t.value }; return this.profPaint(); } if (t.dataset.col) { this.s[t.dataset.col] = t.value; this.save(); } });
     ov.addEventListener('keydown', (e) => { if (e.target.id === 'stCode' && e.key === 'Enter') this.redeem(); e.stopPropagation(); if (e.key === 'Escape') this.close(); });
     $('#stBgInput').onchange = async (e) => {
       const f = e.target.files[0]; if (!f) return;
@@ -2283,7 +2327,10 @@ const Settings = {
       await DB.put('meta', '__bgimg', f); if (this.bgUrl) URL.revokeObjectURL(this.bgUrl); this.bgUrl = URL.createObjectURL(f);
       this.set('bg', 'image'); e.target.value = '';
     };
-    document.addEventListener('mm:plan', () => this.render());
+    // il piano si ricontrolla ogni volta che torni sulla finestra: non deve ridisegnare i campi mentre scrivi
+    document.addEventListener('mm:plan', () => { if (!ov.contains(document.activeElement) || document.activeElement.tagName !== 'INPUT') this.render(); });
+    // profilo cambiato altrove (sito, scheda Collega): si vede subito, se qui non stai modificando
+    document.addEventListener('mm:me', () => { const f = $('#pfForm'); if (!f) return; if (!f.classList.contains('dirty')) { const p = Profile.get(); this.prof = p; if (document.activeElement !== $('#pfName')) $('#pfName').value = p.name; } this.profPaint(); });
   }
 };
 

@@ -48,15 +48,30 @@
   function saveProfile(d) {
     const set = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* spazio pieno */ } };
     set('mm_acc_name', d?.name || ''); set('mm_acc_avatar', d?.avatar || '');
+    document.dispatchEvent(new CustomEvent('mm:profile', { detail: { linked: !!d } }));
+  }
+  // Salva il profilo sull'account: vale anche sul sito e sugli altri computer. false = non arrivato al server.
+  let profSeq = 0;
+  async function pushProfile(p) {
+    const dev = localStorage.getItem(K.dev);
+    if (!dev) return false;
+    const seq = ++profSeq;
+    try {
+      const { data } = await call('profile', p, dev);
+      if (!data.license) return false;
+      if (seq === profSeq) { localStorage.setItem(K.lic, data.license); saveProfile(data); }
+      return true;
+    } catch { return false; }
   }
 
   async function refresh() {
     const dev = localStorage.getItem(K.dev);
     if (!dev) return apply();
+    const seq = profSeq;
     try {
       const { status, data } = await call('license', null, dev);
       if (status === 401) { localStorage.removeItem(K.dev); localStorage.removeItem(K.lic); saveProfile(null); }
-      else if (data.license) { localStorage.setItem(K.lic, data.license); saveProfile(data); }
+      else if (data.license) { localStorage.setItem(K.lic, data.license); if (seq === profSeq) saveProfile(data); }   // un profilo salvato nel frattempo è più recente
       localStorage.setItem(K.seen, String(Date.now()));
     } catch { /* offline: resta valida la licenza salvata finché non scade */ }
     return apply();
@@ -93,13 +108,14 @@
   }
 
   // --- interfaccia: pulsante nella barra in alto + finestra del codice ---
+  const openAccount = (where = '') => window.open(SITE + '/account' + where, '_blank');
   function toastMsg(m) { typeof toast === 'function' ? toast(m) : console.log(m); }
   let btn;
   function render() {
     if (!btn) {
       btn = document.createElement('button');
       btn.id = 'mmPlan'; btn.className = 'pill-btn';
-      btn.onclick = () => (localStorage.getItem(K.dev) ? window.open(SITE + '/account' + (PLAN.tier === 'pro' && !(current?.trial) ? '' : '?pay=1'), '_blank') : link());
+      btn.onclick = () => (localStorage.getItem(K.dev) ? openAccount(PLAN.tier === 'pro' && !(current?.trial) ? '#fatturazione' : '?pay=1#fatturazione') : link());
       const help = document.getElementById('helpBtn');
       help ? help.before(btn) : document.querySelector('header')?.append(btn);
     }
@@ -152,7 +168,7 @@
     } catch { const m = 'Non riesco a contattare il server MixMafia.'; return { ok: false, message: m, error: m }; }
   }
 
-  window.MixMafiaLicense = { refresh, link, redeem, get linked() { return !!localStorage.getItem(K.dev); }, get state() { return { tier: PLAN.tier, license: current }; } };
+  window.MixMafiaLicense = { refresh, link, redeem, pushProfile, openAccount, get linked() { return !!localStorage.getItem(K.dev); }, get state() { return { tier: PLAN.tier, license: current }; } };
   apply().then(refresh);
   setInterval(refresh, REFRESH_MS);
   // tornando all'app dopo aver pagato sul sito, ricontrolla subito

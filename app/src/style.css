@@ -527,6 +527,32 @@ body.motion-reduced *,body.motion-reduced *::before,body.motion-reduced *::after
 @keyframes pop{from{transform:scale(.3);opacity:0}to{transform:scale(1);opacity:1}}
 .st-pal{transition:transform .3s cubic-bezier(.34,1.4,.5,1)}.st-pal:hover{transform:scale(1.08)}
 .st-c .seg{flex-wrap:nowrap}
+/* Impostazioni > Account: profilo DJ */
+.st-rows{overflow:hidden}
+.pf{margin-bottom:22px}
+.pf-top{display:flex;align-items:center;gap:20px}
+.pf-big{padding:0;border:0;background:none;border-radius:50%;flex:none}
+.pf-big:hover{background:none;filter:brightness(1.1)}
+.pf-big.swap .mm-av{animation:pfSwap .32s var(--ease)}
+@keyframes pfSwap{from{opacity:.2;transform:scale(.92)}to{opacity:1;transform:none}}
+.pf-f{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.pf-f label{font-weight:560}
+.pf-f input{font-size:15px;padding:9px 12px;border-radius:10px}
+.pf-f small{color:var(--dim);font-size:12px}
+.pf-grid{display:grid;grid-template-columns:repeat(11,minmax(0,1fr));gap:10px;margin:20px 0 16px}
+.pf-av{position:relative;aspect-ratio:1;padding:0;border:0;border-radius:50%;background:none;transition:transform .22s var(--ease),box-shadow .22s var(--ease)}
+.pf-av img{width:100%;height:100%;border-radius:50%;display:block;box-shadow:0 0 0 1px rgba(255,255,255,.13)}
+.pf-av:hover{background:none;transform:translateY(-2px)}
+.pf-av:active{transform:scale(.94)}
+.pf-av.on{box-shadow:0 0 0 2px #16181d,0 0 0 4px #fff}
+.pf-up{display:grid;place-items:center;background:var(--glass3);color:var(--text)}
+.pf-up:hover{background:rgba(255,255,255,.16)}
+.pf-up svg{width:46%;height:46%}
+.pf-act{display:flex;align-items:center;gap:8px;min-height:32px}
+.pf-act button{border-radius:99px;padding:7px 16px}
+.pf-msg{flex:1;color:var(--dim);font-size:12.5px}
+.pf-msg.ok{color:var(--ok)}.pf-msg.warn{color:var(--warn)}
+@media (max-width:760px){.pf-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
 /* Storico dei set */
 #history{z-index:60}
 .hs-list{display:flex;flex-direction:column;gap:2px;overflow:auto;min-height:0}
