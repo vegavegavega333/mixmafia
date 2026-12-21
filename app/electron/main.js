@@ -33,7 +33,7 @@ function createWindow() {
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 // ---------- chiavette: come sulle console, si vedono appena inserite ----------
 // Si considerano solo le unità con "Engine Library" o "PIONEER" e si leggono soltanto, mai scritte.
-let drives = [];
+let drives = [], picked = null;
 function candidates() {
   if (process.platform === 'win32') { const out = []; for (let c = 68; c <= 90; c++) out.push(String.fromCharCode(c) + ':\\'); return out; }
   const dirs = process.platform === 'darwin' ? ['/Volumes'] : ['/media/' + os.userInfo().username, '/run/media/' + os.userInfo().username, '/media', '/mnt'];
@@ -41,23 +41,34 @@ function candidates() {
   for (const d of dirs) { try { for (const n of fs.readdirSync(d)) out.push(path.join(d, n)); } catch { } }
   return out;
 }
+const driveName = (r) => path.basename(r) || r.replace(/[\\/:]+$/, '');
 function scanDrives() {
   const list = [];
+  // cartella o chiavetta scelta a mano: resta finché esiste
+  if (picked && !fs.existsSync(picked)) picked = null;
   for (const r of candidates()) {
     try {
-      const engine = fs.existsSync(path.join(r, 'Engine Library', 'Database2', 'm.db')), pioneer = fs.existsSync(path.join(r, 'PIONEER', 'rekordbox', 'export.pdb'));
-      if (engine || pioneer) list.push({ root: r, name: path.basename(r) || r.replace(/[\\/:]+$/, ''), engine, pioneer });
+      const engine = fs.existsSync(path.join(r, 'Engine Library', 'Database2', 'm.db')), pioneer = fs.existsSync(path.join(r, 'PIONEER', 'rekordbox', 'export.pdb')), serato = fs.existsSync(path.join(r, '_Serato_', 'Subcrates'));
+      if (engine || pioneer || serato) list.push({ root: r, name: driveName(r), engine, pioneer, serato });
     } catch { }
   }
+  if (picked && !list.some(d => d.root === picked)) list.unshift({ root: picked, name: driveName(picked) });
   return list;
 }
 function inside(root, rel) {
   if (!drives.some(d => d.root === root)) throw new Error('unità non collegata');
-  const p = path.resolve(root, String(rel || '').replace(/^[\\/]+/, ''));
-  if (p !== path.resolve(root) && !p.startsWith(path.resolve(root) + path.sep)) throw new Error('percorso non valido');
+  // path.relative e non un confronto di prefissi: la radice di un'unità Windows ("D:\\") finisce già con la barra
+  const p = path.resolve(root, String(rel || '').replace(/^[\\/]+/, '')), out = path.relative(path.resolve(root), p);
+  if (out === '..' || out.startsWith('..' + path.sep) || path.isAbsolute(out)) throw new Error('percorso non valido');
   return p;
 }
 ipcMain.handle('usb:drives', () => drives);
+ipcMain.handle('usb:pick', async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: 'Scegli la chiavetta o la cartella con i brani', properties: ['openDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  picked = r.filePaths[0]; drives = scanDrives();
+  return drives.find(d => d.root === picked);
+});
 ipcMain.handle('usb:list', async (e, root, rel) => {
   const dir = inside(root, rel), out = [];
   for (const d of await fs.promises.readdir(dir, { withFileTypes: true })) {
