@@ -23,7 +23,7 @@ function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp
 // ======================= Teoria armonica =======================
 function camShift(num, semis) { return (((num - 1 + 7 * semis) % 12) + 12) % 12 + 1; }
 function camColor(num) { return CAMELOT_COLORS[(num - 1) % 12]; }
-function keyChip(num, letter) { return `<span class="keychip" style="background:${camColor(num)}">${num}${letter}</span>`; }
+function keyChip(num, letter) { return `<span class="keychip" style="background:${camColor(num)};--k:${camColor(num)}">${num}${letter}</span>`; }
 function keyRelation(n1, l1, n2, l2) {
   const d = ((n2 - n1) % 12 + 12) % 12, dd = Math.min(d, 12 - d);
   if (dd === 0 && l1 === l2) return { s: 1, label: 'stessa tonalità' };
@@ -1453,22 +1453,43 @@ function sortTracks(arr, k, dir) {
   arr.sort((x, y) => { const a = val(x), b = val(y); return (a < b ? -1 : a > b ? 1 : 0) * dir; });
   return arr;
 }
+// copertine in libreria: miniature lette una alla volta e solo per le righe che si vedono (oggetto Cover, comandi a mano)
+function covHtml(t) { return t.cover ? `<i class="cov" style="background-image:url('${t.cover}')"></i>` : '<i class="cov none"></i>'; }
+const LibCovers = {
+  q: [], busy: false,
+  watch(tr) {
+    if (typeof Cover === 'undefined' || !window.IntersectionObserver) return;
+    this.io = this.io || new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { this.io.unobserve(e.target); this.q.push(e.target); } this.next(); }, { root: $('#lib'), rootMargin: '120px' });
+    this.io.observe(tr);
+  },
+  reset() { if (this.io) this.io.disconnect(); this.q.length = 0; },
+  async next() {
+    if (this.busy) return; this.busy = true;
+    while (this.q.length) {
+      const tr = this.q.shift(); if (!tr.isConnected) continue;
+      const t = lib.tracks.find(x => x.id === +tr.dataset.id); if (!t || t.cover !== undefined) continue;
+      let u = null; try { u = await Cover.get(t); } catch (e) { }
+      const c = tr.querySelector('.cov'); if (u && c) { c.classList.remove('none'); c.style.backgroundImage = `url('${u}')`; }
+    }
+    this.busy = false;
+  }
+};
 function rowHtml(t) {
   const a = t.a;
   const st = t.status === 'pronto' ? '' : `<span class="status ${t.status === 'errore' ? 'err' : ''}">${t.status}</span>`;
-  return `<td class="num">${lib.pos && lib.pos.get(t.id) || t.id}</td><td title="${escapeHtml(t.name)}">${escapeHtml(t.title)} ${st}</td><td>${escapeHtml(t.artist)}</td>` +
+  return `<td class="num">${lib.pos && lib.pos.get(t.id) || t.id}</td><td title="${escapeHtml(t.name)}">${covHtml(t)}${escapeHtml(t.title)} ${st}</td><td>${escapeHtml(t.artist)}</td>` +
     `<td class="num">${a ? trackBpm(t).toFixed(1) : '--'}</td><td>${a ? keyChip(a.key.camelotNum, a.key.camelotLetter) : '--'}</td>` +
-    `<td class="num">${a ? a.energy : '--'}</td><td class="num">${a ? fmtDur(a.duration) : '--'}</td>` +
+    `<td class="num">${a ? `<span class="en" style="--e:${a.energy}">${a.energy}<i></i></span>` : '--'}</td><td class="num">${a ? fmtDur(a.duration) : '--'}</td>` +
     `<td class="act"><button data-act="A">A</button> <button data-act="B">B</button> <button data-act="Q" title="Aggiungi alla scaletta Automix">+Q</button> <button data-act="M" title="Mostra con quali brani si abbina meglio (BPM e tonalità)">Abbina</button> ${Playlists.editable(Playlists.atView(lib.view)) ? '<button data-act="up" title="Sposta su">↑</button> <button data-act="down" title="Sposta giù">↓</button> <button data-act="PX" title="Togli dalla playlist">−</button>' : '<button data-act="P" title="Aggiungi alla playlist attiva (o trascina il brano su una playlist)">+P</button> <button data-act="X" title="Togli dalla libreria">✕</button>'}</td>`;
 }
 function renderLibrary() {
-  const body = $('#libBody'); body.innerHTML = '';
+  const body = $('#libBody'); body.innerHTML = ''; LibCovers.reset();
   const frag = document.createDocumentFragment();
   let k = 0;
   for (const t of libFiltered()) {
     const tr = document.createElement('tr'); tr.className = k < 24 ? 'trk in' : 'trk'; if (k < 24) tr.style.animationDelay = (k * 14) + 'ms'; k++; tr.dataset.id = t.id; tr.draggable = true; tr.innerHTML = rowHtml(t);
     if (lib.sel === t) tr.classList.add('sel');
-    frag.appendChild(tr);
+    frag.appendChild(tr); if (t.cover === undefined) LibCovers.watch(tr);
   }
   body.appendChild(frag); renderLibraryMarks(); updateCounts();
 }
@@ -2770,7 +2791,7 @@ const Settings = {
     // waveform: tre tonalità dal colore del deck (scuro, pieno, chiaro), oppure bande di frequenza o bianco
     const mix = (hex, to, k) => { const n = parseInt(hex.slice(1), 16), t = parseInt(to.slice(1), 16); const ch = (sh) => Math.round(((n >> sh) & 255) * (1 - k) + ((t >> sh) & 255) * k); return '#' + [16, 8, 0].map(sh => ch(sh).toString(16).padStart(2, '0')).join(''); };
     for (const [id, col] of [['A', c.a], ['B', c.b]]) {
-      WAVE_PAL[id] = s.wave === 'mono' ? ['#5c6170', '#c9ccd4', '#ffffff'] : s.wave === 'rgb' ? ['#ff3b5c', '#3ddc97', '#5ab0ff'] : [mix(col, '#000000', 0.35), mix(col, '#ffffff', 0.12), mix(col, '#ffffff', 0.88)];
+      WAVE_PAL[id] = s.wave === 'mono' ? ['#5c6170', '#c9ccd4', '#ffffff'] : s.wave === 'rgb' ? ['#ff3b5c', '#3ddc97', '#5ab0ff'] : [mix(col, '#000000', 0.5), col, mix(col, '#ffffff', 0.62)];
     }
     for (const cls of [...body.classList]) if (/^(bg|deckbg|layout|density|motion)-/.test(cls)) body.classList.remove(cls);
     body.classList.add('bg-' + s.bg, 'deckbg-' + s.deckBg, 'layout-' + s.layout, 'density-' + s.density, 'motion-' + s.motion);
@@ -3498,7 +3519,7 @@ function init() {
   audio();
   decks = { A: new Deck('A'), B: new Deck('B') };
   deckHtmlBind(decks.A); deckHtmlBind(decks.B); setFocusDeck(decks.A);
-  bindMixer();
+  bindMixer(); Hands.init();
   Analyzer.init();
   // "tempo originale": icona invece dello 0 (si capiva poco)
   $$('.pitch .reset').forEach(b => { b.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg>'; b.setAttribute('aria-label', 'Tempo originale'); });
@@ -3635,11 +3656,11 @@ function init() {
     }
     if (frame % 3 === 0) rangeFills();
     if (frame % 6 === 0) SegInd.tick();
-    markLiveDeck(); Coach.tick(); SetMemory.tick(); TempoHome.tick(); MixHud.tick(); SetHistory.tick();
+    markLiveDeck(); Coach.tick(); SetMemory.tick(); TempoHome.tick(); MixHud.tick(); SetHistory.tick(); Hands.tick();
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; for (const x of [decks.A, decks.B]) x.el.classList.toggle('focus', x === d); }

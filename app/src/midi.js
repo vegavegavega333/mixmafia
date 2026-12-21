@@ -4,11 +4,13 @@
 const MIDI_ACTIONS = [
   ['play', 'Play / pausa'], ['cue', 'Cue'], ['sync', 'Sync'], ['rate', 'Pitch (tempo)'], ['jog', 'Jog wheel'],
   ['fader', 'Volume canale'], ['trim', 'Gain'], ['hi', 'EQ alti'], ['mid', 'EQ medi'], ['low', 'EQ bassi'], ['filter', 'Filtro'],
-  ['hot1', 'Hot cue 1'], ['hot2', 'Hot cue 2'], ['hot3', 'Hot cue 3'], ['hot4', 'Hot cue 4'], ['loop', 'Loop 4 beat'], ['load', 'Carica brano selezionato']
+  ['hot1', 'Hot cue 1'], ['hot2', 'Hot cue 2'], ['hot3', 'Hot cue 3'], ['hot4', 'Hot cue 4'], ['loop', 'Loop 4 beat'], ['load', 'Carica brano selezionato'],
+  ['touch', 'Piatto: tocco (scratch)'], ['fxsel', 'Rotella: scegli effetto'], ['fxon', 'Effetto on/off'], ['fxamt', 'Quantità effetto'],
+  ['rollsel', 'Rotella: scegli roll'], ['roll', 'Roll (tieni premuto)'], ['loopoff', 'Esci dal loop'], ['brake', 'Stop vinile (tasto o manopola)'], ['bpmback', 'BPM originale piano piano']
 ];
 const MIDI_GLOBAL = [['xf', 'Crossfader'], ['automix', 'Avvia/ferma Automix'], ['mixnow', 'Mixa ora'], ['fxswitch', 'Switch con effetto'], ['livemash', 'Mashup live']];
 const Midi = {
-  access: null, inputs: new Map(), maps: new Map(), learn: null, msb: new Map(), invertPitch: false, last: '',
+  access: null, turn: {}, calib: null, inputs: new Map(), maps: new Map(), learn: null, msb: new Map(), invertPitch: false, last: '',
   supported() { return !!navigator.requestMIDIAccess; },
   // la pagina è dentro un riquadro che non permette il MIDI (es. anteprima/link condiviso)?
   blockedHere() {
@@ -35,7 +37,7 @@ const Midi = {
       return false;
     }
     const saved = await DB.get('meta', '__midi');
-    if (saved) { this.invertPitch = !!saved.invertPitch; for (const [k, v] of Object.entries(saved.learned || {})) this.maps.set('L:' + k, v); }
+    if (saved) { this.turn = saved.turn || {}; this.invertPitch = !!saved.invertPitch; for (const [k, v] of Object.entries(saved.learned || {})) this.maps.set('L:' + k, v); }
     this.access.onstatechange = () => this.scan(true);
     this.scan(false);
     return true;
@@ -43,7 +45,7 @@ const Midi = {
   save() {
     const learned = {};
     for (const [k, v] of this.maps) if (k.startsWith('L:')) learned[k.slice(2)] = v;
-    DB.put('meta', '__midi', { invertPitch: this.invertPitch, learned });
+    DB.put('meta', '__midi', { invertPitch: this.invertPitch, learned, turn: this.turn });
   },
   // trova il preset dal nome della porta MIDI (es. "DDJ-FLX4", "DJControl Inpulse 200 MIDI 1", "MC7000")
   findPreset(portName) {
@@ -84,8 +86,8 @@ const Midi = {
   },
   onMsg(info, data) {
     let [st, no, v] = data; if (data.length < 3) v = 0;
-    const type = st & 0xF0;
-    if (type === 0x80) { st = 0x90 | (st & 0x0F); v = 0; } // note-off come note-on a velocità 0
+    let type = st & 0xF0;
+    if (type === 0x80) { type = 0x90; st = 0x90 | (st & 0x0F); v = 0; } // note-off come note-on a velocità 0
     if (type !== 0x90 && type !== 0xB0 && type !== 0xE0) return;
     this.last = `${info.name}: ${type === 0xB0 ? 'CC' : type === 0xE0 ? 'Pitch bend' : 'Nota'} ${no} (canale ${(st & 0x0F) + 1}) = ${v}`;
     const lastEl = $('#midiLast'); if (lastEl) lastEl.textContent = this.last;
@@ -105,11 +107,20 @@ const Midi = {
       return this.cont(base, d, m.d, (hi * 128 + v) / 16383);
     }
     if (type === 0xE0) return this.cont(a, d, m.d, (v * 128 + no) / 16383);
-    if (['fader', 'trim', 'hi', 'mid', 'low', 'filter', 'rate', 'xf'].includes(a)) {
+    if (['fader', 'trim', 'hi', 'mid', 'low', 'filter', 'rate', 'xf', 'fxamt'].includes(a) || (a === 'brake' && type === 0xB0)) {
       this.msb.set(info.name + a + (m.d || ''), v);
       return this.cont(a, d, m.d, v / 127);
     }
-    if (a === 'jog') return this.jog(d, v);
+    if (a === 'jog') return this.jog(d, v, info);
+    // comandi da tenere premuti: serve anche il rilascio
+    if (a === 'touch') { if (v > 0) Hands.scratchStart(d); else Hands.scratchEnd(d); return; }
+    if (a === 'roll') return Hands.roll(d, v > 0);
+    if (a === 'fxon') return v > 0 ? Hands.fxDown(d) : Hands.fxUp(d);
+    // rotelle: valore relativo; se è un tasto passa al successivo
+    if (a === 'fxsel' || a === 'rollsel') {
+      const k = type === 0xB0 ? Math.sign(this.rel(v)) : v > 0 ? 1 : 0, h = Hands.S[d.id]; if (!k) return;
+      if (a === 'fxsel') Hands.setFx(d, h.fx.sel + k); else Hands.setRoll(d, type === 0xB0 ? h.roll + k : (h.roll + 1) % HAND_ROLLS.length); return;
+    }
     if (type === 0x90 && v === 0) { if (a === 'cue' && d._midiCueHeld) { d._midiCueHeld = false; } return; } // rilascio
     switch (a) {
       case 'play': d.toggle(); break;
@@ -121,6 +132,9 @@ const Midi = {
       case 'automix': Automix.toggle(); break;
       case 'mixnow': Automix.mixNow(); break;
       case 'fxswitch': Automix.fxSwitch(Automix.fxChoice); break;
+      case 'loopoff': if (v > 0) Hands.loopOff(d); break;
+      case 'bpmback': if (v > 0) Hands.bpmBack(d); break;
+      case 'brake': Hands.brakeStep(d); break;
       case 'livemash': if (v > 0) LiveMash.toggle(); break;
     }
   },
@@ -128,6 +142,8 @@ const Midi = {
     x = clamp(x, 0, 1);
     switch (a) {
       case 'xf': setXfader(x); break;
+      case 'fxamt': Hands.setAmt(d, x); break;
+      case 'brake': Hands.setBrake(d, x * x * 4); break;
       case 'fader': mixerSet(id || d.id, 'fader', x); break;
       case 'trim': case 'hi': case 'mid': case 'low': case 'filter': {
         let v = x * 2 - 1; if (Math.abs(v) < 0.03) v = 0; // centro con un po' di zona morta
@@ -141,9 +157,13 @@ const Midi = {
     }
   },
   // jog: valori relativi, centrati su 64 (Pioneer) o in complemento a due (Numark, Hercules)
-  jog(d, v) {
-    const delta = v >= 44 && v <= 84 ? v - 64 : v < 64 ? v : v - 128;
+  rel(v) { return v >= 44 && v <= 84 ? v - 64 : v < 64 ? v : v - 128; },
+  jog(d, v, info) {
+    const delta = this.rel(v);
+    if (this.calib) { this.calib.n += delta; this.calib.name = info.name; const c = $('#jogN'); if (c) c.textContent = Math.abs(this.calib.n); return; }
     if (!delta || !d.buffer) return;
+    // mano sul piatto: scratch. Tacche per giro misurate con "Calibra piatto" (720 se non è stato fatto)
+    if (d.scr) return Hands.scratchMove(d, delta / ((info && this.turn[info.name]) || 720) * TURN);
     if (d.playing) {
       // spinta come sul piatto: ogni tacca sposta il brano di ~0,8 ms, qualunque sia la velocità con cui giri
       // (la console manda più o meno messaggi a seconda della velocità). Lo spostamento si fa con un pitch bend
@@ -164,6 +184,12 @@ const Midi = {
       d.pausedPos = clamp(d.pausedPos + delta * step, 0, d.buffer.duration - 0.05); d.cue = d.pausedPos; updateDeckLive && updateDeckLive(d);
     }
   },
+  calibrate() {
+    if (!this.calib) { this.calib = { n: 0 }; this.renderPanel(); return; }
+    const c = this.calib, n = Math.abs(c.n); this.calib = null;
+    if (n >= 24) { this.turn[c.name] = n; this.save(); toast(`Piatto calibrato: ${n} tacche per giro`); } else toast('Il piatto non ha mandato dati: controlla che "Jog wheel" sia mappato');
+    this.renderPanel();
+  },
   startLearn(a, d, label) { this.learn = { a, d, label }; this.renderPanel(); },
   clearLearned() { for (const k of [...this.maps.keys()]) if (k.startsWith('L:')) this.maps.delete(k); this.save(); this.renderPanel(); toast('Mappature imparate cancellate'); },
   renderPanel(msg) {
@@ -178,6 +204,7 @@ const Midi = {
     if (this.access) {
       h += `<div class="hint" id="midiLast">${escapeHtml(this.last || 'Muovi un controllo della console per vederlo qui.')}</div>`;
       h += `<label class="hint"><input type="checkbox" id="midiInv" ${this.invertPitch ? 'checked' : ''}> inverti il pitch (se il cursore va al contrario)</label>`;
+      h += this.calib ? `<div class="hint"><b>Gira un piatto di un giro esatto, senza fermarti, poi premi Fatto.</b> Tacche: <span id="jogN">0</span></div><button id="jogCal" class="big">Fatto</button>` : '<button id="jogCal" title="Fa corrispondere un giro del piatto a un giro del disco: serve per uno scratch preciso">Calibra piatto per lo scratch</button>';
       h += `<div class="sideh">Impara (MIDI learn)</div><div class="hint">${this.learn ? `<b>Ora muovi o premi sulla console il controllo per: ${escapeHtml(this.learn.label)}</b>` : 'Clicca un comando, poi muovi il controllo sulla console.'}</div>`;
       h += '<div class="mlearn">' + ['A', 'B'].map(id => `<div><div class="hint">Deck ${id}</div>` + MIDI_ACTIONS.map(([a, l]) => `<button data-ml="${a}" data-md="${id}" class="${this.learn && this.learn.a === a && this.learn.d === id ? 'on' : ''}">${l}</button>`).join('') + '</div>').join('') +
         `<div><div class="hint">Generale</div>` + MIDI_GLOBAL.map(([a, l]) => `<button data-ml="${a}" class="${this.learn && this.learn.a === a ? 'on' : ''}">${l}</button>`).join('') + `<button id="midiClear">Cancella imparati</button></div></div>`;
@@ -186,6 +213,7 @@ const Midi = {
     el.innerHTML = h;
     const on = $('#midiOn'); if (on) on.onclick = () => this.init(true);
     const dl = $('#midiDl'); if (dl) dl.onclick = () => this.download();
+    const jc = $('#jogCal'); if (jc) jc.onclick = () => this.calibrate();
     const inv = $('#midiInv'); if (inv) inv.onchange = () => { this.invertPitch = inv.checked; this.save(); };
     const cl = $('#midiClear'); if (cl) cl.onclick = () => this.clearLearned();
     el.querySelectorAll('[data-ml]').forEach(b => b.onclick = () => this.startLearn(b.dataset.ml, b.dataset.md || null, (b.dataset.md ? 'Deck ' + b.dataset.md + ' · ' : '') + b.textContent));
