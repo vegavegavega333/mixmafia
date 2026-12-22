@@ -125,7 +125,7 @@ const AutomixUI = {
   queue(am) {
     const el = $('#queue'), at = new Map(), nodes = new Map(), seen = {}, vis = !!el.offsetParent;
     const cut0 = el.querySelector('.am-cut'), still = matchMedia('(prefers-reduced-motion:reduce)').matches;
-    for (const d of el.children) if (d.dataset.k) { nodes.set(d.dataset.k, d); if (vis && at.size < 40) at.set(d.dataset.k, d.offsetTop); }
+    for (const d of el.children) if (d.dataset.k) { nodes.set(d.dataset.k, d); if (vis && at.size < 40) at.set(d.dataset.k, d.offsetTop + this.shift(d)); }
     const first = !el._n && !nodes.size; el._n = am.queue.length;
     $('#amCount').textContent = am.queue.length;
     for (const h of el.querySelectorAll('.hint')) h.remove();
@@ -158,12 +158,22 @@ const AutomixUI = {
     this.covers(el);
     if (!vis || still) return;
     const spring = 'cubic-bezier(.34,1.45,.5,1)', ease = 'cubic-bezier(.2,.8,.2,1)', top = list.slice(0, 40).map((d) => d.offsetTop);
+    // onda dall'alto in basso: ogni riga parte un attimo dopo quella sopra; chi risale passa davanti agli altri
+    const held = this.held; this.held = null; let n = 0;
     top.forEach((y1, i) => {
       const d = list[i], y = at.get(d.dataset.k);
-      if (y == null) d.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: first ? Math.min(i, 8) * 25 : 0, easing: ease, fill: 'backwards' });
-      else if (y !== y1) d.animate([{ transform: `translateY(${y - y1}px)` }, { transform: 'none' }], { duration: 380, easing: spring });
+      if (d._mv && y !== y1) d._mv.cancel();
+      if (y == null) d._mv = d.animate([{ opacity: 0, transform: first ? 'translateY(18px)' : 'translateX(46px) scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: Math.min(n++, 10) * 32, easing: ease, fill: 'backwards' });
+      else if (Math.abs(y - y1) > 0.5) {
+        const up = held != null ? +d.dataset.cov === held : y - y1 > 60, from = `translateY(${y - y1}px)`, o = { duration: 460 + Math.min(Math.abs(y - y1), 300) * 0.5, delay: held != null ? 0 : Math.min(n++, 10) * 22, easing: Math.abs(y - y1) > 60 ? 'cubic-bezier(.3,1.14,.4,1)' : spring, fill: 'backwards' };
+        d._mv = d.animate([{ transform: from }, { transform: 'none' }], o);
+        d.classList.add('mv'); d.classList.toggle('lift', up); clearTimeout(d._lf); d._lf = setTimeout(() => d.classList.remove('mv', 'lift'), o.duration + o.delay);
+        if (up) { const c = d.querySelector('.cov'); c.animate([{ transform: 'none' }, { transform: 'scale(1.22) rotate(-7deg)', offset: 0.35 }, { transform: 'none' }], { duration: o.duration, delay: o.delay, easing: 'ease-in-out' }); }
+      }
     });
   },
+  // di quanto è spostata in questo momento una riga che si sta ancora muovendo: la nuova animazione riparte da lì, senza salti
+  shift(d) { return d._mv && d._mv.playState === 'running' ? new DOMMatrix(getComputedStyle(d).transform).m42 : 0; },
   // copertine non ancora lette: solo le prime della lista
   covers(el) {
     if (typeof Cover === 'undefined') return;

@@ -1,0 +1,30 @@
+
+/* ---------- animazioni (motion.js): livello sopra i deck, non prende i clic. Solo transform e opacity ---------- */
+#motion{position:fixed;inset:0;z-index:40;overflow:hidden;pointer-events:none;contain:strict}
+#motion i{display:block;font-style:normal}#motion>i{position:absolute}#motion>i i,#motion .mo-badge{position:absolute;inset:0}
+.mo-fly>i,.mo-tail>i,.mo-rot{will-change:transform}
+.mo-disc{border-radius:50%;background:repeating-radial-gradient(circle,#15171c 0 1.5px,#0c0d11 1.5px 3px);box-shadow:0 0 0 2px var(--dc)}
+#motion .mo-disc>i{inset:7px;border-radius:50%;background:center/cover no-repeat}#motion .mo-disc.none>i{inset:30%;background:color-mix(in srgb,var(--dc) 30%,#14161b)}
+#motion .mo-rot .cov{width:auto;height:auto;margin:0;border-radius:12%;box-shadow:0 0 0 2px var(--dc),0 14px 30px -10px #000}
+#motion .mo-badge{inset:auto;left:50%;top:50%;width:26%;aspect-ratio:1;margin:-13% 0 0 -13%;border-radius:50%;display:grid;place-items:center;font:800 14px var(--num);color:var(--dc);background:#0d0f13;box-shadow:inset 0 0 0 2px var(--dc)}
+.mo-tail>i>i{border-radius:50%;background:radial-gradient(closest-side,var(--dc),color-mix(in srgb,var(--dc) 45%,transparent) 55%,transparent)}
+.mo-ring{border-radius:50%;box-shadow:inset 0 0 0 3px var(--dc)}
+.mo-ray{transform-origin:0 50%}.mo-ray>i{border-radius:3px;background:var(--dc);transform-origin:0 50%}
+.mo-comet{transform-origin:0 50%}.mo-comet>i{border-radius:99px;transform-origin:100% 50%;background:linear-gradient(90deg,transparent,#a78bfa 55%,var(--dc) 85%,#fff)}
+.mo-star{will-change:transform}.mo-star svg{display:block;width:100%;height:100%;overflow:visible}
+#motion .mo-wash{border-radius:14px;overflow:hidden}/* più larga del deck e trasparente dal lato lontano dal mixer: il bordo della luce resta morbido */
+#motion .mo-wash.l>i{left:-60%}#motion .mo-wash.r>i{right:-60%}
+.mo-wash>i{background:linear-gradient(to var(--to),color-mix(in srgb,var(--dc) 48%,transparent),color-mix(in srgb,var(--dc) 26%,transparent) 35%,transparent)}
+.mo-card{position:absolute;inset:0;display:flex;align-items:center;gap:13px;padding:0 15px;border-radius:14px;background:#1a1d25;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),0 18px 40px -14px #000;font-family:var(--num);will-change:transform}
+.mo-bars{display:flex;align-items:center;gap:2px;height:34px;flex:none}#motion .mo-bars i{position:static;width:2.5px;height:34px;border-radius:2px;background:#ff2d4d}
+.mo-ft b,.mo-ft span{display:block;white-space:nowrap}.mo-ft b{font-size:15px;font-weight:700;font-stretch:84%;color:#fff}.mo-ft span{font-size:13px;font-weight:550;color:var(--dim);font-variant-numeric:tabular-nums}
+
+/* le righe che si incrociano sono piene, così i titoli non si leggono uno sull'altro */
+#queue .qitem.mv{z-index:1;background:#14171d}#queue .qitem.lift{z-index:2;background:#262a34}
+
+/* Rec: il colore nuovo si allarga dal puntino, sotto alla scritta */
+#rec{position:relative;overflow:hidden;transition:transform .12s var(--ease)}#rec .dot,#rec .lbl{z-index:1}#rec .lbl{position:relative}
+#rec.on,#rec.arm,#rec:not(.on){transition:background 0s .32s,transform .12s var(--ease)}
+.rec-fill{position:absolute;width:20px;height:20px;border-radius:50%;background:#ff2d4d}.rec-fill.arm{background:#fff}.rec-fill.off{background:#22252c}
+.rec-left{position:absolute;left:0;right:0;bottom:0;height:3px;background:#ff2d4d;transform-origin:0 50%}
+#histBtn{position:relative}#histBtn.fresh::after{content:"";margin-left:auto;width:8px;height:8px;border-radius:50%;background:#ff2d4d;animation:amMenu .4s cubic-bezier(.34,1.45,.5,1)}

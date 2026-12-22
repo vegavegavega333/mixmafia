@@ -476,7 +476,7 @@ class Deck {
     if (!t) return;
     if (this.playing && !opts.force && Automix.on && Automix.lead === this) { toast('Questo deck è in onda in Automix'); return false; }
     if (!opts.force && Guard.on && Guard.onAir(this)) { toast(`Il deck ${this.id} è in onda: mettilo in pausa per caricare un altro brano`); return false; }
-    const token = ++this.loadToken; this.failed = null;
+    const token = ++this.loadToken; this.failed = null; Motion.load(this, t, opts.at);
     this.stop(); this.loading = true; this.wantPlay = false;
     // titolo e waveform vecchi sfumano, quelli nuovi entrano quando il brano è pronto; la scritta compare solo se ci mette un po'
     const fade = (on) => { for (const e of [this.el, $('#wave' + this.id)]) if (e) e.classList.toggle('loading', on); }; fade(true);
@@ -496,7 +496,7 @@ class Deck {
       this.ch.setStems(1, 1); setStemUI(this, 1, 1); // un brano nuovo parte sempre intero, con voce e base
       this.setRate(1);
       this.prep();
-      this.renderOverview(); updateDeckUI(this); this.el.classList.remove('slow'); requestAnimationFrame(() => { if (token === this.loadToken) fade(false); }); renderLibraryMarks(); Mashup.refreshIfFollowing();
+      this.renderOverview(); updateDeckUI(this); this.el.classList.remove('slow'); requestAnimationFrame(() => { if (token === this.loadToken) fade(false); }); Motion.loaded(this, t, true); renderLibraryMarks(); Mashup.refreshIfFollowing();
       t.wasPlayed = true; if (lib.view === this.id) renderLibrary();
       if (this.wantPlay) { this.wantPlay = false; this.toggle(); }
       // brano caricato a mano sul deck libero mentre l'Automix è attivo: diventa il prossimo (in entrambe le modalità)
@@ -507,7 +507,7 @@ class Deck {
     } catch (e) {
       console.error(e); toast('Impossibile leggere ' + t.name + ' (formato non supportato?)');
       if (token !== this.loadToken) return false;
-      this.loading = this.wantPlay = false; fade(false); this.el.classList.remove('slow'); this.failed = t; updateDeckUI(this); // resta il brano di prima: il deck deve dire quello che suona davvero
+      this.loading = this.wantPlay = false; Motion.loaded(this, t, false); fade(false); this.el.classList.remove('slow'); this.failed = t; updateDeckUI(this); // resta il brano di prima: il deck deve dire quello che suona davvero
       if (Automix.on && !Automix.trans && !Automix._loading && !Automix.plan && Automix.lead && Automix.lead.other === this) Automix.prepareNext();
       return false;
     }
@@ -2835,7 +2835,7 @@ function deckHtmlBind(d) {
   el.addEventListener('drop', async (e) => {
     e.preventDefault(); el.classList.remove('drag');
     const id = e.dataTransfer.getData('text/x-track');
-    if (id) { d.load(byId(id)); return; }
+    if (id) { d.load(byId(id), { at: [e.clientX, e.clientY] }); return; }
     if (e.dataTransfer.files.length) { const added = await addFiles(e.dataTransfer.files); if (added[0]) d.load(added[0]); }
   });
 }
@@ -3806,7 +3806,7 @@ const SetHistory = {
     for (const h of $$('#history [data-hv]')) { const p = this.pair(s, +h.dataset.hv); if (!p) continue; const v = Votes.of(p.a.key, p.b.key, p.how && p.how.style); h.classList.toggle('on', !!v); VoteUI.set(h.firstChild, v, true); }
   },
   // --- pannello ---
-  open() { $('#history').hidden = false; const s = this.data[this.data.length - 1]; this.sel = this.sel && this.data.some(x => x.id === this.sel) ? this.sel : s && s.id; this.render(); },
+  open() { $('#history').hidden = false; const s = this.data[this.data.length - 1]; this.sel = this.sel && this.data.some(x => x.id === this.sel) ? this.sel : s && s.id; this.render(); Motion.opened(); },
   close() { $('#history').hidden = true; },
   render() {
     const ov = $('#history'), nav = ov.querySelector('.hs-list'), body = ov.querySelector('.st-body');
@@ -3933,7 +3933,7 @@ function init() {
   $('#amEnergy').addEventListener('change', () => SetPath.sync(true));
   $('#amAuto').addEventListener('change', (e) => { if (e.target.checked) SetPath.sync(); else SetPath.strip(); });
   $('#amState').addEventListener('click', (e) => { const b = e.target.closest('[data-ent]'); if (b) setNextEntry(b.dataset.ent); });
-  $('#queue').addEventListener('click', (e) => { if (e.target.dataset.qe != null) { const t = Automix.queue[+e.target.dataset.qe]; t.entry = nextEntry(t.entry); Automix.renderQueue(); return; } const qa = e.target.dataset.qa, i = +e.target.dataset.i; if (qa === 'up') Automix.move(i, -1); if (qa === 'down') Automix.move(i, 1); if (qa === 'rm') Automix.remove(i); });
+  $('#queue').addEventListener('click', (e) => { if (e.target.dataset.qe != null) { const t = Automix.queue[+e.target.dataset.qe]; t.entry = nextEntry(t.entry); Automix.renderQueue(); return; } const qa = e.target.dataset.qa, i = +e.target.dataset.i; if (qa === 'up' || qa === 'down') AutomixUI.held = Automix.queue[i].id; if (qa === 'up') Automix.move(i, -1); if (qa === 'down') Automix.move(i, 1); if (qa === 'rm') Automix.remove(i); });
   $('#zoomIn').onclick = () => { zoomSec = Math.max(2, zoomSec / 1.5); };
   $('#zoomOut').onclick = () => { zoomSec = Math.min(40, zoomSec * 1.5); };
   $('#rec').onclick = () => Rec.toggle(); Rec.init();
@@ -3986,7 +3986,7 @@ function init() {
     Levels.tick();
     if (frame % 3 === 0) rangeFills();
     if (frame % 6 === 0) SegInd.tick();
-    markLiveDeck(); Coach.tick(); SetMemory.tick(); TempoHome.tick(); MixHud.tick(); SetHistory.tick(); Hands.tick();
+    markLiveDeck(); Coach.tick(); SetMemory.tick(); TempoHome.tick(); MixHud.tick(); Motion.tick(); SetHistory.tick(); Hands.tick();
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
@@ -4009,5 +4009,7 @@ function selectTrack(t) { lib.sel = t; renderLibraryMarks(); Mashup.show(t); Inf
 function showTab(name) { $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name)); $$('.tabbody').forEach(b => b.hidden = b.id !== 'tab-' + name); if (name === 'mashup') Mashup.render(); if (name === 'info') Info.render(lib.sel); }
 
 /*__MIDI__*/
+/*__MOTION__*/
 init();
+__dj.Motion = Motion;
 })();

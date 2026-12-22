@@ -35,6 +35,7 @@ let h=r('index.template.html').replace('/*__CSS__*/',()=>r('style.css')+'\n'+r('
  .replace('/*__PARTS__*/',()=>r('parts-worker.js').replace(/<\/script/g,'<\\/script')).replace('/*__STEMS__*/',()=>r('stems-worker.js').replace(/<\/script/g,'<\\/script')).replace('/*__ANALYSIS__*/',()=>r('analysis.js').replace(/<\/script/g,'<\\/script')).replace('/*__APP__*/',()=>r('app.js').replace('/*__LICENSE__*/',()=>LICENSE).replace('/*__MIDI__*/',()=>r('midi-presets.js')+'\n'+r('midi.js')+'\n'+r('songfx.js')+'\n'+r('hands.js')+'\n'+r('rec.js')+'\n'+REQUESTS+'\n'+r('avatars.js')+'\n'+r('link.js')+'\n'+r('remote.js')+'\n'+r('b2b.js')+'\n'+r('look/automix.js')+'\n'+r('setpath.js')+'\n'+r('vote-ui.js')+'\n'+r('votes.js')+'\n'+r('look/master.js')).replace(/<\/script/g,'<\\/script'));
 fs.mkdirSync(path.join(__dirname,'dist'),{recursive:true});
 h=h.replace('</style>',()=>LOOK+'\n</style>'); // l'aspetto va sempre per ultimo
+h=h.replace('</style>',()=>r('look/motion.css')+'\n</style>').replace('/*__MOTION__*/',()=>r('look/motion.js')); // animazioni
 fs.writeFileSync(path.join(__dirname,'dist','index.html'),h); console.log('dist/index.html',h.length);
 
 // rete per separare la voce: file a parte, l'app lo carica solo quando serve

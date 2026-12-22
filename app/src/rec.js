@@ -104,8 +104,8 @@ const Rec = {
   async stop() {
     const R = this.cur; if (!R || this.busy) return; this.busy = true; this.armed = 0;
     clearInterval(this.ui); await R.end(); this.write(R); await R.chain;
-    this.cur = null; const name = this.fname(R.m); SetHistory.recStop(name); this.paint();
-    try { await this.save(R.m, R.ram, R.from); } finally { this.busy = false; }
+    this.cur = null; const name = this.fname(R.m); SetHistory.recStop(name); this.paint(); const filed = Motion.recOut(R, this.secs(R.m));
+    let ok = false; try { ok = await this.save(R.m, R.ram, R.from); } finally { this.busy = false; filed(ok); }
   },
   async file(m, ram, from) {
     let parts = [];
@@ -149,8 +149,10 @@ const Rec = {
   // ---------- tasto ----------
   paint() {
     const b = $('#rec'); if (!b) return; const l = b.querySelector('.lbl'), arm = this.cur && performance.now() - this.armed < 3000 && this.armed > 0;
-    b.classList.toggle('on', !!this.cur); b.classList.toggle('arm', !!arm);
-    const t = !this.cur ? 'Rec' : arm ? 'Fermo?' : SetHistory.ts((Date.now() - this.cur.m.start) / 1000); if (l.textContent !== t) l.textContent = t;
+    if (this.cur) Motion.env(this.cur);
+    const st = arm ? 'arm' : this.cur ? 'on' : 'off', t = !this.cur ? 'Rec' : arm ? 'Fermo?' : SetHistory.ts((Date.now() - this.cur.m.start) / 1000);
+    const put = () => { b.classList.toggle('on', !!this.cur); b.classList.toggle('arm', !!arm); if (l.textContent !== t) l.textContent = t; };
+    if (st !== (this._st || 'off')) { this._st = st; Motion.rec(b, st, put); } else put();
     b.title = !this.cur ? 'Registra il mix' : arm ? 'Tocca ancora per fermare e salvare' : 'Sto registrando. Due tocchi per fermare e salvare';
   },
   init() { this.recover(); addEventListener('pagehide', () => { if (this.cur) this.write(this.cur); }); }
