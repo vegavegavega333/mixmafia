@@ -39,6 +39,11 @@ const Smart = {
   },
 
   // ---------- regole ----------
+  // regole lette da un backup: si tiene solo ciò che ha la forma giusta
+  valid(r) {
+    r = r && typeof r === 'object' ? r : {}; const n = (x) => (Number.isFinite(x) ? x : null), b = Array.isArray(r.bpm) ? r.bpm : [], one = (L, x) => (L.some((o) => o[0] === x) ? x : 0);
+    return { genres: (Array.isArray(r.genres) ? r.genres : []).filter((x) => typeof x === 'string'), bpm: [n(b[0]), n(b[1])], rest: one(this.REST, r.rest), fresh: one(this.FRESH, r.fresh) };
+  },
   empty(r) { return !r.genres.length && r.bpm[0] == null && r.bpm[1] == null && !r.rest && !r.fresh; },
   // ultima volta che ogni brano è stato in onda, dallo storico dei set
   played() { const m = new Map(); for (const s of SetHistory.data) for (const i of s.items || []) if (!(m.get(i.key) > i.at)) m.set(i.key, i.at); return m; },

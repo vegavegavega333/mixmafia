@@ -17,6 +17,12 @@ for (const [f, g, bpm] of F) execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi
   const g = await p.evaluate(() => Object.fromEntries(__dj.lib.tracks.map(t => [t.name, t.genre || ''])));
   assert.deepEqual(g, { 'a.mp3': 'Reggaeton', 'b.flac': 'House', 'c.m4a': 'hip hop', 'd.wav': 'Hip-Hop; Trap', 'e.wav': '' }); ok('genere da MP3, FLAC, M4A e WAV');
   assert.deepEqual(await p.evaluate(() => ['(17)', '18', '(4)Disco', 'House / Techno', 'Other', 'Drum & Bass'].map(x => __dj.Smart.clean(x))), ['Rock', 'Techno', 'Disco', 'House; Techno', '', 'Drum & Bass']);
+  // backup: le regole tornano uguali, quelle rovinate si raddrizzano
+  assert.deepEqual(await p.evaluate(async () => {
+    const { Playlists: P, Backup: B } = __dj, s = { genres: ['Hip-Hop', 'R&B'], bpm: [90, null], rest: -1, fresh: 30 }, q = P.create('Prova', []); q.smart = s; await P.save();
+    const c = await B.check(await B.make()), back = c.meta.get('__playlists').list.find((x) => x.name === 'Prova').smart; P.list.splice(P.list.indexOf(q), 1); await P.save(); P.renderSide();
+    return [back, B.okMeta('__playlists', { list: [{ id: 1, name: 'x', smart: { genres: 'no', bpm: ['1', 100], rest: 5 } }] }).list[0].smart];
+  }), [{ genres: ['Hip-Hop', 'R&B'], bpm: [90, null], rest: -1, fresh: 30 }, { genres: [], bpm: [null, 100], rest: 0, fresh: 0 }]); ok('backup e ripristino delle regole');
   // regole
   const q = (r) => p.evaluate(r => { const S = __dj.Smart, x = { genres: [], bpm: [null, null], rest: 0, fresh: 0, ...r }; return S.match(x).map(t => t.name[0]).sort().join(''); }, r);
   assert.equal(await q({ genres: ['Hip-Hop'] }), 'cd'); assert.equal(await q({ genres: ['house', 'trap'] }), 'bd'); assert.equal(await q({ bpm: [120, 130] }), 'be'); assert.equal(await q({ bpm: [130, null] }), 'cd'); assert.equal(await q({ bpm: [null, 100] }), 'a'); assert.equal(await q({ genres: ['House'], bpm: [130, null] }), '');
