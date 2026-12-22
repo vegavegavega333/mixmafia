@@ -106,8 +106,10 @@ app.whenReady().then(() => {
   // console DJ: consente l'accesso MIDI senza chiedere ogni volta (e i pulsanti "Copia": codice della jam, link, scaletta)
   // 'fileSystem' serve a scrivere il backup nel file appena scelto dall'utente: solo per l'app, non per le pagine del sito
   const allow = new Set(['midi', 'midiSysex', 'clipboard-sanitized-write']), mine = (url) => /^file:/.test(url || '');
-  session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(allow.has(perm) || (perm === 'fileSystem' && mine(wc && wc.getURL()))));
-  session.defaultSession.setPermissionCheckHandler((wc, perm, origin) => allow.has(perm) || (perm === 'fileSystem' && mine(origin || (wc && wc.getURL()))));
+  // cuffia: scegliere un'uscita audio e leggerne il nome (il browser lo lega al permesso audio), solo per l'app e mai per la videocamera
+  const sound = (wc, perm, d) => !!wc && wc.getURL().startsWith('file:') && (perm === 'speaker-selection' || (perm === 'media' && (d.mediaTypes ? d.mediaTypes.length > 0 && d.mediaTypes.every((x) => x === 'audio') : d.mediaType === 'audio')));
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb, d) => cb(allow.has(perm) || sound(wc, perm, d || {}) || (perm === 'fileSystem' && mine(wc && wc.getURL()))));
+  session.defaultSession.setPermissionCheckHandler((wc, perm, origin, d) => allow.has(perm) || sound(wc, perm, d || {}) || (perm === 'fileSystem' && mine(origin || (wc && wc.getURL()))));
   firstScan = pollDrives(true); setInterval(pollDrives, 3000);
   createWindow();
   setupUpdates();
