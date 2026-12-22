@@ -14,7 +14,7 @@ await p.goto('file://'+path.resolve('../dist/index.html'));
 await (await p.$('#fileInput')).uploadFile(...[0,1].map(i=>path.resolve(`t${i}.wav`)));
 await p.waitForFunction(()=>__dj.lib.tracks.length===2&&__dj.lib.tracks.every(t=>t.status==='pronto'),{timeout:60000});
 await p.evaluate(async()=>{await __dj.decks.A.load(__dj.lib.tracks[0]);await __dj.decks.B.load(__dj.lib.tracks[1]);});
-await p.click('[data-tab="midi"]'); await sleep(100); await p.click('#midiOn'); await sleep(300);
+await p.click('[data-tab="connect"]'); await p.click('.cn-midi summary'); await sleep(100); await p.click('#midiOn'); await sleep(300);
 await p.evaluate(()=>{__dj.Midi.soft=false;}); // qui si provano le mappature; l'aggancio morbido è in midi_core.js
 console.log('panel:', await p.evaluate(()=>document.querySelector('.mdev').textContent));
 const S=(bytes)=>p.evaluate(b=>__send('1',b),bytes);

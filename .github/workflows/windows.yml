@@ -9,8 +9,16 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+# una versione alla volta: con due modifiche ravvicinate resta "latest" sempre la più nuova
+concurrency:
+  group: app-windows
+  cancel-in-progress: false
 jobs:
+  # se una prova fallisce la versione non esce: resta quella di prima
+  test:
+    uses: ./.github/workflows/test.yml
   windows:
+    needs: test
     runs-on: windows-latest
     env:
       MM_API: https://tvqrqhqhebqvltjiulwx.supabase.co/functions/v1/api
