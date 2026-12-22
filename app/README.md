@@ -18,7 +18,6 @@ Nome provvisorio. Software DJ che gira nel browser (Chrome/Edge) e come app desk
 
 ## Limiti noti
 - Niente keylock: cambiando tempo cambia anche l'intonazione (serve un time-stretch, es. Rubber Band in WebAssembly).
-- Una sola uscita audio: niente preascolto in cuffia separato.
 - Niente controller MIDI per ora.
 - La beatgrid assume un tempo costante (ok per musica elettronica, meno per batterie suonate dal vivo).
 
