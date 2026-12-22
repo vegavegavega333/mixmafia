@@ -13,9 +13,9 @@ await new Promise(r=>setTimeout(r,3000)); console.log('E',errs, await p.evaluate
 await p.click('#deckA .play'); await new Promise(r=>setTimeout(r,500));
 await p.click('#deckB .play'); await p.click('#deckB .sync'); await new Promise(r=>setTimeout(r,1500));
 console.log('sync', await p.evaluate(()=>{const {A,B}=__dj.decks;const ctx=null;const fa=A.beatOf(A.pos),fb=B.beatOf(B.pos);return {bpmA:A.effBpm().toFixed(2),bpmB:B.effBpm().toFixed(2),phaseA:(fa%1).toFixed(3),phaseB:(fb%1).toFixed(3)}}));
-await p.click('#deckA .loops button[data-l="4"]'); await new Promise(r=>setTimeout(r,3000));
+await p.click('#deckA .loopcar .hsel'); await new Promise(r=>setTimeout(r,3000));
 console.log('loop', await p.evaluate(()=>{const A=__dj.decks.A;return {pos:A.pos.toFixed(2),loop:[A.loop.start.toFixed(2),A.loop.end.toFixed(2)]}}));
-await p.click('#deckA .loops button[data-l="4"]');
+await p.click('#deckA .loopcar .hsel');
 // mashup tab
 await p.click('#libBody tr:nth-child(1) button[data-act="M"]'); await new Promise(r=>setTimeout(r,300));
 console.log('mashup:', await p.evaluate(()=>Array.from(document.querySelectorAll('#mashList .sug')).map(s=>s.innerText.replace(/\s+/g,' ')).join(' || ')));

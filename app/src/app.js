@@ -2831,7 +2831,6 @@ function deckHtmlBind(d) {
   el.querySelector('.sync').onclick = () => d.syncBtn();
   el.querySelectorAll('.bj').forEach(b => b.onclick = () => d.beatJump(+b.dataset.j));
   el.querySelectorAll('.hot button').forEach((b, i) => b.onclick = (e) => { d.hotCue(i, e.shiftKey); b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); });
-  el.querySelectorAll('.loops button').forEach(b => b.onclick = () => { SetMemory.note(d.id, 'loop'); d.setLoop(+b.dataset.l); });
   el.querySelector('.x2').onclick = () => setMult(d, 2);
   el.querySelector('.echo').onclick = () => { if (!ctx) audio(); const on = !d.ch.manualEcho; if (on) SetMemory.note(d.id, 'echo'); d.ch.setEcho(on, d.a ? d.a.beatLen / d.rate : 0.5); el.querySelector('.echo').classList.toggle('on', on); };
   // i comandi dell'altro deck funzionano subito senza rubare la priorità a quello in onda; per spostarla: clic sul deck, non sui tasti
@@ -2891,7 +2890,6 @@ function updateDeckUI(d) {
   el.querySelector('.sync').classList.toggle('on', d.syncOn);
   const sl = el.querySelector('.pitchSl'); if (!sl.matches(':active')) sl.value = clamp((d.rate - 1) / d.range, -1, 1);
   el.querySelectorAll('.hot button').forEach((b, i) => { const s = d.hot[i] != null; b.classList.toggle('set', s); b.style.background = s ? HOT_COLORS[i] : ''; });
-  el.querySelectorAll('.loops button').forEach(b => b.classList.toggle('on', !!(d.loop && d.loop.beats === +b.dataset.l)));
   if (d.a) {
     const semis = Keylock.semis(d), sh = Math.abs(semis) >= 0.5 ? Math.round(semis) : 0;
     const k = d.a.key, q = el.querySelector('.key'), v = k.camelot + sh;
@@ -3359,7 +3357,7 @@ const Coach = {
       // fine ritornello: echo a tempo
       if (cur.rel >= 0.75 && nxt.rel <= cur.rel * 0.75) return { el: L.el.querySelector('.echo'), why: 'fine ritornello: un echo ci sta' };
       // build-up verso il drop: loop corto che stringe
-      if (cur.rel <= 0.55 && nxt.rel >= 0.8 && toP <= 2) return { el: L.el.querySelector('.loops [data-l="1"]'), why: 'prima del drop: loop di 1 beat' };
+      if (cur.rel <= 0.55 && nxt.rel >= 0.8 && toP <= 2) return { el: L.el.querySelector('.loopcar .hsel'), why: 'prima del drop: un loop corto' };
     }
     // ritornello pieno e lungo: togli la voce per variare (solo se gli stem ci sono)
     return null;
