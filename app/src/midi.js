@@ -4,7 +4,7 @@
 const MIDI_ACTIONS = [
   ['play', 'Play / pausa'], ['cue', 'Cue'], ['sync', 'Sync'], ['rate', 'Pitch (tempo)'], ['jog', 'Jog wheel'],
   ['fader', 'Volume canale'], ['trim', 'Gain'], ['hi', 'EQ alti'], ['mid', 'EQ medi'], ['low', 'EQ bassi'], ['filter', 'Filtro'],
-  ['hot1', 'Hot cue 1'], ['hot2', 'Hot cue 2'], ['hot3', 'Hot cue 3'], ['hot4', 'Hot cue 4'], ['loop', 'Loop 4 beat'], ['load', 'Carica brano selezionato'], ['pfl', 'Cuffia (preascolto)'],
+  ['hot1', 'Hot cue 1'], ['hot2', 'Hot cue 2'], ['hot3', 'Hot cue 3'], ['hot4', 'Hot cue 4'], ['loop', 'Loop 4 beat'], ['load', 'Carica brano selezionato'],
   ['touch', 'Piatto: tocco (scratch)'], ['fxsel', 'Rotella: scegli effetto'], ['fxon', 'Effetto on/off'], ['fxamt', 'Quantità effetto'],
   ['rollsel', 'Rotella: scegli roll'], ['roll', 'Roll (tieni premuto)'], ['loopoff', 'Esci dal loop'], ['brake', 'Stop vinile (tasto o manopola)'], ['bpmback', 'BPM originale piano piano']
 ];
@@ -108,7 +108,6 @@ const Midi = {
       case 'cue': return !!d.buffer && (d._midiCueHeld || (!d.playing && Math.abs(d.pausedPos - d.cue) < 0.02));
       case 'sync': return !!d.syncOn;
       case 'loop': return !!d.loop;
-      case 'pfl': return typeof Phones !== 'undefined' && Phones.cue[d.id];
       case 'hot1': case 'hot2': case 'hot3': case 'hot4': return d.hot[+a.slice(3) - 1] != null;
       case 'automix': return !!Automix.on;
     }
@@ -194,7 +193,6 @@ const Midi = {
       case 'sync': d.syncBtn(); break;
       case 'hot1': case 'hot2': case 'hot3': case 'hot4': d.hotCue(+a.slice(3) - 1, false); break;
       case 'loop': d.loop ? d.exitLoop() : d.setLoop(4); updateDeckUI(d); break;
-      case 'pfl': Phones.toggle(d.id); break;
       case 'load': if (lib.sel) d.load(lib.sel); else toast('Seleziona un brano in libreria'); break;
       case 'automix': Automix.toggle(); break;
       case 'mixnow': Automix.mixNow(); break;

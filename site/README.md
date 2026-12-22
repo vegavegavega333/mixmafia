@@ -38,10 +38,6 @@ Edge Function Supabase `requests` (`supabase/functions/requests/`: `index.ts` co
 Il DJ apre una serata dall'app (serve il token dispositivo di un account Pro), riceve un codice di 6 caratteri e una chiave segreta che resta nell'app. Il pubblico non ha account: un id casuale nel telefono + IP fanno da limite (max 3 richieste in attesa, una ogni 20 s). Stessa canzone chiesta due volte = +1. Serata valida al massimo 12 ore.
 Test: `node app/build.js && node site/test/requests-e2e.mjs app/dist/index.html` (logica vera della funzione con database finto in memoria, telefono e app in Chrome headless).
 
-## Kit del venerdì
-Edge Function Supabase `fridays` (`supabase/functions/fridays/`) + tabella `mm_kits` in `supabase/schema.sql`. Va pubblicata con `verify_jwt = false`: i dati sono pubblici e uguali per tutti. Prepara il kit da ListenBrainz al massimo ogni 12 ore. L'app la chiama all'indirizzo della funzione `api` con `/fridays` al posto di `/api`; se non c'è o non risponde, prepara il kit da sola. Prima di usarla in un prodotto a pagamento, verificare con MetaBrainz le condizioni per l'uso commerciale.
-Test: `node app/test/kit.mjs`.
-
 ## Test
 `node test/fake-and-e2e.mjs <chiave-privata.pem> <dist/index.html>` avvia un server finto con firme vere e controlla nell'app: Free all'avvio, codice di collegamento, Pro in prova, Free a fine prova, Pro da abbonato, licenza manomessa rifiutata, offline con licenza valida, dispositivo scollegato. Le chiamate vere a Stripe e Supabase vanno provate con le chiavi di test.
 

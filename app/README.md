@@ -17,11 +17,9 @@ Nome provvisorio. Software DJ che gira nel browser (Chrome/Edge) e come app desk
 - App desktop: nella cartella `electron/` metti una copia di `index.html`, poi `npm install` e `npm start`. `npm run dist:win` crea l'eseguibile portatile per Windows.
 
 ## Limiti noti
-- Keylock (`src/keylock.js`): vale tra 0,6× e 1,7×; scratch, stop vinile e pezzi effetto dell'Automix seguono la velocità.
-- Cuffia (`src/cuffia.js`): su una seconda uscita può arrivare in ritardo rispetto alle casse; con canali 3-4 o cavo a Y no.
-
-## Test
-`node build.js && node test/all.js` (Node 22.18+, Python con numpy, `puppeteer-core` e `playwright-core`; `CHROME` = percorso di Chrome). Su GitHub partono a ogni pull request e prima della build Windows.
+- Niente keylock: cambiando tempo cambia anche l'intonazione (serve un time-stretch, es. Rubber Band in WebAssembly).
+- Una sola uscita audio: niente preascolto in cuffia separato.
+- Niente controller MIDI per ora.
 - La beatgrid assume un tempo costante (ok per musica elettronica, meno per batterie suonate dal vivo).
 
 ## Sorgenti

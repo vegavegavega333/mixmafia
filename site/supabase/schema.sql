@@ -83,11 +83,3 @@ revoke all on function public.mm_req_vote(uuid) from public, anon, authenticated
 alter table public.mm_req_sessions enable row level security;
 alter table public.mm_requests     enable row level security;
 alter table public.mm_req_votes    enable row level security;
-
--- Kit del venerdì (funzione "fridays"): uno per settimana, uguale per tutti. Lo legge e scrive solo la funzione.
-create table if not exists public.mm_kits (
-  friday  date primary key,
-  items   jsonb not null,
-  at      timestamptz not null default now()
-);
-alter table public.mm_kits enable row level security;

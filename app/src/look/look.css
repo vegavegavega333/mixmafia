@@ -265,7 +265,7 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
 #lib td.num:nth-child(7){padding-right:14px}
 #libBody td.act{position:sticky;right:0;width:0;padding:0;overflow:visible}
 #libBody tr.trk td.act{display:table-cell}
-.rowact{position:absolute;right:378px;top:0;bottom:0;display:flex;align-items:center;gap:4px;padding:0 10px 0 34px;background:linear-gradient(90deg,transparent,#191b20 30px);opacity:0;pointer-events:none;transition:opacity .16s}
+.rowact{position:absolute;right:306px;top:0;bottom:0;display:flex;align-items:center;gap:4px;padding:0 10px 0 34px;background:linear-gradient(90deg,transparent,#191b20 30px);opacity:0;pointer-events:none;transition:opacity .16s}
 #libBody tr.trk:hover .rowact,.rowact:focus-within{opacity:1;pointer-events:auto}
 #libBody tr.trk .rowact button{opacity:1;height:24px;min-width:26px;padding:0 7px;display:grid;place-items:center;font-size:12.5px}.rowact svg{width:16px;height:16px;pointer-events:none}
 @media (hover:none){#libBody tr.trk.sel .rowact{opacity:1;pointer-events:auto}}

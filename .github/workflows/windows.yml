@@ -10,10 +10,7 @@ on:
 permissions:
   contents: write
 jobs:
-  test:
-    uses: ./.github/workflows/test.yml
   windows:
-    needs: test
     runs-on: windows-latest
     env:
       MM_API: https://tvqrqhqhebqvltjiulwx.supabase.co/functions/v1/api

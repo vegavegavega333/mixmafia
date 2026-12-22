@@ -1,8 +1,8 @@
 // Ordine per titolo e BPM nei due sensi, brani non analizzati in fondo, Automix nell'ordine per BPM.
-// Uso: node build.js && node test/sort.js   (con playwright-core; CHROME=percorso di Chrome)
-const { chromium } = require('playwright-core'), path = require('path'), assert = require('assert'), fs = require('fs'), { execFileSync } = require('child_process');
-const D = path.join(require('os').tmpdir(), 'sort_t').replace(/\\/g, '/'), F = { 'Zeta.wav': 100, 'alfa.wav': 140, 'Èlite.wav': 124, 'Brano 10.wav': 90, 'Brano 2.wav': 150 }; fs.mkdirSync(D, { recursive: true });
-execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-c', `
+// Uso: node build.js && node test/sort.js   (con playwright)
+const { chromium } = require('playwright'), path = require('path'), assert = require('assert'), fs = require('fs'), { execFileSync } = require('child_process');
+const D = '/tmp/sort_t', F = { 'Zeta.wav': 100, 'alfa.wav': 140, 'Èlite.wav': 124, 'Brano 10.wav': 90, 'Brano 2.wav': 150 }; fs.mkdirSync(D, { recursive: true });
+execFileSync('python3', ['-c', `
 import wave,struct,math,json,sys
 for n,hz in json.loads(sys.argv[1]).items():
     sr=11025
@@ -11,7 +11,7 @@ for n,hz in json.loads(sys.argv[1]).items():
         w.writeframes(b''.join(struct.pack('<h',int(20000*math.exp(-((i%int(sr*60/hz))/sr)*18)*math.sin(i*.05))) for i in range(sr*12)))
 `, JSON.stringify(F)]);
 (async () => {
-  const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] }), p = await b.newPage({ viewport: { width: 1440, height: 900 } }), errs = [];
+  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), p = await b.newPage({ viewport: { width: 1440, height: 900 } }), errs = [];
   p.on('pageerror', e => errs.push(e.message));
   await p.goto('file://' + path.resolve(__dirname, '../dist/index.html')); await p.waitForFunction(() => window.__dj);
   await p.evaluate(() => { const A = __dj.Analyzer, d = A.decode; A.max = 1; A.decode = async function (t) { await new Promise(r => setTimeout(r, 900)); return d.call(this, t); }; });
@@ -32,7 +32,7 @@ for n,hz in json.loads(sys.argv[1]).items():
   assert.deepEqual(await names(), Object.keys(F).map(f => f.replace('.wav', '')), 'la playlist si apre nel suo ordine');
   await p.click('[data-pla=bpm]'); assert.deepEqual(await names(), up); await p.click('[data-pla=bpm]'); assert.deepEqual(await names(), up.slice().reverse());
   await p.click('[data-pla=compat]'); assert.equal(await sorted('bpm'), null); await p.click('[data-pla=bpm]'); assert.deepEqual(await names(), up, 'dopo compatibilità riparte crescente');
-  await p.screenshot({ path: D + '/sort.png' });
+  await p.screenshot({ path: '/tmp/sort.png' });
   await p.click('[data-pla=play]'); await p.waitForFunction(() => __dj.Automix.on);
   assert.deepEqual(await p.evaluate(() => [__dj.decks.A.track, __dj.decks.B.track, ...__dj.Automix.queue].map(t => t.name.replace('.wav', ''))), up);
   assert.deepEqual(errs, []); console.log('ok'); await b.close();
