@@ -1116,7 +1116,7 @@ const Playlists = {
     showTab('automix');
     if (!AM.on) return AM.start();
     if (AM.oneShot) { AM.oneShot = false; AM.ui(true); }
-    toast('Automix automatico: sceglie da solo i prossimi brani');
+    toast('Automix automatico: sceglie da solo i prossimi brani'); AM.resume();
     if (had === AM.queue.length || AM.trans) return;
     const O = AM.lead, left = AM.plan ? O.timeAtPos(O.posOfBeat(AM.prepBeat(AM.plan))) - ctx.currentTime : Infinity;
     if (left >= 12) await AM.prepareNext();
