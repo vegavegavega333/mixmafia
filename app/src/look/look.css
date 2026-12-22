@@ -101,7 +101,7 @@ th{background:#14161c}
 .sidepanel .am-seg button.on{color:#fff}
 .am-seg .seg-ind{border-radius:7px;background:#2a2e38;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
 #tab-automix .am-en button{flex:0 0 32px;display:flex;align-items:center;justify-content:center;gap:7px}#tab-automix .am-en button.on{flex:1 1 0}
-.am-en svg{width:16px;height:16px;flex:none}.am-en .tl{display:none}.am-en .on .tl{display:block;animation:hnN .3s var(--ease)}
+.am-en svg{width:16px;height:16px;flex:none}.am-en .tl{display:none}.am-en .on .tl{display:block;animation:amName .3s var(--ease)}
 .am-step{flex:1;min-width:0;height:32px;border-radius:9px;background:#0a0b0f}
 .am-step .hprev,.am-step .hnext{flex:none;width:30px;border-radius:7px}.am-step .hsel{flex:1;min-width:0;font-size:13.5px;font-weight:600;border-radius:7px;white-space:nowrap}
 .am-step button:hover,.am-step .hsel[aria-expanded=true]{background:rgba(255,255,255,.07)}
@@ -214,3 +214,6 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
 #infoBody.hint{color:var(--text)}
 #amLearnInfo{max-width:none}
 .sidepanel .mfilter{height:36px;margin-top:8px}.sidepanel .mfilter button{height:30px}.sidepanel .imul{flex:none}
+.am-step .hprev svg,.am-step .hnext svg{width:15px;height:15px;flex:none}
+.am-step .hn{display:block}.am-step .hn.n{animation:amName .3s var(--ease)}.am-step .hn.p{animation:amNameP .3s var(--ease)}
+@keyframes amName{from{opacity:0;transform:translateX(16px)}}@keyframes amNameP{from{opacity:0;transform:translateX(-16px)}}

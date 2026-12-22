@@ -215,6 +215,11 @@ canvas.swap{animation:fadeIn .5s var(--ease)}
 table{width:100%;border-collapse:separate;border-spacing:0}
 th{position:sticky;top:0;z-index:1;background:#13151b;text-align:left;font-size:11px;color:var(--faint);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line);cursor:pointer;user-select:none}
 th:hover{color:var(--dim)}
+th[data-sort]:not([data-sort=idx]){white-space:nowrap}
+th[data-sort]:not([data-sort=idx])::after{content:'↕';margin-left:4px;opacity:.55;font-weight:400}
+th[aria-sort]{color:var(--text)}
+th[data-sort][aria-sort=ascending]:not([data-sort=idx])::after{content:'↑';opacity:1}
+th[data-sort][aria-sort=descending]:not([data-sort=idx])::after{content:'↓';opacity:1}
 td{padding:7px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px;transition:background .15s}
 td:nth-child(2){font-weight:550}
 td:nth-child(3){color:var(--dim)}
