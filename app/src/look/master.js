@@ -44,7 +44,7 @@ const MasterWave = {
     this.an.getFloatTimeDomainData(this.buf); let m = 0; for (const v of this.buf) { const a = Math.abs(v); if (a > m) m = a; }
     m *= outBus.gain.value; const lim = limiter.reduction < -1; if (lim) this.red = now;
     if (m >= this.pk || now - this.pkT > 2000) { this.pk = m; this.pkT = now; }
-    const hot = this.red && now - this.red < 1500, t = this.pk < 0.004 ? '' : hot ? 'Troppo' : Math.min(0, 20 * Math.log10(this.pk)).toFixed(0).replace('-0', '0').replace('-', '−') + ' dB';
+    const hot = this.red && now - this.red < 2000, db = Math.round(20 * Math.log10(this.pk || 1e-9)), t = this.pk < 0.004 ? '' : (db > 0 ? '+' : db < 0 ? '−' : '') + Math.abs(db) + ' dB';
     if (this._t !== t) { this._t = t; this.out.textContent = t; } if (this._r !== !!hot) { this._r = !!hot; this.out.classList.toggle('over', !!hot); }
     return lim;
   },
