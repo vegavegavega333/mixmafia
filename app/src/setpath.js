@@ -20,11 +20,10 @@ const SetPath = {
   // ---------- cosa si sa di ogni brano ----------
   feat(t) {
     const a = t.a, m = t.bpmMult || 1; if (t._sp && t._sp.a === a && t._sp.m === m) return t._sp;
-    const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const mood = Automix.moodOf(a), loud = isFinite(a.loudDb) ? (a.loudDb + 30) / 3 : a.energy;
     return (t._sp = { t, a, m, id: t.id, bpm: trackBpm(t), num: a.key.camelotNum, let: a.key.camelotLetter, g: Automix.genreOf(a), mood,
       x: a.energy * 0.7 + loud * 0.3 + (mood ? mood[0] : 0.5), p: 0.5,
-      art: norm(t.artist).split(/,|&| feat| ft\.?| x /)[0].trim(), song: norm(t.title).replace(/\(.*?\)|\[.*?\]/g, '').trim() });
+      art: Same.of(t).main });
   },
   // energia da 0 a 1 rispetto agli altri brani dello stesso genere (se sono pochi, rispetto a tutti): un reggaeton "forte" si misura coi reggaeton
   rank(F) {
@@ -94,7 +93,6 @@ const SetPath = {
     this.rank([...new Set([...F, ...S])]); yield;
     const mode = o.mode, seed = o.seed, old = o.old || new Map(), rows = new Map();
     let st = this.start(S[0]); for (let i = 1; i < S.length; i++) { const e = this.pair(S[i - 1], S[i], seed); st = this.after(st, e, this.kind(st, e)); }
-    const songs = new Set(S.map((f) => f.art + '|' + f.song));
     // per ogni brano di partenza i candidati migliori, presi da ogni gruppo (tempo fermo, su, altro × energia bassa, media, alta):
     // così le strade possibili restano tutte aperte anche con migliaia di brani
     const row = (a) => {
@@ -112,9 +110,9 @@ const SetPath = {
     for (let d = 0; d < n + this.AHEAD && beam.length; d++) {
       const out = [];
       for (const b of beam) {
-        const used = new Set(), sg = new Set(), art = []; for (let x = b; x.prev; x = x.prev) { used.add(x.st.f.id); sg.add(x.st.f.art + '|' + x.st.f.song); if (art.length < 3) art.push(x.st.f.art); }
+        const used = [], art = []; for (let x = b; x.prev; x = x.prev) { used.push(x.st.f.t); if (art.length < 3) art.push(x.st.f.art); }
         for (const e of row(b.st.f)) {
-          const f = e.f, sk = f.art + '|' + f.song; if (used.has(f.id) || (f.song && (songs.has(sk) || sg.has(sk)))) continue; // stesso pezzo in un'altra versione: no
+          const f = e.f; if (used.some((t) => Same.song(t, f.t))) continue; // stesso pezzo da un altro file o in un'altra versione: no
           const k = this.kind(b.st, e);
           out.push({ e, k, b, sc: b.sc + e.s + 0.55 * this.tempo(b.st, e, mode) + this.shape(b.st, e, k, mode) - (f.art && art.indexOf(f.art) > 0 ? 0.06 : 0) });
         }
@@ -134,6 +132,13 @@ const SetPath = {
     for (;;) { const t0 = performance.now(); let r; do r = it.next(); while (!r.done && performance.now() - t0 < 6); if (r.done) return r.value; await new Promise((f) => setTimeout(f, 0)); }
   },
 
+  // brani ancora da suonare, a pezzetti: la prima volta vanno letti titolo e artisti di tutta la libreria
+  *free(busy, songs) {
+    const L = lib.tracks.slice(), out = [];
+    for (let i = 0; i < L.length; i++) { const t = L[i]; if (t.a && t.status !== 'errore' && !busy.has(t.id) && !songs.has(t)) out.push(t); if (i % 32 === 31) yield; }
+    return out;
+  },
+
   // ---------- coda ----------
   auto(t) { return this.ids.has(t.id); },
   // quanti brani in testa alla coda sono decisi dal DJ (fino all'ultimo messo o spostato da lui)
@@ -144,7 +149,7 @@ const SetPath = {
   own(list) { for (const t of list) { this.ids.delete(t.id); this.links.delete(t.id); this.roles.delete(t.id); this.skip.delete(t.id); } },
   // brani del DJ: entrano prima del percorso, dopo quelli che ha già messo lui
   add(list) {
-    const s = new Set(list), q = Automix.queue.filter((t) => !(this.auto(t) && s.has(t)));
+    const s = Same.group(list), q = Automix.queue.filter((t) => !(this.auto(t) && s.has(t)));
     this.own(list); const at = this.fixed(q); q.splice(at, 0, ...list); Automix.queue = q; this.sync();
   },
   strip() { Automix.queue = Automix.queue.slice(0, this.fixed()); this.reset(); Automix.renderQueue(); },
@@ -165,11 +170,14 @@ const SetPath = {
     let seq = this.before(); const head = AM.queue.slice(0, n0), tail = AM.queue.slice(n0), old = new Map(fresh ? [] : this.links);
     if (!seq.length) { const t = head.find((x) => x.a) || (lib.sel && lib.sel.a ? lib.sel : lib.tracks.find((x) => x.a)); if (!t) return; seq = [t]; }
     const busy = new Set([...AM.played, ...AM.broken, ...seq.map((t) => t.id), ...head.map((t) => t.id)]); for (const d of [decks.A, decks.B]) if (d.track && (AM.on || d.track === seq[0])) busy.add(d.track.id);
+    // canzoni già suonate, in onda o in coda: non tornano nemmeno da un altro file
+    const songs = Same.group(Same.ids(busy).filter((t) => !AM.broken.has(t.id))); // se un file non si legge, l'altra copia va bene
     seq = [...seq, ...head.filter((t) => t.a && !seq.includes(t))];
-    const keep = []; if (!fresh) for (const t of tail) { if (busy.has(t.id) || !t.a || this.links.get(t.id) !== seq[seq.length - 1].id) break; keep.push(t); seq.push(t); busy.add(t.id); }
+    const keep = []; if (!fresh) for (const t of tail) { if (busy.has(t.id) || songs.has(t) || !t.a || this.links.get(t.id) !== seq[seq.length - 1].id) break; keep.push(t); seq.push(t); busy.add(t.id); songs.add(t); }
     const n = this.SIZE - head.length - keep.length; let add = [];
     if (n > 0) {
-      const free = lib.tracks.filter((t) => t.a && t.status !== 'errore' && !busy.has(t.id)), o = { mode: $('#amEnergy').value, seed: this.seed, old };
+      const free = await this.drive(this.free(busy, songs)); if (run !== this.run) return this.p;
+      const o = { mode: $('#amEnergy').value, seed: this.seed, old };
       const pool = free.filter((t) => !this.skip.has(t.id));
       if (pool.length) add = await this.drive(this.search(seq, pool, n, o));
       if (!add.length && !head.length && !keep.length && free.length > pool.length && run === this.run) add = await this.drive(this.search(seq, free, n, o)); // sono rimasti solo quelli tolti a mano
