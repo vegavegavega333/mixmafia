@@ -44,14 +44,6 @@ body.noscroll{overflow:hidden}
 .pay-foot{margin-top:14px;text-align:center;opacity:.7}
 .btn.danger{color:#ff8a9b;border-color:rgba(255,107,129,.4)}
 .code-row{display:flex;gap:8px;margin-top:16px}.code-row input{flex:1;margin:0;font-family:ui-monospace,Menlo,Consolas,monospace;text-transform:uppercase;letter-spacing:.04em}
-.wrap.admin{max-width:980px}
-.adm-form{display:grid;grid-template-columns:2fr 2fr 1fr auto;gap:10px;align-items:end;margin-top:14px}.adm-form label{font-size:13px;opacity:.85}
-.adm-form select,.tbl select{width:100%;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:#0e1118;color:var(--text);font:inherit;margin-top:4px}
-.mono{font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:.03em}
-.new-codes{margin-top:14px;padding:14px;border:1px dashed rgba(167,139,250,.5);border-radius:14px}.nc{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;font-size:17px}
-.tbl{margin-top:10px}.tr{display:grid;grid-template-columns:2.2fr 1.6fr .8fr 1.4fr;gap:12px;padding:10px 0;border-top:1px solid rgba(255,255,255,.07);align-items:center;font-size:14px}
-.tr.th{border-top:0;font-size:12px;text-transform:uppercase;letter-spacing:.06em;opacity:.6}
-@media (max-width:720px){.adm-form{grid-template-columns:1fr}.tr{grid-template-columns:1fr 1fr}.tr.th{display:none}}
 
 /* --- accesso / iscrizione --- */
 .auth{position:relative;max-width:440px;margin:36px auto 60px}

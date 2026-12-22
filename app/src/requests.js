@@ -141,7 +141,7 @@ const Requests = (() => {
   function render() {
     if (!body) return;
     if (!S) {
-      body.innerHTML = `<div class="rq-intro"><b>Richieste del pubblico</b><div class="hint">Apri le richieste e mostra il QR: chi è in pista chiede i brani dal telefono, senza app né account. Qui vedi per prime quelle che hai in libreria e che stanno bene con il brano in onda.</div></div>
+      body.innerHTML = `<div class="rq-intro"><b>Richieste</b><div class="hint">Mostra il QR: chi è in pista ti chiede i brani dal telefono, senza app né account.</div></div>
         <input id="rqTitle" class="rq-input" maxlength="60" placeholder="Nome della serata (facoltativo)" value="${escapeHtml(localStorage.getItem(K.title) || '')}">
         <button class="primary" data-rq="open">Apri le richieste</button>
         ${!api() ? '<div class="hint warn">Funziona con la versione online di MixMafia (serve il server per ricevere le richieste dal telefono).</div>' : ''}
@@ -152,28 +152,28 @@ const Requests = (() => {
     const item = (x, kind) => {
       const r = x.r, t = x.t;
       const pct = x.c ? Math.round(x.c.score * 100) : null;
-      const meta = t ? `${t.a ? trackBpm(t).toFixed(1) + ' BPM · ' + keyChip(t.a.key.camelotNum, t.a.key.camelotLetter) : ''} <span class="hint">${escapeHtml(x.why || '')}</span>` : '<span class="hint">non in libreria</span>';
       const lib_ = t && (t.title !== r.title || t.artist !== r.artist) ? `<div class="hint">→ ${escapeHtml(t.artist ? t.artist + ' – ' : '')}${escapeHtml(t.title)}</div>` : '';
-      const st = r.status === 'queued' ? '<span class="tag t">IN CODA</span> ' : r.status === 'played' ? '<span class="tag t">SUONATA</span> ' : r.status === 'rejected' ? '<span class="tag">SCARTATA</span> ' : '';
-      const btns = kind === 'done' ? `<button data-rq="new" data-id="${r.id}" title="Rimetti tra le richieste">↺</button>`
-        : (t ? `<button data-rq="queue" data-id="${r.id}" title="Aggiungi alla coda dell'Automix">+Q</button><button data-rq="A" data-id="${r.id}" title="Carica sul deck A">A</button><button data-rq="B" data-id="${r.id}" title="Carica sul deck B">B</button>` : `<button data-rq="find" data-id="${r.id}" title="Cerca in libreria">Cerca</button>`)
-          + `<button data-rq="played" data-id="${r.id}" title="Segna come suonata">✓</button><button data-rq="rejected" data-id="${r.id}" title="Scarta (il pubblico vede &quot;Non stasera&quot;)">✕</button>`;
-      return `<div class="sug rq-item${kind === 'done' ? ' rq-done' : ''}">${pct != null ? `<div class="score" title="Compatibilità con il brano in onda" style="background:${pct > 85 ? '#123d2a' : pct > 70 ? '#2c2a10' : '#262b38'}">${pct}<small>%</small></div>` : `<div class="score rq-votes" title="Voti del pubblico">${r.votes}<small>♥</small></div>`}
-        <div class="t"><div>${st}<b>${escapeHtml(r.title)}</b>${r.artist ? ' <span class="hint">' + escapeHtml(r.artist) + '</span>' : ''}${pct != null && r.votes > 1 ? ` <span class="tag m">${r.votes} voti</span>` : ''}</div>
-        <div class="mdata">${meta}${r.name ? ` · <span class="hint">da ${escapeHtml(r.name)}</span>` : ''}</div>${lib_}</div><div class="rq-acts">${btns}</div></div>`;
+      const st = r.status === 'queued' ? 'In coda' : r.status === 'played' ? 'Suonata' : r.status === 'rejected' ? 'Scartata' : '', svg = AutomixUI.svg;
+      const bt = (a, tt, face) => `<button class="qb" data-rq="${a}" data-id="${r.id}" title="${tt}" aria-label="${tt}">${face}</button>`;
+      const btns = kind === 'done' ? bt('new', 'Rimetti tra le richieste', svg('M4 9h10a5 5 0 0 1 0 10H8M8 5L4 9l4 4'))
+        : (t ? bt('queue', 'Aggiungi alla coda dell\'Automix', svg('M12 5v14M5 12h14')) + bt('A', 'Carica sul deck A', '<em class="da">A</em>') + bt('B', 'Carica sul deck B', '<em class="db_">B</em>') : bt('find', 'Cerca in libreria', svg('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16 16l4.5 4.5')))
+          + '<span class="grow"></span>' + bt('played', 'Segna come suonata', svg('M5 12.5l4.5 4.5L19 7.5')) + bt('rejected', 'Scarta (il pubblico vede &quot;Non stasera&quot;)', svg('M7 7l10 10M17 7L7 17'));
+      return `<div class="sug rq-item${kind === 'done' ? ' rq-done' : ''}"${t ? ` data-cov="${t.id}"` : ''}>${t ? covHtml(t) : '<i class="cov none"></i>'}
+        <div class="t"><b>${escapeHtml(r.title)}</b><span class="mdata">${[escapeHtml(r.artist || ''), r.name ? 'da ' + escapeHtml(r.name) : '', st].filter(Boolean).join(' · ')}</span>${lib_}</div>
+        ${r.votes > 1 ? `<span class="rq-v" title="Voti del pubblico">${r.votes}${svg('M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z')}</span>` : ''}${t && t.a ? keyChip(t.a.key.camelotNum, t.a.key.camelotLetter) : ''}${pct != null ? `<div class="score s${pct > 85 ? 3 : pct > 70 ? 2 : 1}" title="Compatibilità con il brano in onda. ${escapeHtml(x.why || '')}">${pct}<small>%</small></div>` : ''}
+        <div class="rq-acts">${btns}</div></div>`;
     };
     const sec = (title, list, kind, empty) => `<div class="rq-sec"><div class="rq-h">${title} <span>${list.length}</span></div>${list.length ? list.map((x) => item(x, kind)).join('') : empty ? `<div class="hint">${empty}</div>` : ''}</div>`;
-    const cur = onAir();
-    body.innerHTML = `<div class="rq-head"><div class="rq-qr" data-rq="big" title="Mostra il QR a schermo intero">${qrSvg(S.url, 3, 2)}</div>
+    body.innerHTML = `<div class="rq-head"><div class="rq-qr" data-rq="big" title="QR a schermo intero">${qrSvg(S.url, 3, 2)}</div>
         <div class="rq-info"><b>${escapeHtml(S.title || 'Richieste aperte')}</b><div class="rq-url">${escapeHtml(S.url.replace(/^https?:\/\//, ''))}</div>
-        <div class="rq-btns"><button data-rq="big">Schermo intero</button><button data-rq="pause">${S.paused ? 'Riapri' : 'Pausa'}</button><button class="xclose" data-rq="close" title="Chiudi le richieste" aria-label="Chiudi le richieste"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div></div></div>
+        <div class="rq-btns"><button class="qb" data-rq="big" title="QR a schermo intero" aria-label="QR a schermo intero">${AutomixUI.svg('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5')}</button><button class="qb" data-rq="pause" title="${S.paused ? 'Riapri le richieste' : 'Metti in pausa le richieste'}" aria-label="${S.paused ? 'Riapri' : 'Pausa'}">${AutomixUI.svg(S.paused ? 'M8 5.5v13l10-6.5z' : 'M9 6v12M15 6v12')}</button></div></div><button class="xclose" data-rq="close" title="Chiudi le richieste" aria-label="Chiudi le richieste"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
       ${S.paused ? '<div class="hint warn">In pausa: il pubblico non può inviare nuove richieste.</div>' : ''}
       ${lastErr ? `<div class="hint warn">${escapeHtml(lastErr)}</div>` : ''}
-      <div class="hint">${cur ? 'In onda: <b>' + escapeHtml(cur.title) + '</b>' : 'Nessun brano in onda: la compatibilità si calcola quando suoni un brano.'}</div>
-      ${sec('Adatte adesso', g.now, 'now', reqs.length ? 'Nessuna richiesta compatibile con il brano in onda.' : 'Ancora nessuna richiesta. Mostra il QR al pubblico.')}
+      ${sec('Adatte adesso', g.now, 'now', reqs.length ? 'Nessuna richiesta sta bene con il brano in onda.' : 'Ancora nessuna richiesta. Mostra il QR al pubblico.')}
       ${g.later.length ? sec('In libreria, più avanti', g.later, 'later') : ''}
       ${g.missing.length ? sec('Non in libreria', g.missing, 'missing') : ''}
       ${g.done.length ? `<details class="rq-sec"><summary class="rq-h">Suonate e scartate <span>${g.done.length}</span></summary>${g.done.map((x) => item(x, 'done')).join('')}</details>` : ''}`;
+    AutomixUI.covers(body);
   }
 
   async function mark(r, status) {

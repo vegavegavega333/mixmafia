@@ -1,38 +1,47 @@
 <!doctype html>
 <html lang="it"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Admin · MixMafia</title><meta name="robots" content="noindex">
-<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css">
-</head><body>
-<div class="wrap admin">
-  <nav><a href="/"><img src="/logo.svg" alt="MixMafia"></a><span class="sp"></span><a class="btn ghost sm" href="/account">Il mio account</a><span class="name">MixMafia</span></nav>
-  <p id="gate" class="small" style="text-align:center;margin-top:40px">Controllo l'accesso…</p>
+<title>Buoni e utenti · MixMafia</title><meta name="robots" content="noindex"><meta name="theme-color" content="#0b0b0f">
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/account.css"><link rel="stylesheet" href="/admin.css">
+</head><body class="acct">
+<div class="wrap">
+  <nav class="bar" aria-label="MixMafia">
+    <a href="/" class="bar-logo"><img src="/logo.svg" alt="MixMafia, home"></a><span class="sp"></span>
+    <span class="name">MixMafia</span>
+    <a href="/account" class="me-btn hidden" id="meBtn" aria-label="Il tuo account" title="Il tuo account"><img alt=""></a>
+  </nav>
+  <main class="me adm">
+    <a class="back" href="/account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Il tuo account</a>
+    <h1>Buoni Pro</h1>
+    <p id="gate"><span class="sk w"></span></p>
 
-  <div id="panel" class="hidden">
-    <section class="card">
-      <h2>Crea codici invito</h2>
-      <p class="small">Ogni codice vale una volta sola, per un account. Chi lo inserisce (nell'account sul sito o nelle Impostazioni di MixMafia) ha Pro senza carta. Il codice si vede solo adesso: copialo e mandalo all'amico.</p>
-      <form id="mk" class="adm-form">
-        <label>Per chi (nota) <input id="note" placeholder="es. Marco"></label>
-        <label>Durata
-          <select id="dur"><option value="">Finché non lo tolgo io</option><option value="30">30 giorni</option><option value="90">3 mesi</option><option value="365">1 anno</option></select></label>
-        <label>Quanti <input id="count" type="number" min="1" max="20" value="1"></label>
-        <button class="btn grad" type="submit">Genera</button>
+    <div id="panel" class="hidden">
+      <form id="mk">
+        <div class="pick" role="radiogroup" aria-label="Durata del buono">
+          <label><input type="radio" name="dur" value="" checked><span>Per sempre</span></label>
+          <label><input type="radio" name="dur" value="30"><span>30 giorni</span></label>
+          <label><input type="radio" name="dur" value="90"><span>3 mesi</span></label>
+          <label><input type="radio" name="dur" value="365"><span>1 anno</span></label>
+          <i class="pill" aria-hidden="true"></i>
+        </div>
+        <div class="mk-row">
+          <input id="note" placeholder="Per chi è?" aria-label="Per chi è il buono" maxlength="80" autocomplete="off">
+          <div class="qty"><button type="button" data-n="-1" aria-label="Uno in meno">−</button><input id="count" type="number" inputmode="numeric" min="1" max="20" value="1" aria-label="Quanti buoni"><button type="button" data-n="1" aria-label="Uno in più">+</button></div>
+        </div>
+        <button class="launch" type="submit"><span class="launch-t">Crea buono</span><svg class="launch-a" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="ag" gradientUnits="userSpaceOnUse" x1="20" y1="20" x2="80" y2="80"><stop offset="0" stop-color="#3fa2ff"/><stop offset=".5" stop-color="#a78bfa"/><stop offset="1" stop-color="#ff7a3d"/></linearGradient></defs><path d="M50 12V88M83 31L17 69M83 69L17 31" stroke="url(#ag)" stroke-width="20" stroke-linecap="round"/></svg></button>
       </form>
-      <div id="newCodes"></div>
-    </section>
+      <div id="newCodes" aria-live="polite"></div>
 
-    <section class="card" style="margin-top:18px">
-      <h2>Utenti</h2>
-      <div class="tbl" id="users"></div>
-    </section>
-
-    <section class="card" style="margin-top:18px">
-      <h2>Codici</h2>
-      <div class="tbl" id="codes"></div>
-    </section>
-  </div>
-  <div class="msg" id="m"></div>
+      <div class="pick tabs2" role="tablist" aria-label="Elenco">
+        <button type="button" role="tab" id="tUsers" aria-controls="users" aria-selected="true">Utenti <b id="nUsers"></b></button>
+        <button type="button" role="tab" id="tCodes" aria-controls="codes" aria-selected="false">Buoni <b id="nCodes"></b></button>
+        <i class="pill" aria-hidden="true"></i>
+      </div>
+      <div class="list" id="users" role="tabpanel" aria-labelledby="tUsers"></div>
+      <div class="list" id="codes" role="tabpanel" aria-labelledby="tCodes" hidden></div>
+    </div>
+  </main>
+  <div class="snack" id="m" role="status"></div>
 </div>
 <script type="module" src="/admin.js"></script>
 </body></html>

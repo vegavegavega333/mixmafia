@@ -1,0 +1,151 @@
+// ---------- riquadro Automix: comandi, stato e coda ----------
+// I <select> restano nella pagina (nascosti) e sono la fonte dei valori: telecomando, prove e codice leggono e scrivono lì.
+const AutomixUI = {
+  ENERGY: { climb: 'M3 18h5v-5h5V8h5V4h3', keep: 'M3 12h18', up: 'M4 18L20 6', down: 'M4 6l16 12', wave: 'M3 12c3-9 6-9 9 0s6 9 9 0' },
+  SHORT: { auto: 'Auto', 8: '2', 16: '4', 32: '8', 64: '16' },
+  svg: (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`,
+
+  // disegnino di ogni switch: blu il brano che esce, arancio quello che entra
+  FXG: {
+    bassswap: ['M2 6h20c8 0 4 12 12 12h20', 'M2 18h20c8 0 4-12 12-12h20'], xfilter: ['M2 6c26 0 30 2 52 14', 'M2 20C24 8 30 6 54 6'],
+    eqblend: ['M2 5h12v5h13v5h13v5h14', 'M2 20h12v-5h13v-5h13V5h14'], vocalswap: ['M2 8q4-7 8 0t8 0 8 0 8 0', 'M2 19h28c8 0 8-12 24-12'],
+    breakdown: ['M2 6c14 0 16 12 30 12', 'M24 18c14 0 16-12 30-12'], looproll: ['M2 18V8h12v10M18 18V8h8v10M30 18V8h4v10', 'M2 21h30c8 0 10-15 22-15'],
+    roll: ['M3 6v12M13 6v12M21 6v12M27 6v12M31 6v12M34 6v12', 'M40 18V6h14'], echo: ['M3 4v16M12 6v12M21 8v8M30 10v4M39 11v2', 'M2 22c30 0 34-16 52-16'],
+    brake: ['M2 6h22c8 0 11 4 12 13', 'M38 19V6h16'], tapestop: ['M2 6c18 0 30 2 36 14', 'M40 20V6h14'],
+    backspin: ['M2 7h22c14 0 14 13 3 13-9 0-9-10 0-10', 'M42 20V6h12'], scratch: ['M2 12l5-7 5 14 5-14 5 14 5-14 5 14 4-7', 'M40 19V6h14'],
+    filter: ['M2 18C24 18 34 14 42 3', 'M2 22c30 0 34-14 52-14'], reverb: ['M2 7c20 0 30 3 42 12M2 7c18 0 24 5 32 12M2 7c12 0 17 6 22 12', 'M34 19c8 0 8-13 20-13'],
+    slam: ['M2 6h12v12h14', 'M30 20V4h24'], silence: ['M2 6h18v13', 'M36 19V6h18']
+  },
+  fxGlyph(id) { const g = this.FXG[id]; return g ? `<svg class="fxg" viewBox="0 0 56 24" preserveAspectRatio="xMinYMid" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="o" d="${g[0]}"/><path class="i" d="${g[1]}"/></svg>` : ''; },
+
+  init() {
+    this.seg('#amLen', (o) => this.SHORT[o.value] || o.text);
+    this.seg('#amPace', (o) => o.text);
+    this.seg('#amEnergy', (o) => this.svg(this.ENERGY[o.value]) + `<span class="tl">${o.text}</span>`, 'am-en');
+    this.step('#amPoint'); this.step('#amSwitch');
+  },
+  // chiama paint ogni volta che il valore cambia, anche quando lo scrive il codice
+  bind(sel, paint) {
+    const pd = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+    Object.defineProperty(sel, 'value', { configurable: true, get() { return pd.get.call(this); }, set(v) { pd.set.call(this, v); paint(); } });
+    sel.addEventListener('change', paint); new MutationObserver(paint).observe(sel, { childList: true });
+    sel.classList.add('am-src'); sel.tabIndex = -1; sel.setAttribute('aria-hidden', 'true'); paint();
+  },
+  set(sel, v) { if (sel.value === v) return; sel.value = v; sel.dispatchEvent(new Event('change')); },
+  seg(id, face, cls) {
+    const sel = $(id), box = document.createElement('div'), name = sel.previousElementSibling.textContent;
+    box.className = 'seg am-seg ' + (cls || ''); box.setAttribute('role', 'group'); box.setAttribute('aria-label', name);
+    box.innerHTML = [...sel.options].map((o) => `<button data-v="${o.value}" title="${o.text}" aria-label="${o.text}">${face(o)}</button>`).join('');
+    sel.after(box);
+    box.onclick = (e) => { const b = e.target.closest('button'); if (b) this.set(sel, b.dataset.v); };
+    this.bind(sel, () => { for (const b of box.querySelectorAll('button')) { const on = b.dataset.v === sel.value; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } });
+  },
+  step(id) {
+    const sel = $(id), box = document.createElement('div'), name = sel.previousElementSibling.textContent;
+    box.className = 'hcar am-step';
+    box.innerHTML = `<button class="hprev" aria-label="${name}: precedente">${this.svg('M15 5l-7 7 7 7')}</button><button class="hsel" aria-haspopup="listbox" aria-expanded="false"><span class="hn"></span></button><button class="hnext" aria-label="${name}: successivo">${this.svg('M9 5l7 7-7 7')}</button>`;
+    sel.after(box);
+    const mid = box.querySelector('.hsel'); let dir = 0;
+    const go = (d) => { const o = [...sel.options].filter((x) => !x.hidden); const i = o.findIndex((x) => x.value === sel.value); dir = d; this.set(sel, o[(i + d + o.length) % o.length].value); dir = 0; };
+    box.querySelector('.hprev').onclick = () => go(-1); box.querySelector('.hnext').onclick = () => go(1);
+    mid.onclick = () => this.menu(sel, mid, name);
+    mid.onkeydown = (e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); this.menu(sel, mid, name); } };
+    this.bind(sel, () => {
+      const o = sel.selectedOptions[0], t = o ? o.text : '', was = mid.dataset.t; if (was === t) return;
+      mid.dataset.t = t; mid.setAttribute('aria-label', `${name}: ${t}`);
+      const n = document.createElement('span'); n.className = 'hn ' + (was == null ? '' : dir < 0 ? 'p' : 'n'); n.textContent = t; mid.replaceChildren(n);
+    });
+  },
+  menu(sel, anchor, name) {
+    if (this.close) { const same = this.close.a === anchor; this.close(); if (same) return; }
+    const m = document.createElement('div'); m.className = 'am-menu'; m.setAttribute('role', 'listbox'); m.setAttribute('aria-label', name); m.tabIndex = -1;
+    m.innerHTML = [...sel.options].filter((o) => !o.hidden).map((o) => `<button role="option" data-v="${o.value}" aria-selected="${o.value === sel.value}">${o.text}</button>`).join('');
+    document.body.append(m);
+    const r = anchor.parentNode.getBoundingClientRect(), below = innerHeight - r.bottom - 14, above = r.top - 14, want = m.scrollHeight + 2, up = below < Math.min(want, 240) && above > below;
+    m.style.width = r.width + 'px'; m.style.left = r.left + 'px'; m.style.maxHeight = Math.min(want, 340, up ? above : below) + 'px';
+    if (up) { m.style.bottom = innerHeight - r.top + 6 + 'px'; m.classList.add('up'); } else m.style.top = r.bottom + 6 + 'px';
+    anchor.setAttribute('aria-expanded', 'true');
+    const items = [...m.children], cur = items.find((b) => b.dataset.v === sel.value) || items[0];
+    cur.scrollIntoView({ block: 'center' }); cur.focus({ preventScroll: true });
+    const out = (e) => { if (!m.contains(e.target) && !anchor.contains(e.target)) close(); };
+    const close = (back) => { removeEventListener('pointerdown', out, true); removeEventListener('resize', close); anchor.setAttribute('aria-expanded', 'false'); this.close = null; m.classList.add('bye'); setTimeout(() => m.remove(), 140); if (back === true) anchor.focus({ preventScroll: true }); };
+    close.a = anchor; this.close = close;
+    addEventListener('pointerdown', out, true); addEventListener('resize', close);
+    m.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; this.set(sel, b.dataset.v); close(true); };
+    m.onkeydown = (e) => { // i tasti del menu non devono arrivare ai deck
+      e.stopPropagation(); const i = items.indexOf(document.activeElement);
+      if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); close(true); }
+      const j = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key];
+      if (j != null) { e.preventDefault(); items[(j + items.length) % items.length].focus(); }
+    };
+  },
+
+  // ---------- stato: brano in onda, brano che arriva, quanto manca ----------
+  idle(t) { const el = $('#amState'); el._h = null; el._k = null; el.classList.remove('live'); el.innerHTML = `<div class="am-msg">${t}</div>`; },
+  card(d, t, sub, cls) {
+    return `<div class="am-t ${cls}" data-d="${d}" data-cov="${t.id}">${covHtml(t)}<div><b>${escapeHtml(t.title)}</b><span>${sub}</span></div><em>${d}</em></div>`;
+  },
+  status(am, msg) {
+    const el = $('#amState'), O = am.lead, now = ctx.currentTime; let h = msg ? `<div class="am-msg">${msg}</div>` : '', txt = '', prog = 0, key = '';
+    if (am.trans) {
+      const tr = am.trans, to = Math.max(0, Math.ceil((tr.tStart - now) / tr.bd));
+      if (now < tr.tStart) txt = `${tr.kind === 'blend' ? 'entra' : 'drop'} tra ${to} beat`;
+      else { const k = clamp((now - tr.tStart) / tr.bd, 0, Math.max(1, tr.L)); prog = tr.L ? k / tr.L : 1; txt = tr.ib ? `intro · drop tra ${Math.max(0, Math.ceil(tr.L - k))} beat` : tr.L ? (k < tr.L / 2 ? 'blend' : 'bassi scambiati') : 'drop'; }
+      if (tr.O.track && tr.I.track) { key = 'mix' + tr.O.track.id + '>' + tr.I.track.id; h += this.card(tr.O.id, tr.O.track, 'Esce', 'now') + this.bar(tr.O.id) + this.card(tr.I.id, tr.I.track, 'Entra', 'next') + `<div class="am-chips"><span class="chip strong">${STYLE_NAMES[tr.style]}</span></div>`; }
+    } else if (O && O.track) {
+      key = 'on' + O.track.id; h += this.card(O.id, O.track, O.playing ? 'In onda' : 'In pausa', 'now');
+      const p = am.plan, nt = O.other.track;
+      if (p && O.a && nt) {
+        const left = Math.max(0, O.timeAtPos(O.posOfBeat(am.prepBeat(p))) - now), ent = am.entryOf(nt), tk = O.track.id + '>' + nt.id;
+        if (!this.wait || this.wait.k !== tk || left > this.wait.max) this.wait = { k: tk, max: left };
+        prog = this.wait.max ? 1 - left / this.wait.max : 1; txt = fmtDur(left); key = 'on' + tk;
+        h += this.bar(O.id) + this.card(O.other.id, nt, `${p.iBpm.toFixed(0)} BPM · ${p.keyLabel}`, 'next') +
+          `<div class="am-chips"><span class="chip strong">${STYLE_NAMES[p.style]}</span><span class="chip" title="${p.where}">${p.where.split(' (')[0].split(' · ')[0]}</span></div>` +
+          `<div class="am-entry"><span class="am-k">Ingresso</span><div class="seg mini am-seg">${Object.entries(ENTRY_NAMES).map(([k, v]) => `<button data-ent="${k}" class="${k === ent ? 'on' : ''}">${v}</button>`).join('')}</div></div>`;
+      } else h += `<div class="am-msg">${$('#amAuto').checked ? 'Nessun altro brano: resta questo fino alla fine.' : 'Automix parziale: carica tu il prossimo brano.'}</div>`;
+    }
+    // si riscrive solo quando cambia qualcosa di vero; tempo e barra si aggiornano a parte
+    if (el._h !== h) {
+      el._h = h; el.innerHTML = h; el.classList.add('live'); el.classList.toggle('swap', el._k !== key); el._k = key; this.covers(el);
+    }
+    const t = el.querySelector('.am-left'), i = el.querySelector('.am-bar i');
+    if (t && t.textContent !== txt) t.textContent = txt;
+    const x = (Math.round(clamp(prog, 0, 1) * 250) / 250).toFixed(3); if (i && i._x !== x) { i._x = x; i.style.transform = `scaleX(${x})`; }
+    // l'asterisco sul tasto fa uno scatto a ogni battuta
+    if (O && O.a && O.playing) { const b = Math.floor(O.beatOf(O.pos) / 4); if (b !== this.beat) { this.beat = b; this.turn = (this.turn || 0) + 60; $('#amToggle .am-star').style.transform = `rotate(${this.turn}deg)`; } }
+  },
+  bar: (d) => `<div class="am-bar${d === 'B' ? ' ba' : ''}"><i></i><span class="am-left"></span></div>`,
+
+  // ---------- coda ----------
+  queue(am) {
+    const el = $('#queue'), old = new Map(), seen = {}, vis = !!el.offsetParent;
+    if (vis) for (const d of [...el.children].slice(0, 40)) if (d.dataset.k) old.set(d.dataset.k, d.offsetTop);
+    const first = !el._n && !old.size; el._n = am.queue.length;
+    $('#amCount').textContent = am.queue.length; el.innerHTML = '';
+    if (am.queueSource) { const h = document.createElement('div'); h.className = 'hint'; h.textContent = am.queueSource; el.appendChild(h); }
+    if (!am.queue.length) { const h = document.createElement('div'); h.className = 'hint am-empty'; h.textContent = 'Vuota: il prossimo brano lo scelgo dalla libreria.'; el.appendChild(h); }
+    const f = document.createDocumentFragment();
+    am.queue.forEach((t, i) => {
+      const d = document.createElement('div'), n = seen[t.id] = (seen[t.id] || 0) + 1; d.className = 'qitem'; d.dataset.k = t.id + '.' + n; d.dataset.cov = t.id;
+      const b = (a, tt, p) => `<button class="qb" data-qa="${a}" data-i="${i}" title="${tt}" aria-label="${tt}">${this.svg(p)}</button>`;
+      d.innerHTML = `<span class="n">${i + 1}</span>${covHtml(t)}<span class="t"><b>${escapeHtml(t.title)}</b><span>${t.a ? trackBpm(t).toFixed(1) : '--'}</span></span>${t.a ? keyChip(t.a.key.camelotNum, t.a.key.camelotLetter) : ''}<button class="entry" data-qe="${i}" title="Ingresso del brano">${ENTRY_NAMES[t.entry || 'auto']}</button><span class="qbs">${b('up', 'Sposta su', 'M6 15l6-6 6 6')}${b('down', 'Sposta giù', 'M6 9l6 6 6-6')}${b('rm', 'Togli dalla coda', 'M7 7l10 10M17 7L7 17')}</span>`;
+      f.append(d);
+    });
+    el.append(f); this.covers(el);
+    if (!vis || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+    const ease = 'cubic-bezier(.2,.8,.2,1)';
+    [...el.querySelectorAll('.qitem')].slice(0, 40).forEach((d, i) => {
+      const y = old.get(d.dataset.k);
+      if (y == null) d.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: first ? Math.min(i, 8) * 25 : 0, easing: ease, fill: 'backwards' });
+      else if (y !== d.offsetTop) d.animate([{ transform: `translateY(${y - d.offsetTop}px)` }, { transform: 'none' }], { duration: 300, easing: ease });
+    });
+  },
+  // copertine non ancora lette: solo le prime della lista
+  covers(el) {
+    if (typeof Cover === 'undefined') return;
+    for (const d of [...el.querySelectorAll('[data-cov]')].slice(0, 14)) {
+      const t = lib.tracks.find((x) => x.id === +d.dataset.cov); if (!t || t.cover !== undefined) continue;
+      Cover.get(t).then((u) => { const c = d.querySelector('.cov'); if (u && c) { c.classList.remove('none'); c.style.backgroundImage = `url('${u}')`; } }).catch(() => {});
+    }
+  }
+};

@@ -1,4 +1,4 @@
-import { $, session, api, msg } from '/mm.js';
+import { $, session, api } from '/mm.js';
 
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const day = (t) => (t ? new Date(typeof t === 'number' ? t * 1000 : t).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
@@ -16,44 +16,67 @@ function inviteSelect(u) {
   if (cur && !opts.some(([v]) => v === cur)) opts.push([cur, cur + ' giorni']);
   return `<select data-u="${esc(u.id)}" data-cur="${esc(cur)}">${opts.map(([v, t]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
 }
+const row = (ini, cls, main, end) => `<div class="row ${cls}">${ini}<div class="w">${main}</div>${end}</div>`;
 function render(d) {
-  $('#users').innerHTML = `<div class="tr th"><span>Account</span><span>Piano</span><span>Postazioni</span><span>Buono Pro</span></div>` +
-    d.users.map((u) => `<div class="tr">
-      <span>${esc(u.email)}${u.note ? `<br><span class="small">${esc(u.note)}</span>` : ''}<br><span class="small">iscritto ${esc(day(u.created))}${u.confirmed ? '' : ' · email non confermata'}</span></span>
-      <span>${esc(planLabel(u))}</span>
-      <span>${u.devices}${u.lastSeen ? `<br><span class="small">visto ${esc(day(u.lastSeen))}</span>` : ''}</span>
-      <span>${inviteSelect(u)}</span></div>`).join('');
-  $('#codes').innerHTML = d.codes.length ? `<div class="tr th"><span>Codice</span><span>Per chi</span><span>Durata</span><span>Stato</span></div>` +
-    d.codes.map((c) => `<div class="tr">
-      <span class="mono">MM-····-····-${esc(c.hint)}<br><span class="small">${esc(day(c.created_at))}</span></span>
-      <span>${esc(c.note || '')}</span>
-      <span>${c.days ? c.days + ' giorni' : 'Senza scadenza'}</span>
-      <span>${c.revoked_at ? 'Annullato' : c.redeemed_by ? 'Usato da ' + esc(c.redeemedEmail || 'account eliminato') + '<br><span class="small">' + esc(day(c.redeemed_at)) + '</span>' : `Libero <button class="btn ghost sm" data-rev="${esc(c.id)}">Annulla</button>`}</span></div>`).join('')
-    : '<p class="small">Ancora nessun codice.</p>';
+  const free = d.codes.filter((c) => !c.revoked_at && !c.redeemed_by).length;
+  $('#nUsers').textContent = d.users.length; $('#nCodes').textContent = d.codes.length;
+  $('#tCodes').title = free === 1 ? '1 buono ancora libero' : `${free} buoni ancora liberi`;
+  $('#users').innerHTML = d.users.map((u) => row(`<span class="ini${u.plan === 'pro' ? ' pro' : ''}" aria-hidden="true">${esc((u.note || u.email || '?')[0].toUpperCase())}</span>`, '',
+    `<b title="${esc(u.email)}">${esc(u.email)}</b><span class="pl">${esc(planLabel(u))}</span>
+     <span>${[u.note && esc(u.note), 'iscritto ' + esc(day(u.created)), !u.confirmed && 'email non confermata', u.devices === 1 ? '1 postazione' : u.devices + ' postazioni', u.lastSeen && 'visto ' + esc(day(u.lastSeen))].filter(Boolean).join(', ')}</span>`,
+    inviteSelect(u))).join('');
+  $('#codes').innerHTML = d.codes.length ? d.codes.map((c) => {
+    const dead = c.revoked_at || c.redeemed_by, st = c.revoked_at ? 'Annullato' : c.redeemed_by ? `Usato da ${esc(c.redeemedEmail || 'account eliminato')} il ${esc(day(c.redeemed_at))}` : 'Libero';
+    return row(`<span class="ini${dead ? '' : ' pro'}" aria-hidden="true">${esc((c.note || '#')[0].toUpperCase())}</span>`, c.revoked_at ? 'off' : '',
+      `<b>${esc(c.note || 'Senza nome')}</b><span class="pl">${st}</span><span><span class="cod">MM-····-····-${esc(c.hint)}</span>, ${c.days ? c.days + ' giorni' : 'per sempre'}, creato ${esc(day(c.created_at))}</span>`,
+      dead ? '' : `<button class="btn ghost sm" type="button" data-rev="${esc(c.id)}">Annulla</button>`);
+  }).join('') : '<p class="none">Ancora nessun buono.</p>';
 }
 
+// avviso in basso, sparisce da solo (gli errori restano di più)
+let snackT;
+function say(text, err) {
+  const el = $('#m'); el.textContent = text; el.classList.toggle('err', !!err); el.classList.add('in');
+  clearTimeout(snackT); snackT = setTimeout(() => el.classList.remove('in'), err ? 8000 : 4500);
+}
+// indicatore che scorre sotto la scelta attiva
+function slide(box) {
+  const on = box.querySelector('[aria-selected=true]') || box.querySelector(':checked')?.parentNode; if (!on || !on.offsetWidth) return;
+  box.style.setProperty('--x', on.offsetLeft + 'px'); box.style.setProperty('--w', on.offsetWidth + 'px');
+}
+const slides = () => document.querySelectorAll('.pick').forEach(slide);
+addEventListener('resize', slides); document.fonts?.ready.then(slides);
+
 async function run(data, okText) {
-  try { const d = await api('admin', data); if (d.users) render(d); if (okText) msg($('#m'), okText); return d; }
-  catch (e) { msg($('#m'), e.message, true); }
+  try { const d = await api('admin', data); if (d.users) render(d); if (okText) say(okText); return d; }
+  catch (e) { say(e.message, true); }
 }
 
 $('#mk').onsubmit = async (e) => {
   e.preventDefault();
-  const btn = e.submitter; btn.disabled = true;
-  const r = await run({ action: 'create', count: +$('#count').value || 1, days: $('#dur').value ? +$('#dur').value : null, note: $('#note').value.trim() });
+  const btn = $('#mk .launch'), dur = $('#mk [name=dur]:checked').value; btn.disabled = true;
+  const r = await run({ action: 'create', count: +$('#count').value || 1, days: dur ? +dur : null, note: $('#note').value.trim() });
   btn.disabled = false;
   if (!r?.codes) return;
-  $('#newCodes').innerHTML = `<div class="new-codes">${r.codes.map((c) => `<div class="nc"><span class="mono">${esc(c)}</span><button class="btn ghost sm" data-copy="${esc(c)}">Copia</button></div>`).join('')}
-    <p class="small">Mandali subito: dopo aver lasciato questa pagina non li vedrai più per intero.</p></div>`;
+  const who = $('#note').value.trim(), long = $('#mk [name=dur]:checked + span').textContent.toLowerCase();
+  $('#newCodes').innerHTML = r.codes.map((c, i) => `<div class="tick" style="--i:${i}"><div><b>${esc(c)}</b><span>${esc([who, 'Pro ' + long].filter(Boolean).join(', '))}</span></div><button type="button" data-copy="${esc(c)}">Copia</button></div>`).join('')
+    + `<p>${r.codes.length > 1 ? 'Copiali ora: dopo non si vedono più per intero.' : 'Copialo ora: dopo non si vede più per intero.'} Vale una volta sola, per un account.</p>`;
+  $('#note').value = '';
   run({ action: 'list' });
 };
+$('#mk').addEventListener('change', () => slide($('#mk .pick')));
 document.addEventListener('click', async (e) => {
+  const q = e.target.closest('[data-n]'); if (q) { const n = $('#count'); n.value = Math.min(20, Math.max(1, (+n.value || 1) + +q.dataset.n)); return; }
+  const tb = e.target.closest('[role=tab]');
+  if (tb) { for (const t of document.querySelectorAll('.tabs2 [role=tab]')) { t.setAttribute('aria-selected', t === tb); $('#' + t.getAttribute('aria-controls')).hidden = t !== tb; } slide(tb.parentNode); return; }
   const cp = e.target.closest('[data-copy]');
-  if (cp) { await navigator.clipboard.writeText(cp.dataset.copy).catch(() => {}); cp.textContent = 'Copiato'; return; }
+  if (cp) { const ok = await navigator.clipboard.writeText(cp.dataset.copy).then(() => true, () => false);
+    if (!ok) return say('Il browser non lascia copiare: seleziona il codice a mano.', true);
+    cp.textContent = 'Copiato'; setTimeout(() => { cp.textContent = 'Copia'; }, 2500); return; }
   const rv = e.target.closest('[data-rev]');
   if (rv) {
-    if (!rv.dataset.sure) { rv.dataset.sure = 1; rv.textContent = 'Sicuro?'; return; }
-    rv.disabled = true; run({ action: 'revoke-code', id: rv.dataset.rev }, 'Codice annullato.');
+    if (!rv.dataset.sure) { rv.dataset.sure = 1; rv.textContent = 'Sicuro?'; rv.classList.add('sure2'); setTimeout(() => { delete rv.dataset.sure; rv.textContent = 'Annulla'; rv.classList.remove('sure2'); }, 4000); return; }
+    rv.disabled = true; run({ action: 'revoke-code', id: rv.dataset.rev }, 'Buono annullato.');
   }
 });
 document.addEventListener('change', (e) => {
@@ -66,8 +89,9 @@ document.addEventListener('change', (e) => {
 });
 
 (async () => {
+  const av = localStorage.getItem('mm_acc_avatar'); if (av) { $('#meBtn img').src = av; $('#meBtn').classList.remove('hidden'); }
   if (!(await session())) { location.href = '/account?next=' + encodeURIComponent('/admin'); return; }
   const d = await run({ action: 'list' });
   if (!d) { $('#gate').textContent = 'Questa pagina è solo per l\'amministratore.'; return; }
-  $('#gate').remove(); $('#panel').classList.remove('hidden');
+  $('#gate').remove(); $('#panel').classList.remove('hidden'); slides();
 })();

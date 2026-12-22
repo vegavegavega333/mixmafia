@@ -1521,7 +1521,7 @@ const Analyzer = {
 };
 function updateAnaStatus() {
   const pend = Analyzer.q.length + Analyzer.busy;
-  $('#anaStatus').textContent = pend ? `Analisi: ${pend} in corso` : 'Analisi: completata';
+  $('#anaStatus').classList.toggle('idle', !pend); $('#anaStatus').textContent = pend ? `Analisi: ${pend} in corso` : 'Analisi: completata';
   // linea sottile sotto l'intestazione: avanzamento del gruppo di brani in analisi, poi sparisce
   if (pend > (Analyzer._tot || 0) - (Analyzer._done || 0)) Analyzer._tot = (Analyzer._done || 0) + pend;
   const bar = $('#anaBar');
@@ -1660,7 +1660,7 @@ const Mashup = {
     if (!t) return;
     if (!t.a) { head.innerHTML = `<b>${escapeHtml(t.title)}</b>: analisi in corso…`; return; }
     const bv = trackView(t);
-    head.innerHTML = `<div class="mhead">Abbinamenti per <b>${escapeHtml(t.title)}</b><br><span class="mdata">${bv.bpm.toFixed(1)} BPM · ${keyChip(bv.key.camelotNum, bv.key.camelotLetter)} ${bv.key.name}</span></div>`;
+    head.innerHTML = `<div class="tk">${covHtml(t)}<div><b>${escapeHtml(t.title)}</b><span>${bv.bpm.toFixed(1)} BPM</span></div>${keyChip(bv.key.camelotNum, bv.key.camelotLetter)}</div>`;
     const res = [];
     for (const o of lib.tracks) {
       if (o === t || !o.a) continue;
@@ -1676,7 +1676,7 @@ const Mashup = {
       armonico: 'Transizione pulita, senza stonature.',
       creativo: 'BPM o tonalità lontani: switch a effetto.' };
     const f = this.filter || 'all';
-    const seg = document.createElement('div'); seg.className = 'seg mfilter';
+    const seg = document.createElement('div'); seg.className = 'seg am-seg mfilter';
     seg.innerHTML = ['all', 'mashup', 'armonico', 'creativo'].map(k => `<button data-mf="${k}" class="${k === f ? 'on' : ''}">${LBL[k]} <small>${n[k]}</small></button>`).join('');
     seg.onclick = (e) => { const b = e.target.closest('[data-mf]'); if (!b) return; this.filter = b.dataset.mf; this.render(); };
     list.appendChild(seg);
@@ -1684,22 +1684,20 @@ const Mashup = {
     if (!res.length) { list.insertAdjacentHTML('beforeend', '<div class="hint">Aggiungi altri brani alla libreria per vedere gli abbinamenti.</div>'); return; }
     const shown = res.filter(r => f === 'all' || r.type === f);
     if (!shown.length) list.insertAdjacentHTML('beforeend', `<div class="hint">Nessun brano di tipo ${LBL[f]} per questo brano. Prova un altro filtro.</div>`);
-    const TAG = { mashup: '<span class="tag m">MASHUP</span>', armonico: '<span class="tag t">ARMONICO</span>', creativo: '<span class="tag e">CREATIVO</span>' };
     for (const { o, c, type } of shown.slice(0, 60)) {
       const pct = Math.round(c.score * 100);
       const pctBpm = ((c.ratio - 1) * 100);
       const bpmTxt = `${trackBpm(o).toFixed(1)} BPM${c.mult !== 1 ? (c.mult > 1 ? ' (doppio)' : ' (metà)') : ''}`;
       const diffTxt = Math.abs(pctBpm) < 0.5 ? 'stesso tempo' : `${pctBpm > 0 ? '+' : ''}${pctBpm.toFixed(1)}% di tempo`;
-      const eff = c.shift ? ` → effettiva ${keyChip(c.effNum, o.a.key.camelotLetter)}` : '';
       const why = type === 'mashup' ? 'Sovrapponibili: stesso tempo, tonalità che non stona.' : type === 'armonico' ? 'Transizione pulita: tonalità compatibile, tempo vicino.' : 'Mix con switch a effetto: ' + (c.bpmDiff > 0.08 ? 'tempo lontano' : '') + (c.bpmDiff > 0.08 && c.key.s === 0 ? ' e ' : '') + (c.key.s === 0 ? 'tonalità che stonerebbe' : '') + '.';
       const div = document.createElement('div'); div.className = 'sug';
-      div.innerHTML = `<div class="score" title="Compatibilità" style="background:${pct > 85 ? '#123d2a' : pct > 70 ? '#2c2a10' : '#262b38'}">${pct}<small>%</small></div>` +
-        `<div class="t"><div><b>${escapeHtml(o.title)}</b> ${TAG[type]}</div>` +
-        `<div class="mdata">${bpmTxt} · ${diffTxt} · ${keyChip(o.a.key.camelotNum, o.a.key.camelotLetter)} ${escapeHtml(o.a.key.name)}${eff} · ${c.key.label}</div>` +
-        `<div class="why">${why}</div></div>` +
-        `<button data-try="${o.id}" title="Carica i due brani sincronizzati, allineati sulle frasi">Prova</button><button data-q="${o.id}" title="Aggiungi alla scaletta">+Q</button>`;
+      div.title = `${why} ${bpmTxt}, ${diffTxt}, ${c.key.label}`; div.dataset.cov = o.id;
+      div.innerHTML = `${covHtml(o)}<div class="t"><b>${escapeHtml(o.title)}</b><span class="mdata">${trackBpm(o).toFixed(1)} · ${diffTxt}</span></div>` +
+        `${keyChip(o.a.key.camelotNum, o.a.key.camelotLetter)}<div class="score s${pct > 85 ? 3 : pct > 70 ? 2 : 1}">${pct}<small>%</small></div>` +
+        `<span class="qbs"><button class="qb" data-try="${o.id}" title="Prova: carica i due brani sincronizzati, allineati sulle frasi" aria-label="Prova">${AutomixUI.svg('M8 5.5v13l10-6.5z')}</button><button class="qb" data-q="${o.id}" title="Aggiungi alla coda dell'Automix" aria-label="Metti in coda">${AutomixUI.svg('M12 5v14M5 12h14')}</button></span>`;
       list.appendChild(div);
     }
+    AutomixUI.covers(list);
   },
   async tryPair(baseT, otherT) {
     resumeAudio();
@@ -1728,17 +1726,14 @@ const Info = {
     if (!t) { el.textContent = 'Seleziona un brano.'; return; }
     if (!t.a) { el.innerHTML = `<b>${escapeHtml(t.title)}</b><br>${t.status}`; return; }
     const a = gridView(t);
-    const ph = a.phrases.map(p => `<span title="battuta ${Math.floor(p.beat / 4) + 1}" style="display:inline-block;width:10px;height:${8 + p.rel * 30}px;margin-right:2px;vertical-align:bottom;background:${p.low > 0.7 ? '#1f6fe0' : '#445'}"></span>`).join('');
-    el.innerHTML = `<div><b>${escapeHtml(t.title)}</b><br><span class="hint">${escapeHtml(t.artist)} · ${escapeHtml(t.name)}</span></div>
-      <div class="grid2" style="margin-top:8px">
-      <span class="hint">BPM</span><span><b>${a.bpm.toFixed(2)}</b> <button data-mult="0.5">÷2</button> <button data-mult="2">×2</button> <button data-mult="1">originale</button></span>
-      <span class="hint">Tonalità</span><span>${keyChip(a.key.camelotNum, a.key.camelotLetter)} ${a.key.name} <span class="hint">(affidabilità ${Math.round(a.key.confidence * 100)}%)</span></span>
-      <span class="hint">Energia</span><span>${a.energy}/10</span>
-      <span class="hint">Primo beat</span><span>${a.firstBeat.toFixed(3)} s · downbeat sul beat ${a.barOffset + 1}</span>
-      <span class="hint">Intro</span><span>fino alla battuta ${Math.floor(a.introEnd / 4) + 1}</span>
-      <span class="hint">Outro</span><span>dalla battuta ${Math.floor(a.outroStart / 4) + 1}</span>
-      </div>
-      <div class="hint" style="margin-top:8px">Struttura (blocchi da 8 battute, blu = con bassi pieni)</div><div style="height:40px;display:flex;align-items:flex-end;overflow:hidden">${ph}</div>`;
+    const ph = a.phrases.map(p => `<i title="battuta ${Math.floor(p.beat / 4) + 1}" class="${p.low > 0.7 ? 'l' : ''}" style="height:${Math.round(14 + p.rel * 86)}%"></i>`).join('');
+    const row = (k, v) => `<div class="ir"><span>${k}</span><b>${v}</b></div>`;
+    el.innerHTML = `<div class="tk big" data-cov="${t.id}">${covHtml(t)}<div><b>${escapeHtml(t.title)}</b><span>${escapeHtml(t.artist || t.name)}</span></div></div>
+      <div class="inum"><div><b>${a.bpm.toFixed(2)}</b><span>BPM</span></div><div>${keyChip(a.key.camelotNum, a.key.camelotLetter)}<span>${a.key.name}</span></div></div>
+      <div class="seg am-seg imul"><button data-mult="0.5" title="Dimezza il BPM">÷2</button><button data-mult="1" title="Torna al BPM dell'analisi">Originale</button><button data-mult="2" title="Raddoppia il BPM">×2</button></div>
+      <div class="istr" title="Struttura del brano a blocchi di 8 battute. Colorati: con i bassi pieni">${ph}</div>
+      ${row('Energia', a.energy + '/10')}${row('Intro', 'fino alla battuta ' + (Math.floor(a.introEnd / 4) + 1))}${row('Outro', 'dalla battuta ' + (Math.floor(a.outroStart / 4) + 1))}${row('Primo beat', `${a.firstBeat.toFixed(3)} s, downbeat sul ${a.barOffset + 1}`)}${row('Tonalità sicura al', Math.round(a.key.confidence * 100) + '%')}${row('File', escapeHtml(t.name))}`;
+    AutomixUI.covers(el);
   }
 };
 
@@ -1903,17 +1898,8 @@ const Automix = {
     while (n < 20) { const nx = this.pickNext(cur, used); if (!nx) break; this.queue.push(nx); used.add(nx.id); cur = nx; n++; }
     this.renderQueue(); toast(n ? `In coda: ${this.queue.length} brani` : 'Nessun altro brano analizzato in libreria');
   },
-  renderQueue() {
-    const el = $('#queue'); el.innerHTML = '';
-    if (this.queueSource) { const h = document.createElement('div'); h.className = 'hint'; h.textContent = this.queueSource; el.appendChild(h); }
-    this.queue.forEach((t, i) => {
-      const d = document.createElement('div'); d.className = 'qitem';
-      const k = t.a ? keyChip(t.a.key.camelotNum, t.a.key.camelotLetter) : '';
-      d.innerHTML = `<span class="n">${i + 1}</span><span class="t">${escapeHtml(t.title)} <span class="hint">${t.a ? trackBpm(t).toFixed(1) : '--'}</span></span>${k}<button class="entry" data-qe="${i}" title="Ingresso del brano">${ENTRY_NAMES[t.entry || 'auto']}</button><button data-qa="up" data-i="${i}">↑</button><button data-qa="down" data-i="${i}">↓</button><button data-qa="rm" data-i="${i}">✕</button>`;
-      el.appendChild(d);
-    });
-  },
-  ui(on, label) { const b = $('#amToggle'); b.textContent = label || (on ? 'Ferma Automix' : 'Avvia Automix'); b.classList.toggle('on', on); },
+  renderQueue() { AutomixUI.queue(this); },
+  ui(on, label) { const b = $('#amToggle'); b.querySelector('.am-golbl').textContent = label || (on ? 'Ferma Automix' : 'Avvia Automix'); b.classList.toggle('on', on); },
   // tasto Automix (schermo, tastiera, console): accende e spegne senza toccare il brano in onda
   toggle() {
     if (!this.on) return this.start();
@@ -2549,37 +2535,10 @@ const Automix = {
     if (this.oneShot) { this.oneShot = false; this.on = false; clearInterval(this.timer); this.timer = null; this.plan = null; this.ui(false); amIdle('Switch completato'); return; }
     this.prepareNext();
   },
-  status(msg) {
-    const el = $('#amState');
-    if (!this.on) return;
-    this.showEntry();
-    const O = this.lead;
-    const esc = escapeHtml;
-    let h = msg ? `<div class="am-msg">${msg}</div>` : '';
-    const row = (lbl, title, sub) => `<div class="am-row"><span class="am-lbl">${lbl}</span><span class="am-title">${esc(title || '—')}</span>${sub ? `<span class="am-sub">${sub}</span>` : ''}</div>`;
-    if (this.trans) {
-      const tr = this.trans, now = ctx.currentTime;
-      const beatsTo = Math.max(0, Math.ceil((tr.tStart - now) / tr.bd));
-      let prog = 0, phase = '';
-      if (now < tr.tStart) { phase = tr.kind === 'blend' ? `entra tra ${beatsTo} beat` : `drop tra ${beatsTo} beat`; prog = 0; }
-      else { const k = clamp((now - tr.tStart) / tr.bd, 0, Math.max(1, tr.L)); prog = tr.L ? k / tr.L : 1; phase = tr.ib ? `intro · drop tra ${Math.max(0, Math.ceil(tr.L - k))} beat` : tr.L ? (k < tr.L / 2 ? 'blend' : 'bassi scambiati') : 'drop'; }
-      h += row(`${tr.O.id} → ${tr.I.id}`, tr.I.track && tr.I.track.title, `${STYLE_NAMES[tr.style]} · ${phase}`);
-      h += `<div class="prog"><i style="width:${(prog * 100).toFixed(1)}%"></i></div>`;
-    } else if (O && O.track) {
-      h += row(O.playing ? 'In onda' : 'In pausa', O.track.title, `Deck ${O.id}`);
-      if (this.plan && O.a) {
-        const p = this.plan, left = O.timeAtPos(O.posOfBeat(this.prepBeat(p))) - ctx.currentTime;
-        const nt = O.other.track, ent = this.entryOf(nt);
-        h += row('Prossimo', nt && nt.title, `${p.iBpm.toFixed(0)} BPM · ${p.keyLabel}`);
-        h += `<div class="am-chips"><span class="chip strong">${fmtDur(Math.max(0, left))}</span><span class="chip">${STYLE_NAMES[p.style]}</span><span class="chip">${p.where.split(' (')[0]}</span></div>`;
-        h += `<div class="am-entry"><span class="am-lbl">Ingresso</span><div class="seg mini">${Object.entries(ENTRY_NAMES).map(([k, v]) => `<button data-ent="${k}" class="${k === ent ? 'on' : ''}">${v}</button>`).join('')}</div></div>`;
-      } else h += `<div class="am-msg">${$('#amAuto').checked ? 'Nessun altro brano: resta questo fino alla fine.' : 'Automix parziale: carica tu il prossimo brano.'}</div>`;
-    }
-    if (el._h !== h) { el._h = h; el.innerHTML = h; }
-  }
+  status(msg) { if (!this.on) return; this.showEntry(); AutomixUI.status(this, msg); }
 };
 
-function amIdle(t) { const el = $('#amState'); el._h = null; el.innerHTML = `<div class="am-msg">${t}</div>`; }
+function amIdle(t) { AutomixUI.idle(t); }
 const ENTRY_NAMES = { auto: 'Auto', intro: 'Intro', drop: 'Drop', cue: 'Cue 1' };
 const nextEntry = (e) => { const k = Object.keys(ENTRY_NAMES); return k[(k.indexOf(e || 'auto') + 1) % k.length]; };
 function setNextEntry(ent) {
@@ -3753,7 +3712,7 @@ function init() {
   $$('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
   // banco effetti
   const fxGrid = $('#fxGrid');
-  fxGrid.innerHTML = FX.map(f => `<button class="fxcard ${f.kind}${f.id === Automix.fxChoice ? ' on' : ''}" data-fx="${f.id}" title="${f.desc}"><span class="fxk">${f.kind === 'blend' ? 'Blend' : 'FX'}</span><b>${f.name}</b></button>`).join('');
+  fxGrid.innerHTML = [['blend', 'Fusi'], ['fx', 'A effetto']].map(([k, h]) => `<div class="fxh">${h}</div>` + FX.filter(f => f.kind === k).map(f => `<button class="fxcard${f.id === Automix.fxChoice ? ' on' : ''}" data-fx="${f.id}" title="${f.desc}">${AutomixUI.fxGlyph(f.id)}<b>${f.name}</b></button>`).join('')).join('');
   fxGrid.onclick = (e) => { const b = e.target.closest('[data-fx]'); if (!b) return; Automix.fxChoice = b.dataset.fx; $$('.fxcard').forEach(x => x.classList.toggle('on', x === b)); };
   $('#fxGo').onclick = () => Automix.fxSwitch(Automix.fxChoice);
   $('#fxUse').onclick = () => { $('#amSwitch').value = Automix.fxChoice; $('#amSwitch').onchange(); toast('Automix: userà sempre "' + STYLE_NAMES[Automix.fxChoice] + '" finché non rimetti Casuale'); };
@@ -3775,6 +3734,7 @@ function init() {
     const t = lib.sel; t.bpmMult = +m; saveTrackMeta(t); renderRow(t); Info.render(t);
     for (const d of [decks.A, decks.B]) if (d.track === t) { d.a = gridView(t); d.renderOverview(); updateDeckUI(d); }
   });
+  AutomixUI.init();
   $('#amToggle').onclick = () => Automix.toggle();
   $('#amNow').onclick = () => Automix.mixNow();
   $('#amFill').onclick = () => Automix.fill();
