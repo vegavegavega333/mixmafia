@@ -6,7 +6,7 @@ const MIDI_ACTIONS = [
   ['fader', 'Volume canale'], ['trim', 'Gain'], ['hi', 'EQ alti'], ['mid', 'EQ medi'], ['low', 'EQ bassi'], ['filter', 'Filtro'],
   ['hot1', 'Hot cue 1'], ['hot2', 'Hot cue 2'], ['hot3', 'Hot cue 3'], ['hot4', 'Hot cue 4'], ['loop', 'Loop 4 beat'], ['load', 'Carica brano selezionato'],
   ['touch', 'Piatto: tocco (scratch)'], ['fxsel', 'Rotella: scegli effetto'], ['fxon', 'Effetto on/off'], ['fxamt', 'Quantità effetto'],
-  ['rollsel', 'Rotella: scegli roll'], ['roll', 'Roll (tieni premuto)'], ['loopoff', 'Esci dal loop'], ['brake', 'Stop vinile (tasto o manopola)'], ['bpmback', 'BPM originale piano piano']
+  ['rollsel', 'Rotella: scegli roll'], ['roll', 'Roll (tieni premuto)'], ['loopoff', 'Esci dal loop'], ['brake', 'Stop vinile (tasto o manopola)'], ['bpmback', 'BPM originale piano piano'], ['keylock', 'Blocca la tonalità']
 ];
 const MIDI_GLOBAL = [['xf', 'Crossfader'], ['automix', 'Avvia/ferma Automix'], ['mixnow', 'Mixa ora'], ['fxswitch', 'Switch con effetto']];
 // comandi che portano un valore assoluto (manopole e cursori)
@@ -107,6 +107,7 @@ const Midi = {
       case 'play': return d.playing && !Hold.on && !d._midiCueHeld;
       case 'cue': return !!d.buffer && (d._midiCueHeld || (!d.playing && Math.abs(d.pausedPos - d.cue) < 0.02));
       case 'sync': return !!d.syncOn;
+      case 'keylock': return Keylock.on[d.id];
       case 'loop': return !!d.loop;
       case 'hot1': case 'hot2': case 'hot3': case 'hot4': return d.hot[+a.slice(3) - 1] != null;
       case 'automix': return !!Automix.on;
@@ -199,6 +200,7 @@ const Midi = {
       case 'fxswitch': Automix.fxSwitch(Automix.fxChoice); break;
       case 'loopoff': if (v > 0) Hands.loopOff(d); break;
       case 'bpmback': if (v > 0) Hands.bpmBack(d); break;
+      case 'keylock': Keylock.toggle(d); break;
       case 'brake': Hands.brakeStep(d); break;
     }
   },

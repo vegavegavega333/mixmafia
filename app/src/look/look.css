@@ -277,3 +277,26 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
   #libBody td{height:30px;padding-top:1px;padding-bottom:1px}
   #libBody .cov{width:24px;height:24px}
 }
+
+/* ---------- tonalità bloccata: il lucchetto sta dove si legge la tonalità ---------- */
+.stat.kl{display:block;text-align:right;margin:-6px -8px;padding:6px 8px;border:0;border-radius:10px;background:none;color:inherit;font:inherit;transition:background .2s}
+.stat.kl .v,.stat.kl .l{display:block}
+.stat.kl:hover{background:rgba(255,255,255,.07)}
+.stat.kl:active .lk{transform:scale(.86)}
+.kl .l{display:flex!important;align-items:center;justify-content:flex-end;gap:4px;transition:color .25s}
+.kl:hover .l{color:var(--text)}
+.kl .l{white-space:nowrap}
+@media (min-width:1281px){.stat.kl{min-width:82px}} /* il valore cambia, i numeri accanto restano fermi */
+.lk{width:11px;height:12.5px;overflow:visible;flex:none;transition:transform .2s cubic-bezier(.34,1.45,.5,1)}
+/* aperto: l'arco è alzato e girato. Si chiude con uno scatto */
+.lk-s{transform-origin:10px 8px;transform:translateY(-2px) rotate(24deg);transition:transform .38s cubic-bezier(.34,1.45,.5,1)}
+.lk-b{opacity:.55;transition:opacity .25s}
+.kl[data-kl=on] .l{color:color-mix(in srgb,var(--dc) 78%,#fff)}
+.kl[data-kl=on] .lk-s{transform:none}
+.kl[data-kl=on] .lk-b,.kl:hover .lk-b{opacity:1}
+/* aperto per un momento (scratch, stop vinile, switch): resta il colore del deck, il corpo si svuota */
+.kl[data-kl=rest] .l{color:color-mix(in srgb,var(--dc) 55%,var(--dim))}
+.kl.snap[data-kl=on] .lk{animation:lkShut .42s cubic-bezier(.34,1.45,.5,1)}
+.kl.snap .keychip{animation:lkKey .42s cubic-bezier(.16,1,.3,1)}
+@keyframes lkShut{0%,30%{transform:none}48%{transform:translateY(1.6px) scale(1.08,.9)}100%{transform:none}}
+@keyframes lkKey{from{opacity:.2;transform:translateY(7px)}to{opacity:1;transform:none}}

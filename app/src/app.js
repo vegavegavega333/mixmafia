@@ -39,10 +39,10 @@ function bestTempoRatio(bpmTarget, bpm) {
   for (const mult of [1, 2, 0.5]) { const r = bpmTarget / (bpm * mult); const d = Math.abs(r - 1), ld = Math.abs(Math.log(r)) + (mult === 1 ? 0 : 0.01); if (ld < best.ld) best = { r, mult, diff: d, ld }; }
   return best;
 }
-// compatibilità di B rispetto ad A, portando B al tempo di A (senza keylock la tonalità si sposta)
-function compat(a, b) {
+// compatibilità di B rispetto ad A, portando B al tempo di A (la tonalità si sposta, se il lucchetto del deck non la tiene ferma)
+function compat(a, b, locked) {
   const t = bestTempoRatio(a.bpm, b.bpm);
-  const semis = 12 * Math.log2(t.r), sh = Math.abs(semis) >= 0.5 ? Math.round(semis) : 0;
+  const semis = locked ? 0 : 12 * Math.log2(t.r), sh = Math.abs(semis) >= 0.5 ? Math.round(semis) : 0;
   const bNum = camShift(b.key.camelotNum, sh);
   const kr = keyRelation(a.key.camelotNum, a.key.camelotLetter, bNum, b.key.camelotLetter);
   const bpmS = Math.max(0, 1 - t.diff / 0.08);
@@ -1764,12 +1764,12 @@ const Mashup = {
     list.innerHTML = ''; this.shown = t; // il brano dell'elenco: senza una scelta in libreria è quello del deck
     if (!t) return;
     if (!t.a) { head.innerHTML = `<b>${escapeHtml(t.title)}</b>: analisi in corso…`; return; }
-    const bv = trackView(t);
+    const bv = trackView(t), on = Keylock.on, locked = decks.A.track === t ? on.B : decks.B.track === t ? on.A : on.A && on.B;
     head.innerHTML = `<div class="tk">${covHtml(t)}<div><b>${escapeHtml(t.title)}</b><span>${bv.bpm.toFixed(1)} BPM</span></div>${keyChip(bv.key.camelotNum, bv.key.camelotLetter)}</div>`;
     const res = [];
     for (const o of lib.tracks) {
       if (o === t || !o.a) continue;
-      const c = compat(bv, trackView(o));
+      const c = compat(bv, trackView(o), locked);
       const type = c.key.s >= 0.85 && c.bpmDiff <= 0.03 ? 'mashup' : c.key.s > 0 && c.bpmDiff <= 0.08 ? 'armonico' : 'creativo';
       res.push({ o, c, type });
     }
@@ -2786,16 +2786,18 @@ function updateDeckUI(d) {
   el.querySelectorAll('.hot button').forEach((b, i) => { const s = d.hot[i] != null; b.classList.toggle('set', s); b.style.background = s ? HOT_COLORS[i] : ''; });
   el.querySelectorAll('.loops button').forEach(b => b.classList.toggle('on', !!(d.loop && d.loop.beats === +b.dataset.l)));
   if (d.a) {
-    const semis = 12 * Math.log2(d.rate), sh = Math.abs(semis) >= 0.5 ? Math.round(semis) : 0;
-    const k = d.a.key;
-    el.querySelector('.key').innerHTML = keyChip(camShift(k.camelotNum, sh), k.camelotLetter) + (sh ? `<div class="l" style="margin-top:2px">orig. ${k.camelot}</div>` : '');
-  } else el.querySelector('.key').textContent = '--';
+    const semis = Keylock.semis(d), sh = Math.abs(semis) >= 0.5 ? Math.round(semis) : 0;
+    const k = d.a.key, q = el.querySelector('.key'), v = k.camelot + sh;
+    // il valore cambia solo quando cambia davvero: quello nuovo entra dal basso
+    if (q._v !== v) { q._v = v; q.innerHTML = keyChip(camShift(k.camelotNum, sh), k.camelotLetter); el.querySelector('.kt').textContent = sh ? 'orig. ' + k.camelot : 'Key'; }
+  } else { el.querySelector('.kt').textContent = 'Key'; const q = el.querySelector('.key'); q._v = ''; q.textContent = '--'; }
 }
 function updateDeckLive(d) {
   const el = d.el;
   const p = d.pos, dur = d.buffer ? d.buffer.duration : 0;
   const Q = el._q || (el._q = { time: el.querySelector('.v.time'), el: el.querySelector('.elapsed'), bpm: el.querySelector('.bpm'), pv: el.querySelector('.pitchv'), sl: el.querySelector('.pitchSl'), ov: el.querySelector('.overview') });
   const setT = (n, v) => { if (n._v !== v) { n._v = v; n.textContent = v; } };
+  Keylock.ui(d);
   setT(Q.time, '-' + fmtDur(Math.max(0, dur - p)));
   // fine brano vicina e niente pronto a entrare: il tempo diventa ambra (30 s) e poi corallo (10 s), senza lampeggi
   { const rem = dur - p, am = Automix.on && Automix.lead === d && (Automix.plan || Automix.trans), aud = d.ch.xf.gain.value * d.ch.fader.gain.value > 0.05;
