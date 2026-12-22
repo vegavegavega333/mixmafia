@@ -66,7 +66,7 @@ const { chromium } = require('playwright'), path = require('path');
     L('touch', 'A', 0x90, 1); L('jog', 'A', 0xB0, 2); await wait(800); L('roll', 'A', 0x90, 3); L('fxsel', 'A', 0xB0, 4); L('fxon', 'A', 0x90, 5); L('brake', 'A', 0xB0, 6); L('fxamt', 'A', 0xB0, 7); L('loopoff', 'A', 0x90, 8); L('rollsel', 'A', 0xB0, 9);
     M.calibrate(); for (let i = 0; i < 100; i++) __send(0xB0, 2, 2); M.calibrate(); const turn = M.turn['Prova MIDI'];
     await wait(100); __send(0x90, 1, 127); const q = A.pos; for (let i = 0; i < 50; i++) { __send(0xB0, 2, 126); await wait(2); } const sc = A.pos - q; __send(0x80, 1, 0); await wait(250); const pl = A.playing && !A.scr;
-    __send(0x90, 3, 127); await wait(100); const r1 = !!A._roll; __send(0x90, 3, 0); await wait(50); const r2 = !!A._roll;
+    __send(0x90, 3, 127); await wait(100); const r1 = !!A._roll; __send(0x90, 3, 0); await wait(220); /* il roll protetto rientra sul quarto di beat */ const r2 = !!A._roll;
     const s0 = H.S.A.fx.sel; __send(0xB0, 4, 1); const s1 = H.S.A.fx.sel; __send(0xB0, 4, 127); const s2 = H.S.A.fx.sel; __send(0x90, 5, 127); const f1 = H.S.A.fx.on; __send(0x90, 5, 0); const f2 = H.S.A.fx.on; __send(0x90, 5, 127); const f3 = H.S.A.fx.on;
     __send(0xB0, 6, 64); __send(0xB0, 7, 127); A.setLoop(4); __send(0x90, 8, 127); return { turn, sc, pl, r1, r2, s: [s0, s1, s2], f: [f1, f2, f3], brake: H.S.A.brake, amt: H.S.A.fx.amt, loop: A.loop };
   });

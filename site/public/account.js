@@ -1,4 +1,4 @@
-import { sb, cfg, $, session, api, msg, askReset } from '/mm.js';
+import { sb, config, $, session, api, msg, askReset } from '/mm.js';
 
 const params = new URLSearchParams(location.search);
 let signup = params.has('signup');
@@ -175,6 +175,7 @@ async function payModal(mode = 'subscribe', onDone) {
        <p class="small">${when ? 'Nessun addebito oggi: il primo pagamento è il ' + when + ', alla fine della prova.' : 'Addebito di 12 € oggi, poi ogni mese. Disdici quando vuoi.'}</p>`);
   w.$('.msg').insertAdjacentHTML('beforebegin', `<div class="pe-wrap"><div class="pe-load"><span></span><span></span><span></span></div><div id="pe"></div></div>
     <div class="row"><button class="btn ghost" data-x>Annulla</button><button class="btn grad" data-ok disabled>${card ? 'Salva carta' : when ? 'Conferma' : 'Abbonati · 12 €'}</button></div>
+    ${card ? '' : `<p class="small pay-foot">Confermando accetti i <a href="/termini" target="_blank" rel="noopener">Termini</a> e chiedi di attivare il Pro ${when ? 'appena finisce la prova' : 'subito'}. Hai 14 giorni dal primo pagamento per ripensarci: ti rimborsiamo la parte non usata. <a href="/recesso" target="_blank" rel="noopener">Come fare</a></p>`}
     <p class="small pay-foot">Pagamenti sicuri con Stripe. MixMafia non vede il numero della carta.</p>`);
   w.ov.querySelectorAll('[data-x]').forEach((x) => x.addEventListener('click', w.close));
   let stripe, elements;
@@ -405,7 +406,7 @@ async function show() {
   const g = s.user.app_metadata?.provider === 'google';
   mail = s.user.email; nick = s.user.user_metadata?.full_name || mail.split('@')[0];
   $('#how').textContent = g ? 'Google' : 'Email e password';
-  if (cfg.downloadWin) $('#dlWin').href = cfg.downloadWin; else { $('#dlWin').removeAttribute('href'); $('#dlWin').textContent = 'In arrivo'; }
+  config.then((c) => { if (c.downloadWin) $('#dlWin').href = c.downloadWin; else { $('#dlWin').removeAttribute('href'); $('#dlWin').textContent = 'In arrivo'; } });
   if (saved.avatar) $('#meMenu').classList.remove('hidden');
   paintMe(); paintDraft();
   if (params.has('pay') && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#fatturazione');

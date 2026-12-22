@@ -22,11 +22,25 @@
 .bpmback.on{color:#fff;border-color:transparent;background:radial-gradient(circle,#15171d 58%,transparent 60%),conic-gradient(var(--ok) var(--f,0%),rgba(255,255,255,.14) 0)}
 .hcar{display:inline-flex;align-items:center;height:32px;background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:10px;padding:2px;overflow:hidden}
 .hcar button{border:0;background:transparent}
-.hprev,.hnext{width:20px;height:26px;padding:0;color:var(--faint);display:grid;place-items:center}.hprev svg,.hnext svg{width:13px;height:13px}
+.hprev,.hnext{width:58px;height:26px;padding:0;font-size:11px;color:var(--faint);overflow:hidden;white-space:nowrap}
+.hprev{-webkit-mask:linear-gradient(90deg,transparent,#000 45%);mask:linear-gradient(90deg,transparent,#000 45%)}.hnext{-webkit-mask:linear-gradient(270deg,transparent,#000 45%);mask:linear-gradient(270deg,transparent,#000 45%)}
+.hprev span,.hnext span{display:inline-block}.rollcar .hprev,.rollcar .hnext{width:32px}
+.hprev span.n,.hnext span.n{animation:hnN .22s var(--ease)}.hprev span.p,.hnext span.p{animation:hnP .22s var(--ease)}
 .hprev:hover,.hnext:hover{color:var(--text)}
 .hsel{height:26px;padding:0 4px;border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center;gap:5px;font-size:12px;touch-action:none;user-select:none}
 .fxcar .hsel{width:80px}.rollcar .hsel{width:68px}.hsel small{font-size:10px;font-weight:600;color:var(--dim)}
 .fxcar .hsel.on{background:var(--ok);color:#04140d}.rollcar .hsel.on{background:var(--warn);color:#1a1200}.rollcar .hsel.on small{color:inherit}
+.fxcar .hsel.arm{background:color-mix(in srgb,var(--ok) 26%,transparent);color:var(--text);box-shadow:inset 0 0 0 1px var(--ok)}
+.hwait{font-style:normal;font-weight:700;font-variant-numeric:tabular-nums;color:var(--ok)}.hwait:empty{display:none}
+.hbeat.song{color:var(--text)}
+.fxpop{position:fixed;z-index:60;width:300px;padding:6px;border-radius:14px;background:#14171d;border:1px solid rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 16px 34px -10px #000}
+.fxpop[hidden]{display:none}.fxpop-l{display:grid;gap:1px}
+.fxpop-l button{display:grid;grid-template-columns:12px 66px minmax(0,1fr);gap:6px;align-items:center;height:32px;padding:0 10px 0 6px;border:0;border-radius:9px;background:transparent;text-align:left;font-size:13px;color:var(--text)}
+.fxpop-l button:hover{background:rgba(255,255,255,.06)}
+.fxpop-l b{font-weight:600}.fxpop-l span{font-size:11.5px;color:var(--dim);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fxpop-l i{font-style:normal;font-size:11px;color:transparent}.fxpop-l .best i{color:#a78bfa}
+.fxpop-l .sel{background:color-mix(in srgb,var(--dc) 20%,transparent)}.fxpop-l .on{background:var(--ok);color:#04140d}.fxpop-l .on span,.fxpop-l .on i{color:inherit}
+.fxpop .toggle{display:flex;margin:6px 4px 2px;padding-top:8px;border-top:1px solid var(--line);font-size:12px;color:var(--dim)}
 .hn{display:inline-block}.hn.n{animation:hnN .22s var(--ease)}.hn.p{animation:hnP .22s var(--ease)}
 @keyframes hnN{from{transform:translateX(26px);opacity:0}}@keyframes hnP{from{transform:translateX(-26px);opacity:0}}
 .hbeat{height:28px;min-width:30px;padding:0 6px;font-size:12px;color:var(--dim)}.hbeat.na{opacity:.35}
@@ -37,6 +51,9 @@
 body.browse .deck .pitch,body.browse .deck .row.hands{display:none!important}
 body.browse .disc{width:76px;height:76px}body.browse .deck .disc .badge{width:26px;height:26px;margin:-13px 0 0 -13px}
 body.layout-compact .disc{width:104px;height:104px}
-@media (max-width:1360px){.disc{width:108px;height:108px}.dhead{gap:11px}.loopoff span{display:none}.deck .chipbtn{padding:4px 8px}.hot .pad{width:36px}}
+@media (max-width:1360px){.disc{width:108px;height:108px}.dhead{gap:11px}.deck .chipbtn{padding:4px 8px}.hot .pad{width:36px}}
 .deck .elapsed{min-width:0;font-variant-numeric:tabular-nums}
 .dhead .top{min-height:52px}
+.loopoff span{display:none}
+@media (min-width:1700px){.loopoff span{display:inline}}
+@media (max-width:1360px){.hprev,.hnext{width:40px}.rollcar .hprev,.rollcar .hnext{width:26px}.fxcar .hsel{width:72px}.rollcar .hsel{width:58px}}

@@ -8,30 +8,36 @@
 <header class="top wrap"><a href="/" class="brand" aria-label="MixMafia, home"><img src="/logo.svg" alt=""></a><span class="sp"></span><a class="btn ghost sm" href="/account">Accedi</a><span class="name">MixMafia</span></header>
 <main class="doc wrap">
 <h1>Privacy</h1>
-<p class="upd">Ultimo aggiornamento: 21 dicembre 2026</p>
+<p class="upd">Ultimo aggiornamento: 22 dicembre 2026</p>
 <p>Questa pagina spiega quali dati raccoglie MixMafia, perché, e cosa puoi fare. In breve: raccogliamo solo quello che serve per farti accedere e gestire l'abbonamento. La tua musica resta sul tuo computer.</p>
 
 <h2>Chi è il titolare</h2>
 <p>Il titolare del trattamento è Diego Raimondi, che gestisce MixMafia come privato. Per qualsiasi domanda sulla privacy scrivi a <a href="mailto:managementdiegor@gmail.com">managementdiegor@gmail.com</a>.</p>
 
 <h2>Cosa raccogliamo</h2>
-<table>
+<table class="stack">
 <tr><th>Dato</th><th>Perché</th><th>Base giuridica</th></tr>
-<tr><td>Email e password (salvata cifrata), oppure il profilo Google se accedi con Google</td><td>Creare l'account e farti accedere</td><td>Contratto</td></tr>
-<tr><td>Stato dell'abbonamento e della prova, codici invito usati</td><td>Sapere se hai Free o Pro</td><td>Contratto</td></tr>
-<tr><td>Nome dei dispositivi collegati e un codice dispositivo cifrato</td><td>Sbloccare l'app su massimo 3 computer</td><td>Contratto</td></tr>
-<tr><td>Dati di pagamento</td><td>Incassare l'abbonamento. I dati della carta li gestisce Stripe: noi non li vediamo mai</td><td>Contratto e obblighi di legge</td></tr>
-<tr><td>Richieste del pubblico via QR: titolo e artista chiesti, voti, un codice anonimo ricavato dal telefono e dall'indirizzo IP (non salviamo l'IP in chiaro)</td><td>Mostrare le richieste al DJ ed evitare lo spam</td><td>Legittimo interesse</td></tr>
-<tr><td>Registri tecnici del server (indirizzo IP, ora, pagina richiesta)</td><td>Sicurezza e funzionamento del sito</td><td>Legittimo interesse</td></tr>
+<tr><td>Email e password (salvata cifrata), oppure il profilo Google se accedi con Google</td><td data-l="Perché">Creare l'account e farti accedere</td><td data-l="Base giuridica">Contratto</td></tr>
+<tr><td>Stato dell'abbonamento e della prova, codici invito usati</td><td data-l="Perché">Sapere se hai Free o Pro</td><td data-l="Base giuridica">Contratto</td></tr>
+<tr><td>Nome dei dispositivi collegati e un codice dispositivo cifrato</td><td data-l="Perché">Sbloccare l'app su massimo 3 computer</td><td data-l="Base giuridica">Contratto</td></tr>
+<tr><td>Nome da DJ e foto del profilo, se li scegli</td><td data-l="Perché">Mostrarli nel sito, nell'app e al DJ con cui fai una jam B2B</td><td data-l="Base giuridica">Contratto</td></tr>
+<tr><td>Dati di pagamento</td><td data-l="Perché">Incassare l'abbonamento. I dati della carta li gestisce Stripe: noi non li vediamo mai</td><td data-l="Base giuridica">Contratto e obblighi di legge</td></tr>
+<tr><td>Richieste del pubblico via QR: titolo e artista chiesti, nome di chi chiede (facoltativo), voti, un codice anonimo ricavato dal telefono e dall'indirizzo IP (non salviamo l'IP in chiaro)</td><td data-l="Perché">Mostrare le richieste al DJ ed evitare lo spam</td><td data-l="Base giuridica">Legittimo interesse</td></tr>
+<tr><td>Telecomando e jam B2B: titoli, artisti e forme d'onda dei brani sui deck e in coda, comandi, indirizzo IP</td><td data-l="Perché">Collegare i dispositivi. Passano dal nostro server o direttamente tra i dispositivi e non li salviamo</td><td data-l="Base giuridica">Contratto</td></tr>
+<tr><td>Email che ci scrivi</td><td data-l="Perché">Risponderti</td><td data-l="Base giuridica">Contratto o legittimo interesse</td></tr>
+<tr><td>Registri tecnici del server (indirizzo IP, ora, pagina richiesta)</td><td data-l="Perché">Sicurezza e funzionamento del sito</td><td data-l="Base giuridica">Legittimo interesse</td></tr>
 </table>
-<p>I brani, le analisi, le playlist, le registrazioni e le impostazioni dell'app restano nel tuo browser o nel tuo computer. Non vengono caricati sui nostri server.</p>
+<p>I brani, le analisi, le playlist, le registrazioni e le impostazioni dell'app restano nel tuo browser o nel tuo computer. I file audio non vengono mai caricati sui nostri server. Nelle jam B2B i due computer cercano di collegarsi direttamente, quindi il DJ con cui suoni può vedere il tuo indirizzo IP.</p>
 
 <h2>Chi ci aiuta</h2>
 <ul>
 <li><strong>Supabase</strong>: database e accesso, server a Francoforte (UE).</li>
 <li><strong>Vercel</strong>: ospita il sito.</li>
 <li><strong>Stripe</strong>: pagamenti e fatture.</li>
-<li><strong>Google</strong>: solo se scegli di accedere con Google.</li>
+<li><strong>Google</strong>: accesso, se scegli di entrare con Google. Usiamo Gmail per le email di conferma, per quelle della password e per l'assistenza.</li>
+<li><strong>Google e Cloudflare</strong>: aiutano i dispositivi a trovarsi per telecomando e jam B2B. Vedono solo l'indirizzo IP.</li>
+<li><strong>GitHub</strong>: scarichi da lì l'app per Windows e i suoi aggiornamenti.</li>
+<li><strong>jsDelivr</strong>: fornisce al sito un pezzo del codice per l'accesso. Vede l'indirizzo IP.</li>
 </ul>
 <p>Alcuni di questi fornitori hanno sede negli Stati Uniti. I trasferimenti avvengono con le garanzie previste dal GDPR (EU-US Data Privacy Framework o clausole contrattuali standard). Non vendiamo i tuoi dati e non li usiamo per pubblicità.</p>
 
@@ -47,6 +53,16 @@
 <h2>Cookie</h2>
 <p>Usiamo solo cookie tecnici. Trovi i dettagli nella pagina <a href="/cookie">Cookie</a>.</p>
 </main>
-<footer class="foot wrap"><div class="foot-brand">MixMafia</div>
-<nav class="legal" aria-label="Note legali"><a href="/privacy">Privacy</a><a href="/termini">Termini</a><a href="/cookie">Cookie</a><a href="/">Home</a></nav><p class="small">© 2026 MixMafia</p></footer>
+<footer class="foot wrap">
+  <div class="foot-cols">
+    <nav aria-labelledby="fProd"><h2 id="fProd">Prodotto</h2>
+      <a href="/#cosa-fa">Cosa fa</a><a href="/#prezzi">Prezzi</a><a href="/player/">Apri nel browser</a><a href="https://github.com/vegavegavega333/mixmafia/releases/latest/download/MixMafia-Setup.exe">Scarica per Windows</a><a href="/account">Account</a></nav>
+    <nav aria-labelledby="fSup"><h2 id="fSup">Supporto</h2>
+      <a href="/guida">Guida</a><a href="/assistenza">Domande frequenti</a><a href="/assistenza#contatti">Contatti</a></nav>
+    <nav aria-labelledby="fLeg"><h2 id="fLeg">Note legali</h2>
+      <a href="/termini">Termini d'uso</a><a href="/licenza">Licenza d'uso</a><a href="/recesso">Recesso e rimborsi</a><a href="/privacy">Privacy</a><a href="/cookie">Cookie</a><a href="/licenze">Licenze di terzi</a></nav>
+  </div>
+  <div class="foot-brand">MixMafia</div>
+  <p class="small">© 2026 MixMafia</p>
+</footer>
 </body></html>

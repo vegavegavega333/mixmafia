@@ -7,7 +7,7 @@
   "rewrites": [
     {
       "source": "/r/:code",
-      "destination": "/r.html"
+      "destination": "/r"
     }
   ],
   "headers": [
@@ -30,6 +30,21 @@
         {
           "key": "Content-Type",
           "value": "application/manifest+json"
+        }
+      ]
+    },
+    {
+      "source": "/(.*)\\.(css|js|webp|jpg|woff2|svg|png)",
+      "has": [
+        {
+          "type": "query",
+          "key": "v"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
         }
       ]
     }

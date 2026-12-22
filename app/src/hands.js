@@ -129,7 +129,7 @@ const TURN = 1.8; // secondi di musica per giro, come un 33 giri
 // ---- unità effetti del deck: sta dopo il volume del canale, quindi la coda dell'echo resta quando chiudi il fader ----
 class HandFx {
   constructor(d) {
-    this.d = d; this.on = false; this.cur = null; this.sel = 0; this.beat = 1; this.amt = 0.5;
+    this.d = d; this.on = false; this.cur = null; this.sel = 0; this.beat = 1; this.amt = 0.5; this.song = null; // song = scelta su misura del brano (SongFx)
     this.dry = ctx.createGain(); d.ch.fader.disconnect(d.ch.xf); d.ch.fader.connect(this.dry); this.dry.connect(d.ch.xf);
   }
   beatSec() { const d = this.d; return d.a ? d.a.beatLen / Math.max(0.3, d.rate) : 0.5; }
@@ -145,7 +145,7 @@ class HandFx {
       chain(inp, dl, hp, lp, out); chain(lp, fb, dl); u.tail = 9; dl.delayTime.value = clamp(this.beatSec() * this.beat, 0.03, 5.9);
       u.set = (a) => { to(out.gain, 0.35 + a * 0.6); to(fb.gain, 0.3 + a * 0.5); to(dl.delayTime, clamp(this.beatSec() * this.beat, 0.03, 5.9), 0.05); };
     } else if (id === 'reverb') {
-      const cv = N(c.createConvolver()); cv.buffer = this.d.ch.rev.buffer; chain(inp, bi('highpass', 200), cv, out); u.tail = 4;
+      const cv = N(c.createConvolver()); cv.buffer = this.song && this.song.ir ? SongFx.ir(this.d, this.song.ir) : this.d.ch.rev.buffer; chain(inp, bi('highpass', 200), cv, out); u.tail = 4;
       u.dry = (a) => 1 - a * 0.45; u.set = (a) => to(out.gain, a * 1.1);
     } else if (id === 'flanger') {
       const dl = N(c.createDelay(0.05)), fb = N(c.createGain()); dl.delayTime.value = 0.004; chain(inp, dl, out); chain(dl, fb, dl);
@@ -155,11 +155,18 @@ class HandFx {
       const ap = [350, 700, 1400, 2800, 4200, 5600].map(f => bi('allpass', f, 0.6)), fb = N(c.createGain()); chain(inp, ...ap, out); chain(ap[5], fb, ap[0]);
       const os = ap.map(x => osc(0.25, 1500, x.detune)); u.dry = (a) => 1 - a * 0.4;
       u.set = (a) => { to(out.gain, a * 0.65); to(fb.gain, a * 0.6); os.forEach(o => to(o.frequency, 1 / (this.beatSec() * this.beat * 4))); };
+    } else if (id === 'gate' && this.song) {
+      // su misura: toglie solo sopra i 150 Hz (cassa e 808 restano) seguendo il ritmo del brano. Parte e finisce sul beat scelto
+      const h = bi('highpass', 150, 0.5), g = N(c.createGain()), dep = N(c.createGain()); g.gain.value = 0; out.gain.value = 0; chain(inp, h, g, out); dep.connect(g.gain);
+      Object.assign(u, SongFx.gatePoint(this.d)); const pat = this.song.pat ? SongFx.pattern(this.d, u.from).p : null; u.period = pat ? 4 : this.beat;
+      u.set = (a) => to(out.gain, -Math.min(1, a * 1.25));
+      const st = (this.d.a.beatLen / 4) * 1000, sm = (x, ms) => clamp(x * st / ms, 0, 1); // rampe in ms: 3 per aprire, 9 per chiudere
+      u.lfo = { to: dep, shape: pat ? (x) => { const i = Math.floor(x * 16) % 16, f = x * 16 - i, on = pat[i] === 'x', pr = pat[(i + 15) % 16] === 'x'; return on ? (pr ? 0 : 1 - sm(f, 3)) : (pr ? sm(f, 9) : 1); } : (x) => 1 - (x < 0.5 ? Math.min(1, x * 60, (0.5 - x) * 60) : 0) };
     } else if (id === 'gate') {
       const g = N(c.createGain()), dep = N(c.createGain()); g.gain.value = 0; chain(inp, g, out); dep.connect(g.gain); dep.gain.value = 1;
       u.dry = (a) => 1 - Math.min(1, a * 1.25); u.set = (a) => to(out.gain, Math.min(1, a * 1.25)); u.lfo = { to: dep, shape: (x) => x < 0.5 ? Math.min(1, x * 60, (0.5 - x) * 60) : 0 };
     } else if (id === 'wah') {
-      const f = bi('lowpass', 260, 7), dep = N(c.createGain()); chain(inp, f, out); dep.connect(f.detune); dep.gain.value = 5200; out.gain.value = 0.8;
+      const f = bi('lowpass', this.song && this.song.f || 260, 7), dep = N(c.createGain()); chain(inp, f, out); dep.connect(f.detune); dep.gain.value = 5200; out.gain.value = 0.8;
       u.dry = (a) => 1 - a; u.set = (a) => to(out.gain, a * 0.85); u.lfo = { to: dep, shape: (x) => 0.5 - 0.5 * Math.cos(2 * Math.PI * x) };
     } else {
       const ws = N(c.createWaveShaper()), lp = bi('lowpass', 9000); chain(inp, ws, lp, out); u.dry = (a) => 1 - Math.min(1, a * 1.6);
@@ -169,31 +176,51 @@ class HandFx {
     return u;
   }
   // onda a tempo: scritta in "secondi di brano", così basta seguirne la velocità e resta sul beat
-  lock() {
+  lock(resume) {
     const u = this.cur, d = this.d; if (!u || !u.lfo) return;
+    let when = ctx.currentTime + 0.01; const T = u.period || this.beat;
     if (u.lfoSrc) { try { u.lfoSrc.stop(); } catch (e) { } u.lfoSrc.disconnect(); u.lfoSrc = null; }
-    const sr = ctx.sampleRate, P = (d.a ? d.a.beatLen : 0.5) * this.beat, n = Math.max(64, Math.round(P * sr)), b = ctx.createBuffer(1, n, sr), x = b.getChannelData(0);
+    if (u.period) {
+      u.stopAt = null; if (!d.playing || !d.a) return;
+      if (resume) Object.assign(u, u.from == null ? { end: SongFx.gatePoint(d).end } : SongFx.gatePoint(d)); // il brano è saltato altrove: punto ricalcolato
+      if (u.from != null) { const at = d.loop ? 0 : d.timeAtPos(d.posOfBeat(u.from)); if (at - when > 0.2) return; when = Math.max(when, at); u.from = null; }
+    }
+    const sr = ctx.sampleRate, P = (d.a ? d.a.beatLen : 0.5) * T, n = Math.max(64, Math.round(P * sr)), b = ctx.createBuffer(1, n, sr), x = b.getChannelData(0);
     for (let i = 0; i < n; i++) x[i] = u.lfo.shape(i / n);
-    const when = ctx.currentTime + 0.01, s = ctx.createBufferSource(); s.buffer = b; s.loop = true; s.connect(u.lfo.to);
-    const k = d.a ? d.beatOf(d.posAt(when)) / this.beat : 0; s.playbackRate.value = Math.max(0.05, d.rate); s.start(when, (k - Math.floor(k)) * P); u.lfoSrc = s; u.lfoRate = d.rate;
+    const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; s.connect(u.lfo.to);
+    const k = d.a ? (d.beatOf(d.posAt(when)) - (u.period === 4 ? d.a.barOffset : 0)) / T : 0; s.playbackRate.value = Math.max(0.05, d.rate); s.start(when, (k - Math.floor(k)) * P); u.lfoSrc = s; u.lfoRate = d.rate;
   }
   apply() { const u = this.cur; if (!u) return; u.set(this.amt); this.dry.gain.setTargetAtTime(u.dry(this.amt), ctx.currentTime, 0.012); }
+  // gate su misura: attacca quando arriva il punto scelto e si apre esattamente sul drop
+  watch() {
+    const u = this.cur, d = this.d; if (!u || !u.period || !d.playing || !d.a) return;
+    if (u.from != null) return this.lock();
+    if (u.end == null || d.loop) return; const at = d.timeAtPos(d.posOfBeat(u.end)), now = ctx.currentTime;
+    if (at < now - 0.03) { this.stop(); Hands.uiDeck(d); } else if (at - now < 0.15 && !u.stopAt && u.lfoSrc) { u.stopAt = at; u.lfoSrc.stop(Math.max(now, at - 0.004)); }
+  }
+  get armed() { return !!(this.cur && this.cur.from != null); }
+  now() { const u = this.cur, d = this.d; if (this.armed && d.playing) { u.from = Math.ceil(d.beatOf(d.pos) * 2 + 0.1) / 2; this.lock(); } } // tenuto premuto: subito, sul prossimo mezzo beat
   start() {
-    if (this.on) return; this.on = true; this.cur = this.build(HAND_FX[this.sel][0]); this.lock(); this.apply(); SetMemory.note(this.d.id, 'echo');
+    if (this.on) return; this.fit(); this.on = true; if (this.song && HAND_FX[this.sel][0] === 'gate') this.tm = setInterval(() => this.watch(), 40); this.cur = this.build(HAND_FX[this.sel][0]); this.lock(); this.apply(); SetMemory.note(this.d.id, 'echo');
   }
   stop() {
-    if (!this.on) return; this.on = false; const u = this.cur, now = ctx.currentTime; this.cur = null;
+    if (!this.on) return; this.on = false; clearInterval(this.tm); const u = this.cur, now = ctx.currentTime; this.cur = null;
     this.dry.gain.setTargetAtTime(1, now, 0.012); u.inp.gain.setTargetAtTime(0, now, 0.01);
     if (u.tail < 1) u.out.gain.setTargetAtTime(0, now, 0.012);
     setTimeout(() => { for (const s of u.src) { try { s.stop(); } catch (e) { } s.disconnect(); } if (u.lfoSrc) { u.lfoSrc.stop(); u.lfoSrc.disconnect(); } try { this.d.ch.fader.disconnect(u.inp); } catch (e) { } u.nodes.forEach(n => n.disconnect()); }, u.tail * 1000 + 100);
+  }
+  // prende tempo, quantità e carattere consigliati per il brano (o quelli lasciati a mano l'ultima volta)
+  fit() {
+    const s = Hands.auto ? SongFx.fx(this.d, HAND_FX[this.sel][0]) : null; this.song = s;
+    if (s) { this.amt = s.amt; this.beat = s.beat; } else { const m = Hands.S[this.d.id].man; this.amt = m.amt; this.beat = m.beat; }
   }
   change(fn) { const was = this.on; if (was) this.stop(); fn(); if (was) this.start(); }
   tick() { const u = this.cur; if (!u) return; const r = this.d.rate; if (Math.abs(r - (u.rate || 0)) > 0.002) { u.rate = r; u.set(this.amt); } if (u.lfoSrc && r !== u.lfoRate) { u.lfoRate = r; u.lfoSrc.playbackRate.setValueAtTime(Math.max(0.05, r), ctx.currentTime); } }
 }
 
 const Hands = {
-  ready: null, S: {}, K: 'mmHands',
-  save() { const o = {}; for (const id of ['A', 'B']) { const h = this.S[id]; o[id] = { fx: h.fx.sel, beat: h.fx.beat, amt: h.fx.amt, roll: h.roll, brake: h.brake }; } try { localStorage.setItem(this.K, JSON.stringify(o)); } catch (e) { } },
+  ready: null, S: {}, K: 'mmHands', auto: true, safe: true, // auto = effetti su misura del brano, safe = roll protetti
+  save() { const o = { auto: this.auto, safe: this.safe }; for (const id of ['A', 'B']) { const h = this.S[id]; o[id] = { fx: h.fx.sel, beat: h.man.beat, amt: h.man.amt, roll: h.roll, brake: h.brake }; } try { localStorage.setItem(this.K, JSON.stringify(o)); } catch (e) { } },
   busy(d) { const tr = Automix.trans; if (tr && (tr.O === d || tr.I === d)) { toast('Aspetta la fine dello switch'); return true; } return false; },
   loadWorklet() {
     if (this.ready) return this.ready;
@@ -257,6 +284,13 @@ const Hands = {
     if (!d.playing || !d.a || !d.src || d.scr || this.busy(d)) return;
     if (d._roll) return this.rollSize(d, beats);
     const now = ctx.currentTime, p = d.posAt(now), rate = d.rate;
+    if (this.safe) {
+      const kb = SongFx.rollStart(d, beats), start = d.posOfBeat(kb), len = beats * d.a.beatLen, prev = d.loop, at = now + 0.012, p1 = d.posAt(at), q = start + ((p1 - start) % len + len) % len;
+      d.loop = { start, end: start + len, beats, roll: true };
+      if (Math.abs(q - p1) > 0.002) this.swap(d, at, q); else { d.segs = d.segs.filter(x => x.t < now); d.segs.push({ t: now, pos: p, rate }); d.src.loopStart = start; d.src.loopEnd = start + len; d.src.loop = true; }
+      d._roll = Math.abs(q - p1) > 0.002 ? { t0: at, p0: p1, rate, prev } : { t0: now, p0: p, rate, prev }; this.rollGuard(d, beats);
+      SetMemory.note(d.id, 'loop'); updateDeckUI(d); return;
+    }
     const start = $('#quantize').checked ? d.posOfBeat(Math.floor(d.beatOf(p) / beats + 1e-3) * beats) : p, end = start + beats * d.a.beatLen;
     d._roll = { t0: now, p0: p, rate, prev: d.loop };
     d.segs = d.segs.filter(x => x.t < now); d.segs.push({ t: now, pos: p, rate });
@@ -268,10 +302,22 @@ const Hands = {
     const p = d.posAt(now), len = beats * d.a.beatLen, keep = d._roll, sl = this.slipPos(d, now), rate = d.rate;
     d.loop = { start: L.start, end: L.start + len, beats, roll: true };
     this.swap(d, now, L.start + ((p - L.start) % len + len) % len);
-    d._roll = { t0: now, p0: sl, rate, prev: keep.prev }; updateDeckUI(d);
+    d._roll = { t0: now, p0: sl, rate, prev: keep.prev }; if (this.safe) this.rollGuard(d, beats); updateDeckUI(d);
   },
-  rollEnd(d) {
-    const r = d._roll; if (!r) return; const when = ctx.currentTime + 0.012; let p = this.slipPos(d, when); d._roll = null; d.loop = r.prev;
+  // roll protetto: quando finisce (rilascio, drop o durata massima) cade sempre sul beat
+  rollGuard(d, beats) {
+    const r = d._roll; r.end = r.prev ? null : SongFx.rollLimit(d, beats, d.beatOf(this.slipPos(d, ctx.currentTime)));
+    clearInterval(d._rollTm); d._rollTm = setInterval(() => {
+      const q = d._roll; if (!q) return clearInterval(d._rollTm); if (q.end == null) return;
+      const now = ctx.currentTime, at = now + (d.posOfBeat(q.end) - this.slipPos(d, now)) / d.rate; if (at - now < 0.06) this.rollEnd(d, at);
+    }, 20);
+  },
+  rollRelease(d) {
+    const r = d._roll; if (!r) return; if (!this.safe) return this.rollEnd(d);
+    const k = Math.ceil(d.beatOf(this.slipPos(d, ctx.currentTime + 0.012)) * 4 - 0.02) / 4; r.end = r.end == null ? k : Math.min(r.end, k);
+  },
+  rollEnd(d, at) {
+    const r = d._roll; if (!r) return; clearInterval(d._rollTm); const when = Math.max(at || 0, ctx.currentTime + 0.012); let p = this.slipPos(d, when); d._roll = null; d.loop = r.prev;
     if (r.prev && p > r.prev.end) { const l = r.prev.end - r.prev.start; p = r.prev.start + (p - r.prev.end) % l; }
     if (d.playing) this.swap(d, when, p); else d.pausedPos = p;
     updateDeckUI(d);
@@ -294,14 +340,7 @@ const Hands = {
 
   // ---- ritorno al BPM originale: arriva a velocità normale un beat prima del prossimo drop ----
   nextDrop(d) {
-    const a = d.a, lb = a.lowBeats, cur = d.beatOf(d.pos), last = a.nBeats - 9;
-    if (lb && lb.length > 32) {
-      const s = Array.from(lb).sort((x, y) => x - y), hi = s[Math.floor(s.length * 0.75)] || 1;
-      for (let k = a.barOffset + Math.ceil((cur + 8 - a.barOffset) / 4) * 4; k <= Math.min(last, cur + 96); k += 4) {
-        let aft = 0, bef = 0; for (let j = 0; j < 8; j++) aft += lb[k + j]; aft /= 8; for (let j = 1; j <= 4; j++) bef += lb[k - j] || 0; bef /= 4;
-        if (aft >= hi * 0.75 && bef <= aft * 0.6) return { beat: k, drop: true };
-      }
-    }
+    const a = d.a, cur = d.beatOf(d.pos), k = SongFx.drop(a, cur + 8, cur + 96); if (k != null) return { beat: k, drop: true };
     const o = a.phraseOffset || 0; return { beat: o + Math.ceil((cur + 16 - o) / 32) * 32, drop: false };
   },
   bpmBack(d) {
@@ -328,18 +367,25 @@ const Hands = {
   backStop(d) { if (!d._back) return; clearInterval(d._back.timer); d._back = null; },
 
   // ---- interfaccia ----
-  setFx(d, i) { const f = this.S[d.id].fx, n = HAND_FX.length, dir = i > f.sel ? 1 : -1; i = (i % n + n) % n; if (i !== f.sel) f.change(() => { f.sel = i; }); this.uiDeck(d, dir, 'fx'); this.save(); },
-  setRoll(d, i) { const h = this.S[d.id], v = clamp(i, 0, HAND_ROLLS.length - 1), dir = v > h.roll ? 1 : -1; if (v === h.roll) return; h.roll = v; if (d._roll) this.rollSize(d, HAND_ROLLS[v][0]); this.uiDeck(d, dir, 'roll'); this.save(); },
-  setAmt(d, v) { const f = this.S[d.id].fx; f.amt = clamp(v, 0, 1); f.apply(); this.uiDeck(d); this.save(); },
-  setBeat(d) { const f = this.S[d.id].fx, i = HAND_BEATS.findIndex(x => x[0] === f.beat); f.beat = HAND_BEATS[(i + 1) % HAND_BEATS.length][0]; if (f.on) { f.lock(); f.apply(); } this.uiDeck(d); this.save(); },
-  fxDown(d) { const h = this.S[d.id]; h.t = performance.now(); if (h.fx.on) { h.fx.stop(); h.t = 0; } else h.fx.start(); this.uiDeck(d); },
+  setFx(d, i) { const f = this.S[d.id].fx, n = HAND_FX.length, dir = i > f.sel ? 1 : -1; i = (i % n + n) % n; if (i !== f.sel) { f.change(() => { f.sel = i; }); if (!f.on) f.fit(); } this.uiDeck(d, dir, 'fx'); FxPop.peek(d, 'fx'); this.save(); },
+  setRoll(d, i) { const h = this.S[d.id], v = clamp(i, 0, HAND_ROLLS.length - 1), dir = v > h.roll ? 1 : -1; if (v === h.roll) return; h.roll = v; if (d._roll) this.rollSize(d, HAND_ROLLS[v][0]); this.uiDeck(d, dir, 'roll'); FxPop.peek(d, 'roll'); this.save(); },
+  // con "su misura" acceso la regolazione a mano vale per quell'effetto su quel brano, altrimenti per tutti
+  mine(d, v) { const h = this.S[d.id], f = h.fx; if (f.song) { f.song.mine = true; SongFx.keep(d.track, HAND_FX[f.sel][0], v.amt != null ? { a: f.amt } : { b: f.beat }); } else { Object.assign(h.man, v); this.save(); } },
+  setAmt(d, v) { const f = this.S[d.id].fx; f.amt = clamp(v, 0, 1); f.apply(); this.uiDeck(d); this.mine(d, { amt: f.amt }); },
+  resetFx(d) { const f = this.S[d.id].fx; if (!f.song) return this.setAmt(d, 0.5); SongFx.keep(d.track, HAND_FX[f.sel][0], null); f.change(() => { }); f.fit(); f.apply(); this.uiDeck(d); },
+  setMode(k, on) { this[k] = on; if (k === 'auto') for (const id of ['A', 'B']) { const f = this.S[id].fx; f.change(() => { }); if (!f.on) f.fit(); this.uiDeck(decks[id]); } this.save(); },
+  setBeat(d) { const f = this.S[d.id].fx, i = f.song && f.song.pat ? 0 : HAND_BEATS.findIndex(x => x[0] === f.beat); f.beat = HAND_BEATS[(i + 1) % HAND_BEATS.length][0]; this.mine(d, { beat: f.beat }); if (f.on && f.song && f.cur.period) f.change(() => { }); else if (f.on) { f.lock(); f.apply(); } else f.fit(); this.uiDeck(d); },
+  fxDown(d) { const h = this.S[d.id]; h.t = performance.now(); if (h.fx.on) { h.fx.stop(); h.t = 0; } else { h.fx.start(); clearTimeout(h.ht); h.ht = setTimeout(() => { if (h.t) h.fx.now(); }, 400); } this.uiDeck(d); },
   fxUp(d) { const h = this.S[d.id]; if (h.t && performance.now() - h.t > 400) h.fx.stop(); h.t = 0; this.uiDeck(d); },
-  roll(d, on) { if (on) this.rollStart(d, HAND_ROLLS[this.S[d.id].roll][0]); else this.rollEnd(d); },
+  roll(d, on) { if (on) this.rollStart(d, HAND_ROLLS[this.S[d.id].roll][0]); else this.rollRelease(d); },
   uiDeck(d, dir, what) {
     const h = this.S[d.id], q = h.q; if (!q) return;
     const name = (el, t, move) => { if (el.textContent === t) return; el.textContent = t; if (move) { el.classList.remove('n', 'p'); void el.offsetWidth; el.classList.add(dir > 0 ? 'n' : 'p'); } };
-    name(q.fxN, HAND_FX[h.fx.sel][1], what === 'fx'); name(q.rollN, HAND_ROLLS[h.roll][1], what === 'roll');
-    q.fx.classList.toggle('on', h.fx.on); q.fx.setAttribute('aria-pressed', h.fx.on); q.beat.textContent = HAND_BEATS.find(x => x[0] === h.fx.beat)[1];
+    const n = HAND_FX.length, f = h.fx, R = (i) => HAND_ROLLS[i] ? HAND_ROLLS[i][1] : '';
+    name(q.fxN, HAND_FX[f.sel][1], what === 'fx'); name(q.rollN, HAND_ROLLS[h.roll][1], what === 'roll');
+    name(q.fxP, HAND_FX[(f.sel + n - 1) % n][1], what === 'fx'); name(q.fxX, HAND_FX[(f.sel + 1) % n][1], what === 'fx'); name(q.rollP, R(h.roll - 1), what === 'roll'); name(q.rollX, R(h.roll + 1), what === 'roll');
+    q.beat.classList.toggle('song', !!(f.song && !f.song.mine)); q.amt.classList.toggle('song', !!(f.song && !f.song.mine)); FxPop.sync(d);
+    q.fx.classList.toggle('on', h.fx.on); q.fx.setAttribute('aria-pressed', h.fx.on); q.beat.textContent = f.song && f.song.pat ? '✱' : HAND_BEATS.find(x => x[0] === h.fx.beat)[1];
     q.beat.classList.toggle('na', /reverb|crush/.test(HAND_FX[h.fx.sel][0]));
     q.amt.dataset.v = h.fx.amt; knobRender(q.amt);
     q.brk.classList.toggle('on', h.brake > 0); q.brk.style.setProperty('--f', Math.min(1, Math.sqrt(h.brake / 4)) * 100 + '%'); q.brkV.textContent = h.brake ? String(h.brake).replace('.', ',') + 's' : 'off';
@@ -353,13 +399,16 @@ const Hands = {
       const lp = !!d.loop; if (h.lp !== lp) { h.lp = lp; h.q.off.classList.toggle('on', lp); }
       const rl = !!d._roll; if (h.rl !== rl) { h.rl = rl; h.q.roll.classList.toggle('on', rl); }
       const bk = d._back ? Math.round((d._back.x || 0) * 50) * 2 : -1; if (h.bk !== bk) { h.bk = bk; h.q.back.classList.toggle('on', bk >= 0); h.q.back.style.setProperty('--f', Math.max(0, bk) + '%'); }
-      h.fx.tick();
+      // conto alla rovescia del gate e consigli che seguono il brano (solo a effetto spento, una volta al secondo)
+      const f = h.fx, w = f.armed && d.playing && d.a ? Math.max(1, Math.ceil(f.cur.from - d.beatOf(d.pos))) : 0; if (h.wt !== w) { h.wt = w; h.q.fx.classList.toggle('arm', w > 0); h.q.wait.textContent = w || ''; }
+      if (h.sa !== d.a || (d.playing && !f.on && this.auto && performance.now() - (h.st || 0) > 1000)) { h.sa = d.a; h.st = performance.now(); if (!f.on) { const a0 = f.amt, b0 = f.beat, s0 = !!f.song; f.fit(); if (f.song && f.song.ir) SongFx.ir(d, f.song.ir); if (a0 !== f.amt || b0 !== f.beat || s0 !== !!f.song) this.uiDeck(d); } }
+      f.tick();
     }
   },
   bind(d) {
     const el = d.el, h = this.S[d.id], $q = (s) => el.querySelector(s);
     h.disc = $q('.disc'); h.spin = $q('.disc-spin'); h.art = $q('.disc-art');
-    const q = h.q = { fx: $q('.fxcar .hsel'), fxN: $q('.fxcar .hn'), roll: $q('.rollcar .hsel'), rollN: $q('.rollcar .hn'), beat: $q('.hbeat'), amt: $q('.hamt'), brk: $q('.brk'), brkV: $q('.brk b'), off: $q('.loopoff'), back: $q('.bpmback') };
+    const q = h.q = { fx: $q('.fxcar .hsel'), fxN: $q('.fxcar .hn'), roll: $q('.rollcar .hsel'), rollN: $q('.rollcar .hn'), fxP: $q('.fxcar .hprev span'), fxX: $q('.fxcar .hnext span'), rollP: $q('.rollcar .hprev span'), rollX: $q('.rollcar .hnext span'), wait: $q('.fxcar .hwait'), beat: $q('.hbeat'), amt: $q('.hamt'), brk: $q('.brk'), brkV: $q('.brk b'), off: $q('.loopoff'), back: $q('.bpmback') };
     // disco: si trascina girando attorno al centro, come un vinile
     const D = h.disc, ang = (e) => { const r = D.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2; return Math.hypot(x, y) < 8 ? null : Math.atan2(y, x); };
     let last = null, id = null;
@@ -375,14 +424,15 @@ const Hands = {
     wheel($q('.fxcar'), fxS); wheel($q('.rollcar'), rS); wheel(q.brk, (k) => this.setBrake(d, h.brake - k * 0.2)); wheel(q.amt, (k) => this.setAmt(d, h.fx.amt - k * 0.05));
     $q('.fxcar .hprev').onclick = () => fxS(-1); $q('.fxcar .hnext').onclick = () => fxS(1); $q('.rollcar .hprev').onclick = () => rS(-1); $q('.rollcar .hnext').onclick = () => rS(1);
     q.beat.onclick = () => this.setBeat(d); q.brk.onclick = () => this.brakeStep(d); q.off.onclick = () => this.loopOff(d); q.back.onclick = () => this.bpmBack(d);
-    let y0 = 0, v0 = 0; q.amt.addEventListener('pointerdown', (e) => { q.amt.setPointerCapture(e.pointerId); y0 = e.clientY; v0 = h.fx.amt; }); q.amt.addEventListener('pointermove', (e) => { if (q.amt.hasPointerCapture(e.pointerId)) this.setAmt(d, v0 - (e.clientY - y0) / 120); }); q.amt.ondblclick = () => this.setAmt(d, 0.5);
+    let y0 = 0, v0 = 0; q.amt.addEventListener('pointerdown', (e) => { q.amt.setPointerCapture(e.pointerId); y0 = e.clientY; v0 = h.fx.amt; }); q.amt.addEventListener('pointermove', (e) => { if (q.amt.hasPointerCapture(e.pointerId)) this.setAmt(d, v0 - (e.clientY - y0) / 120); }); q.amt.ondblclick = () => this.resetFx(d); FxPop.bind(d, $q('.fxcar'), 'fx'); FxPop.bind(d, $q('.rollcar'), 'roll');
     this.uiDeck(d);
   },
   init() {
     let sv = {}; try { sv = JSON.parse(localStorage.getItem(this.K)) || {}; } catch (e) { }
+    this.auto = sv.auto !== false; this.safe = sv.safe !== false;
     for (const id of ['A', 'B']) {
-      const d = decks[id], s = sv[id] || {}, h = this.S[id] = { fx: new HandFx(d), roll: HAND_ROLLS[s.roll] ? s.roll : 3, brake: s.brake > 0 ? clamp(s.brake, 0, 6) : 0 };
-      if (HAND_FX[s.fx]) h.fx.sel = s.fx; if (HAND_BEATS.some(x => x[0] === s.beat)) h.fx.beat = s.beat; if (s.amt >= 0) h.fx.amt = clamp(s.amt, 0, 1);
+      const d = decks[id], s = sv[id] || {}, h = this.S[id] = { man: { beat: HAND_BEATS.some(x => x[0] === s.beat) ? s.beat : 1, amt: s.amt >= 0 ? clamp(s.amt, 0, 1) : 0.5 }, fx: new HandFx(d), roll: HAND_ROLLS[s.roll] ? s.roll : 3, brake: s.brake > 0 ? clamp(s.brake, 0, 6) : 0 };
+      if (HAND_FX[s.fx]) h.fx.sel = s.fx; h.fx.fit();
       this.bind(d);
     }
     this.loadWorklet();
@@ -394,6 +444,41 @@ const Hands = {
   }
 };
 
+// ---- elenco completo di effetti o roll: passandoci sopra, o per un attimo mentre giri la rotella ----
+const FxPop = {
+  el: null, d: null, what: '', t: 0, over: false,
+  bind(d, car, what) {
+    car.addEventListener('pointerenter', (e) => { if (e.pointerType === 'touch') return; this.over = true; clearTimeout(this.t); this.t = setTimeout(() => this.open(d, what), this.d ? 0 : 110); });
+    car.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') this.leave(); });
+    car.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') this.peek(d, what, 3500); });
+  },
+  leave() { this.over = false; clearTimeout(this.t); this.t = setTimeout(() => this.close(), 240); },
+  peek(d, what, ms = 1500) { if (this.over || document.hidden) return; if (!d.el.querySelector(what === 'fx' ? '.fxcar' : '.rollcar').offsetWidth) return; clearTimeout(this.t); this.open(d, what); this.t = setTimeout(() => this.close(), ms); },
+  close() { if (this.el) this.el.hidden = true; this.d = null; },
+  open(d, what) {
+    let el = this.el;
+    if (!el) {
+      el = this.el = document.createElement('div'); el.className = 'fxpop'; el.hidden = true; document.body.appendChild(el);
+      el.addEventListener('pointerenter', () => { this.over = true; clearTimeout(this.t); }); el.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') this.leave(); });
+      el.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (!b || !this.d) return; if (this.what === 'fx') Hands.setFx(this.d, +b.dataset.i); else Hands.setRoll(this.d, +b.dataset.i); });
+      el.addEventListener('change', (e) => { Hands.setMode(this.what === 'fx' ? 'auto' : 'safe', e.target.checked); this.open(this.d, this.what); });
+      window.addEventListener('resize', () => this.close()); document.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.close(); });
+    }
+    if (this.d === d && this.what === what && !el.hidden && el._auto === (what === 'fx' ? Hands.auto : Hands.safe) && el._a === d.a) return this.sync(d);
+    this.d = d; this.what = what; const fx = what === 'fx', on = el._auto = fx ? Hands.auto : Hands.safe, song = SongFx.of(d); el._a = d.a;
+    const best = !on || !song ? [] : fx ? SongFx.best(d) : [SongFx.rollBest(d)];
+    const rows = (fx ? HAND_FX : HAND_ROLLS).map(([id, n], i) => {
+      const s = fx && on ? SongFx.fx(d, id) : null, tip = fx ? (s ? s.tip : '') : on ? `al massimo ${ROLL_MAX[id]} beat` : '';
+      return `<button data-i="${i}"${best.includes(id) ? ' class="best" title="Adatto a questo momento del brano"' : ''}><i>✱</i><b>${n}</b><span>${tip}</span></button>`;
+    }).join('');
+    el.innerHTML = `<div class="fxpop-l">${rows}</div><label class="toggle"><input type="checkbox"${on ? ' checked' : ''}><span class="sw"></span><span>${fx ? 'Su misura per il brano' : 'Roll protetti'}</span></label>`;
+    el.style.setProperty('--dc', getComputedStyle(d.el).getPropertyValue('--dc')); el.hidden = false; this.sync(d);
+    const r = d.el.querySelector(fx ? '.fxcar' : '.rollcar').getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, up = r.bottom + 6 + h > innerHeight && r.top - 6 - h > 0;
+    el.style.left = clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8) + 'px'; el.style.top = (up ? r.top - 6 - h : Math.min(r.bottom + 6, innerHeight - h - 8)) + 'px';
+  },
+  sync(d) { if (!this.d || this.d !== d || this.el.hidden) return; const h = Hands.S[d.id], fx = this.what === 'fx', k = fx ? h.fx.sel : h.roll; this.el.querySelectorAll('[data-i]').forEach((b, i) => { b.classList.toggle('sel', i === k); b.classList.toggle('on', i === k && (fx ? h.fx.on : !!d._roll)); }); }
+};
+
 // ---- agganci al Deck e all'Automix ----
 {
   const P = Deck.prototype, o = { posAt: P.posAt, play: P.play, pause: P.pause, toggle: P.toggle, seek: P.seek, setLoop: P.setLoop, exitLoop: P.exitLoop };
@@ -401,7 +486,7 @@ const Hands = {
   const drop = (d) => { if (d.scr) Hands.scratchAbort(d); if (d._brk) Hands.brakeCancel(d); if (d._roll) { const p = Hands.slipPos(d, ctx.currentTime), r = d._roll; d._roll = null; d.loop = r.prev; if (!r.prev) d.segs = [{ t: ctx.currentTime, pos: p, rate: d.rate }]; } };
   P.play = function (...a) { if (!Hands._mine) drop(this); const was = this.src, r = o.play.apply(this, a), h = Hands.S[this.id], s = this.src;
     if (s && s !== was) { const g = s._g = ctx.createGain(); s.disconnect(); s.connect(g); g.connect(this.ch.gate); } // volume della singola sorgente, per gli incroci
-    if (h) h.fx.lock(); return r; };
+    if (h) h.fx.lock(!Hands._mine); return r; };
   P.pause = function (...a) { drop(this); return o.pause.apply(this, a); };
   P.seek = function (...a) { drop(this); return o.seek.apply(this, a); };
   P.setLoop = function (...a) { if (this.scr) return; if (this._roll) Hands.rollEnd(this); return o.setLoop.apply(this, a); };
