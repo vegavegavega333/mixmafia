@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="it"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recesso e rimborsi · MixMafia</title><meta name="robots" content="noindex">
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/landing.css">
+<meta name="theme-color" content="#0b0d12"><script src="/cookie.js" defer></script>
+</head><body class="landing">
+<header class="top wrap"><a href="/" class="brand" aria-label="MixMafia, home"><img src="/logo.svg" alt=""></a><span class="sp"></span><a class="btn ghost sm" href="/account">Accedi</a><span class="name">MixMafia</span></header>
+<main class="doc wrap">
+<h1>Recesso e rimborsi</h1>
+<p class="upd">Ultimo aggiornamento: 22 dicembre 2026</p>
+<p>Disdire e recedere sono due cose diverse. Con la <strong>disdetta</strong> fermi i rinnovi e resti Pro fino alla fine del mese pagato. Con il <strong>recesso</strong> ci ripensi nei primi 14 giorni e ti rimborsiamo la parte non usata.</p>
+
+<h2>Disdire l'abbonamento</h2>
+<p>Vai in <a href="/account#fatturazione">Account, Fatturazione</a> e premi "Disdici abbonamento". Puoi farlo in qualsiasi momento, senza spiegare perché.</p>
+
+<h2>Recedere entro 14 giorni</h2>
+<p>Se sei un consumatore nell'UE puoi recedere entro 14 giorni dal primo pagamento, senza motivo e senza penali. Basta che tu mandi la richiesta prima che i 14 giorni finiscano. Durante la prova gratuita non hai pagato nulla, quindi ti basta non aggiungere la carta o disdire.</p>
+
+<h2>Quanto ti rimborsiamo</h2>
+<p>Il Pro parte appena paghi, perché sei tu a chiederlo. Se recedi, ti rimborsiamo la parte del mese che non hai usato. Il rimborso arriva entro 14 giorni dalla richiesta, sulla stessa carta con cui hai pagato e senza costi per te.</p>
+
+<h2 id="modulo">Recedere dal contratto qui</h2>
+<p>Compila i campi: prepariamo l'email al posto tuo e tu la invii dalla tua casella, così ti resta una copia. Il recesso vale da quando la invii, e ti rispondiamo per email per confermare che è arrivato.</p>
+<form id="rec" class="rec">
+  <label for="rNome">Nome e cognome</label><input id="rNome" autocomplete="name" maxlength="80" required>
+  <label for="rMail">Email del tuo account MixMafia</label><input id="rMail" type="email" autocomplete="email" maxlength="120" required>
+  <label for="rData">Data del primo pagamento</label><input id="rData" type="date" required>
+  <button class="btn" type="submit">Prepara l'email di recesso</button>
+</form>
+<div id="rOut" class="rec-out" hidden tabindex="-1" aria-labelledby="rOutT">
+  <h3 id="rOutT">Manca solo l'invio</h3>
+  <p>Se la tua app di posta non si è aperta, copia questo testo e invialo a <a href="mailto:managementdiegor@gmail.com">managementdiegor@gmail.com</a>.</p>
+  <pre id="rTxt"></pre>
+  <div class="acts"><a id="rGo" class="btn" href="#">Apri l'email</a><button id="rCopy" class="btn ghost" type="button">Copia il testo</button></div>
+</div>
+
+<h2>Modulo da copiare</h2>
+<p>Se preferisci scrivere da solo, manda questo testo a <a href="mailto:managementdiegor@gmail.com">managementdiegor@gmail.com</a>. Va bene anche con parole tue, purché sia chiaro che vuoi recedere.</p>
+<pre>A Diego Raimondi, MixMafia (managementdiegor@gmail.com)
+
+Con la presente comunico il recesso dal contratto per il servizio MixMafia Pro.
+
+Data del primo pagamento:
+Nome e cognome:
+Email dell'account MixMafia:
+Data di oggi:</pre>
+<script src="/recesso.js" defer></script>
+</main>
+<footer class="foot wrap">
+  <div class="foot-cols">
+    <nav aria-labelledby="fProd"><h2 id="fProd">Prodotto</h2>
+      <a href="/#cosa-fa">Cosa fa</a><a href="/#prezzi">Prezzi</a><a href="/player/">Apri nel browser</a><a href="https://github.com/vegavegavega333/mixmafia/releases/latest/download/MixMafia-Setup.exe">Scarica per Windows</a><a href="/account">Account</a></nav>
+    <nav aria-labelledby="fSup"><h2 id="fSup">Supporto</h2>
+      <a href="/guida">Guida</a><a href="/assistenza">Domande frequenti</a><a href="/assistenza#contatti">Contatti</a></nav>
+    <nav aria-labelledby="fLeg"><h2 id="fLeg">Note legali</h2>
+      <a href="/termini">Termini d'uso</a><a href="/licenza">Licenza d'uso</a><a href="/recesso">Recesso e rimborsi</a><a href="/privacy">Privacy</a><a href="/cookie">Cookie</a><a href="/licenze">Licenze di terzi</a></nav>
+  </div>
+  <div class="foot-brand">MixMafia</div>
+  <p class="small">© 2026 MixMafia</p>
+</footer>
+</body></html>

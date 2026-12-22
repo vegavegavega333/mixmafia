@@ -44,7 +44,11 @@ Test: `node app/build.js && node site/test/requests-e2e.mjs app/dist/index.html`
 ## Da sapere prima del lancio
 - Senza certificato di firma del codice Windows mostra l'avviso SmartScreen al primo avvio dell'.exe.
 - IVA: decidere se i 12 € sono IVA inclusa (prezzo Stripe "inclusive") e attivare Stripe Tax.
-- Servono pagine Privacy, Termini e recesso prima di incassare.
+- Prima di incassare davvero: far leggere le pagine legali a un avvocato e completare la funzione di recesso (art. 54-bis Codice del consumo). Oggi `/recesso` prepara un'email; serve una conferma automatica con data e ora.
+- La pagina Privacy promette di cancellare le richieste QR entro 30 giorni: la cancellazione automatica non c'è ancora.
+
+## Pagine legali e di supporto
+`/termini`, `/licenza`, `/recesso`, `/privacy`, `/cookie`, `/licenze`, `/guida`, `/assistenza`. Il piè di pagina è copiato uguale in ogni pagina: se lo cambi, cambialo in tutte. Se aggiungi una libreria o un servizio esterno aggiorna `/licenze` e `/privacy`. Test: `bash site/vercel-build.sh && node site/test/pages.mjs`.
 
 ## App Windows: aggiornamenti e SmartScreen
 - Ogni modifica in `app/` su `main` compila un nuovo `MixMafia-Setup.exe` (versione 0.1.<numero build>) e lo pubblica nei Release. L'app installata controlla all'avvio, scarica l'aggiornamento in background e lo installa alla chiusura (electron-updater). Il link "Scarica per Windows" punta sempre all'ultima versione.

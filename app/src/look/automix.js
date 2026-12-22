@@ -96,7 +96,7 @@ const AutomixUI = {
       key = 'on' + O.track.id; h += this.card(O.id, O.track, O.playing ? 'In onda' : 'In pausa', 'now');
       const p = am.plan, nt = O.other.track;
       if (p && O.a && nt) {
-        const left = Math.max(0, O.timeAtPos(O.posOfBeat(am.prepBeat(p))) - now), ent = nt.entry || 'auto', tk = O.track.id + '>' + nt.id;
+        const left = Math.max(0, O.timeAtPos(O.posOfBeat(am.prepBeat(p))) - now), ent = am.entryOf(nt), tk = O.track.id + '>' + nt.id;
         if (!this.wait || this.wait.k !== tk || left > this.wait.max) this.wait = { k: tk, max: left };
         prog = this.wait.max ? 1 - left / this.wait.max : 1; txt = fmtDur(left); key = 'on' + tk;
         h += this.bar(O.id) + this.card(O.other.id, nt, `${p.iBpm.toFixed(0)} BPM · ${p.keyLabel}`, 'next') +
