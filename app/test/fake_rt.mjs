@@ -13,6 +13,7 @@ const files = {
   '/app': 'app/dist/index.html', '/t': 'site/public/t.html', '/link.js': 'app/src/link.js', '/logo.svg': 'site/public/logo.svg',
 };
 const srv = http.createServer((q, r) => {
+  if (q.url.startsWith('/ctl?')) { ctl(new URL(q.url, 'http://x').searchParams); return r.end('ok'); }
   const u = q.url.split('?')[0].split('#')[0];
   const f = files[u] || (u.startsWith('/fonts/') || u.startsWith('/icons/') ? 'site/public' + u : null);
   if (!f) { r.writeHead(404); return r.end('no'); }
@@ -22,12 +23,27 @@ const srv = http.createServer((q, r) => {
 });
 const wss = new WS.WebSocketServer({ server: srv, path: '/socket' });
 const topics = new Map(); // topic -> Map(ws -> {key, meta, jref})
-let stats = { msgs: 0 };
+let stats = { msgs: 0 }, nref = 1;
+// Guasti a comando, per provare il telefono che torna dalla home (role = phone|host):
+//   /ctl?cut=ROLE     chiude i collegamenti di quel ruolo (il sistema ha chiuso la rete della pagina)
+//   /ctl?zombie=ROLE  li lascia aperti ma muti; l'uscita dalla stanza arriva solo dopo ZOMBIE_MS, come sul server vero
+//   /ctl?down=1|0     server irraggiungibile: rifiuta tutti
+let down = false;
+const roleOf = (ws) => { for (const m of topics.values()) { const c = m.get(ws); if (c && c.meta) return c.meta.role; } return ''; };
+function ctl(q) {
+  for (const ws of wss.clients) {
+    if (q.get('cut') === roleOf(ws) || q.get('down') === '1') ws.terminate();
+    else if (q.get('zombie') === roleOf(ws)) { ws.mute = true; setTimeout(() => { for (const t of topics.keys()) leave(ws, t); }, +process.env.ZOMBIE_MS || 4000); }
+  }
+  if (q.has('down')) down = q.get('down') === '1';
+}
 // RT_JITTER: ritardo casuale in più per ogni messaggio (andata e ritorno diversi, come su 4G)
-const out = (ws, m) => { stats.msgs++; const s = JSON.stringify(m), d = DELAY + Math.random() * JIT; d ? setTimeout(() => ws.readyState === 1 && ws.send(s), d) : ws.readyState === 1 && ws.send(s); };
-function presState(t) { const o = {}; for (const [, c] of topics.get(t) || []) if (c.meta) o[c.key] = { metas: [Object.assign({ phx_ref: 'r' + c.key }, c.meta)] }; return o; }
+const out = (ws, m) => { if (ws.mute) return; stats.msgs++; const s = JSON.stringify(m), d = DELAY + Math.random() * JIT; d ? setTimeout(() => ws.readyState === 1 && ws.send(s), d) : ws.readyState === 1 && ws.send(s); };
+function presState(t) { const o = {}; for (const [, c] of topics.get(t) || []) if (c.meta) o[c.key] = { metas: [...((o[c.key] || {}).metas || []), Object.assign({ phx_ref: c.ref }, c.meta)] }; return o; }
 wss.on('connection', (ws) => {
+  if (down) return ws.terminate();
   ws.on('message', (data) => {
+    if (ws.mute) return;
     let m; try { m = JSON.parse(data); } catch (e) { return; }
     const t = m.topic;
     if (m.event === 'heartbeat') return out(ws, { topic: 'phoenix', event: 'phx_reply', ref: m.ref, payload: { status: 'ok', response: {} } });
@@ -42,8 +58,10 @@ wss.on('connection', (ws) => {
     const room = topics.get(t); if (!room || !room.has(ws)) return;
     const me = room.get(ws);
     if (m.event === 'presence' && m.payload.event === 'track') {
-      me.meta = m.payload.payload;
-      for (const [w] of room) out(w, { topic: t, event: 'presence_diff', payload: { joins: { [me.key]: { metas: [Object.assign({ phx_ref: 'r' }, me.meta)] } }, leaves: {} } });
+      // come Phoenix: ogni registrazione ha il suo phx_ref; aggiornarla vuol dire "entra la nuova, esce la vecchia" nello stesso messaggio
+      const old = me.meta ? { [me.key]: { metas: [Object.assign({ phx_ref: me.ref }, me.meta)] } } : {};
+      me.meta = m.payload.payload; me.ref = 'r' + nref++;
+      for (const [w] of room) out(w, { topic: t, event: 'presence_diff', payload: { joins: { [me.key]: { metas: [Object.assign({ phx_ref: me.ref }, me.meta)] } }, leaves: old } });
       return;
     }
     if (m.event === 'broadcast') { for (const [w] of room) if (w !== ws) out(w, { topic: t, event: 'broadcast', payload: m.payload }); return; }
@@ -54,7 +72,7 @@ wss.on('connection', (ws) => {
 function leave(ws, t) {
   const room = topics.get(t); if (!room || !room.has(ws)) return;
   const me = room.get(ws); room.delete(ws);
-  if (me.meta) for (const [w] of room) out(w, { topic: t, event: 'presence_diff', payload: { joins: {}, leaves: { [me.key]: { metas: [me.meta] } } } });
+  if (me.meta) for (const [w] of room) out(w, { topic: t, event: 'presence_diff', payload: { joins: {}, leaves: { [me.key]: { metas: [Object.assign({ phx_ref: me.ref }, me.meta)] } } } });
 }
 srv.listen(PORT, '127.0.0.1', () => console.log('fake rt on', PORT));
 process.on('SIGTERM', () => { console.log('msgs', stats.msgs); process.exit(0); });
