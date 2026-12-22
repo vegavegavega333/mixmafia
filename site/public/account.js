@@ -2,7 +2,8 @@ import { sb, config, $, session, api, msg, askReset } from '/mm.js';
 
 const params = new URLSearchParams(location.search);
 let signup = params.has('signup');
-const next = params.get('next');       // es. /collega?code=...
+// es. /collega?code=... Solo pagine di questo sito: "//altro.sito" e "/\\altro.sito" porterebbero fuori appena fatto l'accesso (indirizzo intero: "/.//altro.sito" ridotto al percorso uscirebbe)
+const next = (() => { try { const u = new URL(params.get('next') || '', location.origin); return params.get('next') && u.origin === location.origin ? u.href : null; } catch { return null; } })();
 
 function authMode() {
   $('#authTitle').textContent = signup ? 'Entra in MixMafia' : 'Bentornato';
@@ -94,7 +95,7 @@ $('#resetForm').onsubmit = async (e) => {
       : 'Non riesco a salvarla adesso. Riprova tra poco.', true);
   } finally { b.disabled = false; }
 };
-$('#logout').onclick = async () => { await sb.auth.signOut(); for (const k of ['mm_device', 'mm_acc_name', 'mm_acc_avatar']) localStorage.removeItem(k); location.href = '/'; };
+$('#logout').onclick = async () => { await sb.auth.signOut(); for (const k of ['mm_device', 'mm_license', 'mm_acc_name', 'mm_acc_avatar']) localStorage.removeItem(k); location.href = '/'; };
 
 const fmt = (t) => new Date(t * 1000).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
 // "senza scadenza" oppure "per 3 mesi, fino al 21 marzo 2027"
@@ -399,7 +400,7 @@ async function show() {
   const s = await session();
   if (!s) { $('#auth').classList.remove('hidden'); $('#me').classList.add('hidden'); authMode(); if (linkMsg) { msg($('#authMsg'), linkMsg, true); linkMsg = ''; } return; }
   if (sessionStorage.getItem(RESET)) return showReset(s.user.email);
-  if (next && next.startsWith('/') && !next.startsWith('//')) { location.href = next; return; }
+  if (next) { location.href = next; return; }
   if (shown === s.user.id) return;   // l'accesso può avvisare più volte
   shown = s.user.id;
   $('#auth').classList.add('hidden'); $('#me').classList.remove('hidden');

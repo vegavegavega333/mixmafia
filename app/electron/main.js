@@ -103,8 +103,8 @@ function pollDrives(quiet) {
 }
 
 app.whenReady().then(() => {
-  // console DJ: consente l'accesso MIDI senza chiedere ogni volta
-  const allow = new Set(['midi', 'midiSysex']);
+  // console DJ: consente l'accesso MIDI senza chiedere ogni volta (e i pulsanti "Copia": codice della jam, link, scaletta)
+  const allow = new Set(['midi', 'midiSysex', 'clipboard-sanitized-write']);
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(allow.has(perm)));
   session.defaultSession.setPermissionCheckHandler((wc, perm) => allow.has(perm));
   firstScan = pollDrives(true); setInterval(pollDrives, 3000);

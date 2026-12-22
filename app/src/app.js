@@ -442,12 +442,25 @@ class Deck {
   posOfBeat(k) { return gPosOfBeat(this.a, k); }
   snap(p) { if (!this.a || !$('#quantize').checked) return p; return this.posOfBeat(Math.round(this.beatOf(p))); }
   effBpm() { return this.a ? this.a.bpm * this.rate : 0; }
+  // griglia cambiata (analisi finita, ÷2/×2, griglia importata, parti trovate): se i beat non sono più quelli l'Automix rifà i conti
+  regrid() {
+    const t = this.track, old = this.a; if (!t || !t.a) return;
+    const a = this.a = gridView(t), moved = old && (Math.abs(old.bpm - a.bpm) > 1e-6 || Math.abs(gPosOfBeat(old, 0) - gPosOfBeat(a, 0)) > 1e-3);
+    if (moved && this._amFrom != null) this._amFrom = gBeatOf(a, gPosOfBeat(old, this._amFrom));
+    this.renderOverview(); updateDeckUI(this);
+    if (!old) Automix.analyzed(this); else if (moved) Automix.replan();
+  }
+  // voce e parti del brano: si preparano poco dopo il caricamento, oppure appena finisce l'analisi se il brano non era ancora pronto
+  prep() {
+    const t = this.track, buf = this.buffer, token = this.loadToken; if (!PLAN.has('automix') || !t || !buf) return;
+    setTimeout(() => { if (token === this.loadToken && t.a) Parts.prepare(t, buf).then(() => token === this.loadToken && Stems.prepare(this)); }, 600);
+  }
   // ---- caricamento ----
   async load(t, opts = {}) {
     if (!t) return;
     if (this.playing && !opts.force && Automix.on && Automix.lead === this) { toast('Questo deck è in onda in Automix'); return false; }
     if (!opts.force && Guard.on && Guard.onAir(this)) { toast(`Il deck ${this.id} è in onda: mettilo in pausa per caricare un altro brano`); return false; }
-    const token = ++this.loadToken;
+    const token = ++this.loadToken; this.failed = null;
     this.stop();
     this.el.querySelector('.title').textContent = 'Caricamento…';
     if (t.lazy) prepTrack(t);
@@ -464,17 +477,20 @@ class Deck {
       this.ch.resetAuto();
       this.ch.setStems(1, 1); setStemUI(this, 1, 1); // un brano nuovo parte sempre intero, con voce e base
       this.setRate(1);
-      if (PLAN.has('automix')) setTimeout(() => { if (token === this.loadToken) Parts.prepare(t, buf).then(() => token === this.loadToken && Stems.prepare(this)); }, 600);
+      this.prep();
       this.renderOverview(); { const ov = this.el.querySelector('canvas'); if (ov) { ov.classList.remove('swap'); void ov.offsetWidth; ov.classList.add('swap'); } } updateDeckUI(this); renderLibraryMarks(); Mashup.refreshIfFollowing();
       t.wasPlayed = true; if (lib.view === this.id) renderLibrary();
       // brano caricato a mano sul deck libero mentre l'Automix è attivo: diventa il prossimo (in entrambe le modalità)
       if (Automix.on && !Automix.trans && !Automix._loading && Automix.lead && Automix.lead.other === this && Automix.lead.playing) setTimeout(() => { if (Automix.on && !Automix.trans && this.track === t) Automix.prepareNext(t); }, 0);
       // cambiato il brano in onda mentre l'Automix era in pausa: il piano di prima non vale più
-      else if (Automix.on && !Automix.trans && !Automix._loading && Automix.lead === this) { this._amFrom = this.beatOf(this.pausedPos); Automix.plan = null; if (this.a) Automix.prepareNext(this.other.track || null); }
+      else if (Automix.on && !Automix.trans && !Automix._loading && Automix.lead === this) { this._amFrom = this.a ? this.beatOf(this.pausedPos) : null; Automix.plan = null; if (this.a) Automix.prepareNext(this.other.track || null); }
       return true;
     } catch (e) {
       console.error(e); toast('Impossibile leggere ' + t.name + ' (formato non supportato?)');
-      this.el.querySelector('.title').textContent = '—'; return false;
+      if (token !== this.loadToken) return false;
+      this.failed = t; updateDeckUI(this); // resta il brano di prima: il deck deve dire quello che suona davvero
+      if (Automix.on && !Automix.trans && !Automix._loading && !Automix.plan && Automix.lead && Automix.lead.other === this) Automix.prepareNext();
+      return false;
     }
   }
   eject() { this.stop(); this.track = null; this.a = null; this.buffer = null; this.overviewImg = null; updateDeckUI(this); renderLibraryMarks(); }
@@ -644,9 +660,11 @@ function gBeatOf(a, p) {
   let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (bt[m] <= p) lo = m; else hi = m; }
   return lo + (p - bt[lo]) / (bt[lo + 1] - bt[lo]);
 }
+// valori calcolati sulla griglia di prima (drop, genere, cassa dritta): con una griglia diversa si rifanno
+const FRESH = { _drop: null, _genre: null, _ff: null };
 function baseGrid(t) {
   const a = t.a, g = t.grid; if (!a || !g || !(g.bpm > 0) || Math.abs(g.bpm / a.bpm - 1) > 0.03) return a;
-  const bl = 60 / g.bpm; return Object.assign({}, a, { bpm: g.bpm, beatLen: bl, firstBeat: g.first + Math.round((a.firstBeat - g.first) / bl) * bl, imported: true, beatTimes: null });
+  const bl = 60 / g.bpm; return Object.assign({}, a, { bpm: g.bpm, beatLen: bl, firstBeat: g.first + Math.round((a.firstBeat - g.first) / bl) * bl, imported: true, beatTimes: null }, FRESH);
 }
 function gridView(t) { return withParts(gridBase(t), t); }
 // parti del brano (Parts): i cambi di sezione cadono sulle battute della griglia. Quando sono d'accordo fra loro (60% del peso, almeno 3)
@@ -662,9 +680,11 @@ function withParts(a, t) {
 function gridBase(t) {
   const a = baseGrid(t), f = t.bpmMult || 1;
   if (f === 1) return a;
-  const sc = (k) => f > 1 ? k * 2 : Math.floor(k / 2);
-  return Object.assign({}, a, {
-    bpm: a.bpm * f, beatLen: a.beatLen / f, nBeats: Math.floor(a.nBeats * f), beatTimes: null,
+  const sc = (k) => f > 1 ? k * 2 : Math.floor(k / 2), nBeats = Math.floor(a.nBeats * f), lb = a.lowBeats;
+  return Object.assign({}, a, FRESH, {
+    bpm: a.bpm * f, beatLen: a.beatLen / f, nBeats, beatTimes: null,
+    // i bassi sono un valore per beat: cambiano passo insieme alla griglia
+    lowBeats: lb && Uint8Array.from({ length: nBeats }, (_, k) => f > 1 ? lb[k >> 1] : Math.max(lb[k * 2], lb[k * 2 + 1] || 0)),
     barOffset: f > 1 ? (a.barOffset * 2) % 4 : 0, phraseOffset: f > 1 ? (a.phraseOffset * 2) % 32 : Math.floor(a.phraseOffset / 2),
     introEnd: sc(a.introEnd), outroStart: sc(a.outroStart), mixIn: sc(a.mixIn), lastSoundBeat: sc(a.lastSoundBeat), firstSoundBeat: sc(a.firstSoundBeat),
     phrases: a.phrases.map(p => Object.assign({}, p, { beat: sc(p.beat) }))
@@ -1290,7 +1310,7 @@ const DJImport = {
   }
 };
 function saveTrackMeta(t) { DB.put('meta', t.key, { bpmMult: t.bpmMult || 1, hot: t.hot || null, cue: t.cue != null ? t.cue : null, grid: t.grid || null }); }
-function refreshGrid(t) { for (const d of [decks.A, decks.B]) if (d.track === t && t.a) { d.a = gridView(t); d.renderOverview(); updateDeckUI(d); } }
+function refreshGrid(t) { for (const d of [decks.A, decks.B]) if (d.track === t) d.regrid(); }
 // ---------- Engine DJ (Denon): database m.db (SQLite) letto direttamente, senza librerie ----------
 // Lettore SQLite minimo in sola lettura: pagine b-tree delle tabelle, record, pagine di overflow.
 const SQLiteRO = {
@@ -1521,7 +1541,7 @@ const Analyzer = {
       r.minBpm = opts.minBpm;
       t.a = r; t.status = 'pronto';
       DB.put('ana', t.key, r);
-      for (const d of [decks.A, decks.B]) if (d.track === t) { d.a = gridView(t); d.renderOverview(); updateDeckUI(d); }
+      for (const d of [decks.A, decks.B]) if (d.track === t) { d.regrid(); d.prep(); }
     } catch (e) { console.error(e); t.status = 'errore'; }
     this._done = (this._done || 0) + 1; renderRow(t); Playlists.analyzed(t); updateCounts(); Mashup.refreshIfFollowing();
   }
@@ -1602,8 +1622,8 @@ const LibCovers = {
     if (this.busy) return; this.busy = true;
     while (this.q.length) {
       const tr = this.q.shift(); if (!tr.isConnected) continue;
-      const t = lib.tracks.find(x => x.id === +tr.dataset.id); if (!t || t.cover !== undefined) continue;
-      let u = null; try { u = await Cover.get(t); } catch (e) { }
+      const t = lib.tracks.find(x => x.id === +tr.dataset.id); if (!t) continue;
+      let u = t.cover; if (u === undefined) try { u = await Cover.get(t); } catch (e) { }
       const c = tr.querySelector('.cov'); if (u && c) { c.classList.remove('none'); c.style.backgroundImage = `url('${u}')`; }
     }
     this.busy = false;
@@ -1789,7 +1809,7 @@ const FAST_POOLS = {
 const CUT_STYLES = ['slam', 'silence', 'echo', 'looproll', 'backspin', 'brake', 'roll', 'scratch', 'filter', 'reverb'];
 const Automix = {
   fxChoice: 'looproll', oneShot: false, lastStyle: null,
-  on: false, queue: [], lead: null, plan: null, trans: null, timer: null, played: new Set(), firstMix: false,
+  on: false, queue: [], lead: null, plan: null, trans: null, timer: null, played: new Set(), broken: new Set(), firstMix: false,
   get L() { const v = $('#amLen').value; return v === 'auto' ? 'auto' : +v; },
   // drop del brano guardando i bassi nella wave: la prima battuta in cui i bassi entrano pieni (e prima erano bassi),
   // vicino alla fine dell'intro stimata a frasi. Precisione al beat (allineato alla battuta).
@@ -1955,7 +1975,7 @@ const Automix = {
     }
     if (nextTrack) next = nextTrack;
     if (!lead.a) { toast('Il brano non è ancora analizzato, riprova tra qualche secondo'); return; }
-    this.on = true; this.oneShot = false; this.firstMix = true; this.ui(true);
+    this.on = true; this.oneShot = false; this.firstMix = true; this.broken.clear(); this.ui(true);
     for (const id of ['A', 'B']) { mixerSet(id, 'low', 0); mixerSet(id, 'filter', 0); mixerSet(id, 'fader', 0.85); }
     setXfader(0.5);
     lead.syncOn = false; lead.ch.resetAuto(); lead.other.ch.resetAuto();
@@ -1990,21 +2010,35 @@ const Automix = {
     if (!t) {
       t = this.queue[0];
       if (t) { this.queue.shift(); this.renderQueue(); }
-      else t = this.pickNext(O.track, new Set([...this.played, O.track.id]));
+      else t = this.pickNext(O.track, new Set([...this.played, ...this.broken, O.track.id]));
     }
     if (!t) { this.status('Nessun altro brano da mixare: questo resta in onda fino alla fine. Aggiungi brani in coda per continuare.'); return; }
     // non ancora analizzato e il brano in onda sta per finire: meglio un altro già pronto che il silenzio
     if (!t.a && O.playing && (O.buffer.duration - O.pos) / O.rate < 30) {
-      const i = this.queue.findIndex(x => x.a), alt = i >= 0 ? this.queue.splice(i, 1)[0] : this.pickNext(O.track, new Set([...this.played, O.track.id]));
+      const i = this.queue.findIndex(x => x.a), alt = i >= 0 ? this.queue.splice(i, 1)[0] : this.pickNext(O.track, new Set([...this.played, ...this.broken, O.track.id]));
       if (alt) { this.queue.unshift(t); this.renderQueue(); t = alt; }
     }
     if (!t.a) { this.status('Il prossimo brano è ancora in analisi…'); Analyzer.bump(t); this._wait = true; this.queue.unshift(t); setTimeout(() => this.on && gen === this._gen && !this.plan && !this.trans && this.prepareNext(), 1500); return; }
     if (!(I.track === t && I.buffer)) { this._loading = true; let ok = false; try { ok = await I.load(t, { force: true }); } finally { if (gen === this._gen) this._loading = false; }
       if (gen !== this._gen || !this.on) return; // nel frattempo è cambiato il prossimo brano, o l'Automix è stato spento
-      if (!ok) return this.prepareNext(); }
+      // il DJ sta caricando lui un altro brano su quel deck: vale il suo, appena è pronto
+      if (!ok && I.failed !== t) return;
+      // file che non si legge più (chiavetta staccata): non si riprova all'infinito, si passa oltre
+      if (!ok) { this.broken.add(t.id); return this.prepareNext(); } }
     I.stop(); I.rateNow = 1; I.setRate(1); I.ch.resetAuto(); I.ch.autoGain.gain.setValueAtTime(0, ctx.currentTime); I.syncOn = false; I.loop = null;
     this.plan = this.makePlan(O, I, $('#amPoint').value || 'smart');
     this.status();
+  },
+  // comandi o griglia cambiati con il passaggio già pronto: si rifanno i conti tenendo l'uscita scelta e, se non è cambiato, lo stesso switch
+  replan(newStyle) {
+    const O = this.lead, p = this.plan; if (!this.on || !p || this.trans || !O || !O.a || !O.other.a) return;
+    const now = p.mode === 'now', sel = newStyle ? null : p.sel === 'random' ? p.style : p.sel;
+    this.plan = this.makePlan(O, O.other, now ? 'now' : $('#amPoint').value || 'smart', sel, now && p.wait); this.status();
+  },
+  // analisi arrivata per un brano messo in onda ad Automix in pausa: adesso si può scegliere il prossimo
+  analyzed(d) {
+    if (!this.on || this.trans || this.plan || this._loading || this.lead !== d || d._amFrom != null) return;
+    d._amFrom = d.beatOf(d.playing ? d.pos : d.pausedPos); this.prepareNext(d.other.track || null);
   },
   // le parti del brano sono appena arrivate: se il passaggio non è vicino si riprogramma
   partsReady(t) {
@@ -2233,7 +2267,7 @@ const Automix = {
       if (ent === 'intro') where += ' · intro fusa';
     }
     return { m, L, R, E: 0, genre, inBeat, land, loopIn, far,
-      rO, mult: t.mult, oBpm, iBpm: b.bpm, diff, style, kind: f.kind, where, keyLabel: kr.label, mode, sel, ib: ent === 'intro' && !loopIn, pace, drop };
+      rO, mult: t.mult, oBpm, iBpm: b.bpm, diff, style, kind: f.kind, where, keyLabel: kr.label, mode, sel, wait: !!wait, ib: ent === 'intro' && !loopIn, pace, drop };
   },
   mixNow() {
     if (!this.on) { toast('Avvia prima l\'Automix'); return; }
@@ -2567,8 +2601,7 @@ function setNextEntry(ent) {
   const t = O.other.track;
   if (ent === 'cue') { if (!(t.hot && t.hot[0] != null)) { toast('Imposta prima l\'hot cue 1 su questo brano'); return; } t.entry = ent; }
   else { Automix.entry = ent; delete t.entry; }
-  if (Automix.plan && !Automix.trans) Automix.plan = Automix.makePlan(O, O.other, Automix.plan.mode, Automix.plan.sel === 'random' ? Automix.plan.style : Automix.plan.sel);
-  Automix.status();
+  Automix.replan(); Automix.status();
 }
 // ======================= UI deck =======================
 function deckHtmlBind(d) {
@@ -2622,7 +2655,7 @@ function deckHtmlBind(d) {
 function setMult(d, f) {
   if (!d.track || !d.track.a) return;
   const t = d.track; const cur = t.bpmMult || 1; t.bpmMult = clamp(cur * f, 0.5, 2);
-  saveTrackMeta(t); d.a = gridView(t); d.renderOverview(); updateDeckUI(d); renderRow(t); Info.render(lib.sel);
+  saveTrackMeta(t); refreshGrid(t); renderRow(t); Info.render(lib.sel);
 }
 function updateDeckUI(d) {
   const el = d.el, t = d.track;
@@ -3699,7 +3732,9 @@ function init() {
   $('#fileInput').onchange = (e) => { addFiles(e.target.files); e.target.value = ''; };
   $('#folderInput').onchange = (e) => { addFiles(e.target.files); e.target.value = ''; };
   $('#search').oninput = (e) => { lib.q = e.target.value; renderLibrary(); };
-  $('#bpmRange').onchange = () => { lib.tracks.forEach(t => { if (t.lazy) return; t.a = null; Analyzer.enqueue(t); }); toast('Rianalisi con il nuovo intervallo BPM'); };
+  // intervallo BPM ricordato: tornando a 80–160 a ogni apertura, chi ne usa un altro rianalizzava tutta la libreria ogni volta
+  try { const v = localStorage.mmBpmRange; if (v && [...$('#bpmRange').options].some(o => o.value === v)) $('#bpmRange').value = v; } catch (e) { }
+  $('#bpmRange').onchange = () => { try { localStorage.mmBpmRange = $('#bpmRange').value; } catch (e) { } lib.tracks.forEach(t => { if (t.lazy) return; t.a = null; Analyzer.enqueue(t); }); toast('Rianalisi con il nuovo intervallo BPM'); };
   $$('th[data-sort]').forEach(th => th.onclick = () => sortLib(th.dataset.sort));
   const libEl = $('#lib');
   libEl.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); libEl.classList.add('drag'); } });
@@ -3739,7 +3774,7 @@ function init() {
   $('#fxUse').onclick = () => { $('#amSwitch').value = Automix.fxChoice; $('#amSwitch').onchange(); toast('Automix: userà sempre "' + STYLE_NAMES[Automix.fxChoice] + '" finché non rimetti Casuale'); };
   { const ck = $('#amAuto'), lb = $('#amAutoLbl'); ck.onchange = () => { lb.textContent = ck.checked ? 'completo' : 'parziale'; if (Automix.on && !Automix.plan && !Automix.trans) Automix.prepareNext(); }; }
   $('#amSwitch').innerHTML = '<option value="random">Casuale</option><option value="auto">Scelto dall\'Automix</option>' + FX.map(f => `<option value="${f.id}">${f.name}</option>`).join('');
-  $('#amSwitch').onchange = () => { if (Automix.on && Automix.plan && Automix.lead && !Automix.trans) Automix.plan = Automix.makePlan(Automix.lead, Automix.lead.other, Automix.plan.mode); Automix.status(); };
+  $('#amSwitch').onchange = () => { Automix.replan(true); Automix.status(); };
   // viste
   $$('#viewSeg button').forEach(b => b.onclick = () => { document.body.classList.toggle('browse', b.dataset.view === 'browse'); $$('#viewSeg button').forEach(x => x.classList.toggle('on', x === b)); setTimeout(() => { decks.A.renderOverview(); decks.B.renderOverview(); }, 50); });
   Playlists.bind();
@@ -3752,15 +3787,14 @@ function init() {
   });
   $('#infoBody').addEventListener('click', (e) => {
     const m = e.target.dataset.mult; if (!m || !lib.sel) return;
-    const t = lib.sel; t.bpmMult = +m; saveTrackMeta(t); renderRow(t); Info.render(t);
-    for (const d of [decks.A, decks.B]) if (d.track === t) { d.a = gridView(t); d.renderOverview(); updateDeckUI(d); }
+    const t = lib.sel; t.bpmMult = +m; saveTrackMeta(t); renderRow(t); Info.render(t); refreshGrid(t);
   });
   AutomixUI.init();
   $('#amToggle').onclick = () => Automix.toggle();
   $('#amNow').onclick = () => Automix.mixNow();
   $('#amFill').onclick = () => Automix.fill();
   $('#amClear').onclick = () => Automix.clear();
-  $('#amLen').onchange = () => { if (Automix.on && Automix.plan && Automix.lead) Automix.plan = Automix.makePlan(Automix.lead, Automix.lead.other); };
+  for (const id of ['#amLen', '#amPoint', '#amPace']) $(id).onchange = () => Automix.replan();
   $('#amState').addEventListener('click', (e) => { const b = e.target.closest('[data-ent]'); if (b) setNextEntry(b.dataset.ent); });
   $('#queue').addEventListener('click', (e) => { if (e.target.dataset.qe != null) { const t = Automix.queue[+e.target.dataset.qe]; t.entry = nextEntry(t.entry); Automix.renderQueue(); return; } const qa = e.target.dataset.qa, i = +e.target.dataset.i; if (qa === 'up') Automix.move(i, -1); if (qa === 'down') Automix.move(i, 1); if (qa === 'rm') Automix.remove(i); });
   $('#zoomIn').onclick = () => { zoomSec = Math.max(2, zoomSec / 1.5); };
@@ -3776,7 +3810,7 @@ function init() {
   $('#coachBtn').classList.toggle('on', Coach.on); $('#coachBtn').onclick = () => Coach.toggle();
   $('#helpClose').onclick = () => $('#help').hidden = true;
   document.addEventListener('keydown', (e) => {
-    if (e.target.matches('input[type=search],input[type=text],select')) return;
+    if (e.target.matches('input[type=search],input[type=text],input:not([type]),select,textarea')) return;
     if (e.code === 'Space' && e.target.matches('button')) e.target.blur();
     const k = e.key.toLowerCase();
     if (e.code === 'Space') {

@@ -59,18 +59,19 @@ const Cover = {
   },
   // miniatura leggera (256 px): l'indirizzo resta in t.cover, null se il brano non ha copertina
   get(t) { return t._coverP || (t._coverP = this.read(t)); },
+  // t.cover si scrive solo alla fine: le righe disegnate mentre si legge devono sapere che la copertina sta arrivando
   async read(t) {
-    t.cover = null;
+    let u = null;
     try {
       const h = await this.bytes(t.file, 0, 12), s = this.str(h, 0, 4);
       const raw = s.startsWith('ID3') ? await this.id3(t.file, 0) : s === 'fLaC' ? await this.flac(t.file) : this.str(h, 4, 4) === 'ftyp' ? await this.mp4(t.file) : s === 'RIFF' ? await this.chunks(t.file, true) : s === 'FORM' ? await this.chunks(t.file, false) : null;
-      if (!raw || !raw.length) return null;
+      if (!raw || !raw.length) return (t.cover = null);
       const im = await createImageBitmap(new Blob([raw])), S = 256, c = document.createElement('canvas'); c.width = c.height = S;
       const k = Math.min(im.width, im.height); c.getContext('2d').drawImage(im, (im.width - k) / 2, (im.height - k) / 2, k, k, 0, 0, S, S); im.close();
       const bl = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.86));
-      t.cover = bl ? URL.createObjectURL(bl) : null;
+      u = bl ? URL.createObjectURL(bl) : null;
     } catch (e) { /* copertina illeggibile: resta il disco liscio */ }
-    return t.cover;
+    return (t.cover = u);
   }
 };
 

@@ -54,6 +54,7 @@ const API = 'https://tvqrqhqhebqvltjiulwx.supabase.co/functions/v1/requests';   
 const code = (location.pathname.match(/\/r\/([A-Za-z0-9]+)/) || [])[1] || new URLSearchParams(location.search).get('c') || '';
 let client = localStorage.getItem('mm_req_client');
 if (!client) { client = Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, '0')).join(''); localStorage.setItem('mm_req_client', client); }
+let paused = false;
 const LABEL = { new: 'In attesa', queued: 'In scaletta', played: 'Suonata!', rejected: 'Non stasera' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 async function api(action, data) {
@@ -70,7 +71,7 @@ async function load() {
     const j = await api('info');
     $('#main').classList.remove('hidden');
     $('#evt').textContent = j.title || '';
-    $('#send').disabled = !!j.paused;
+    $('#send').disabled = paused = !!j.paused;
     if (j.paused) msg('Il DJ al momento non accetta richieste. Riprova tra poco.');
     else if ($('#m').textContent.startsWith('Il DJ al momento')) msg('');
     $('#mineBox').hidden = !j.mine.length;
@@ -89,7 +90,7 @@ $('#f').onsubmit = async (e) => {
     $('#title').value = ''; $('#artist').value = '';
     await load();
   } catch (e2) { msg(e2.message, true); }
-  $('#send').disabled = false;
+  $('#send').disabled = paused;
 };
 $('#open').onclick = async (e) => {
   const b = e.target.closest('.vote'); if (!b || b.disabled) return;

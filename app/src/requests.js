@@ -198,7 +198,8 @@ const Requests = (() => {
     if ((a === 'A' || a === 'B') && m) {
       const d = decks[a];
       if (d.playing) return toast('Il deck ' + a + ' sta suonando');
-      await d.load(m.t); setFocusDeck(d); return mark(r, 'queued');
+      if (!await d.load(m.t)) return; // brano non caricato: per il pubblico resta in attesa
+      setFocusDeck(d); return mark(r, 'queued');
     }
     if (a === 'find') { const s = $('#search'); s.value = r.title; lib.q = r.title; renderLibrary(); s.focus(); return; }
     if (a === 'played' || a === 'rejected' || a === 'new') return mark(r, a);
@@ -225,12 +226,13 @@ const Requests = (() => {
     S = null; reqs = []; localStorage.removeItem(K.title); save(); stop(); render(); badge();
   }
   async function poll() {
-    if (!S) return;
+    const s = S; if (!s) return;
     try {
-      const j = await call('list', { dj_key: S.dj_key });
+      const j = await call('list', { dj_key: s.dj_key }); if (S !== s) return; // serata chiusa o cambiata mentre arrivava la risposta
       reqs = j.requests || []; S.paused = !!j.paused; lastErr = '';
       autoPlayed();
     } catch (e) {
+      if (S !== s) return;
       if (e.status === 404 || e.status === 410) { S = null; reqs = []; save(); stop(); lastErr = 'La serata è stata chiusa.'; }
       else lastErr = 'Connessione assente, riprovo…';
     }
