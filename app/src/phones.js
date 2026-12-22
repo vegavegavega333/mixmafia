@@ -6,7 +6,7 @@
 const Phones = {
   K: 'mmPhones', s: { mode: 'off', dev: '', devName: '', main: '', mainName: '', mix: 0.3, vol: 0.7 }, cue: { A: false, B: false },
   n: null, devs: [], live: false, why: '', want: null, layout: 'st', extra: [], el: null, elDev: '', pk: null, timer: null, box: null,
-  ICON: '<svg class="hpi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 13.5V12a7.5 7.5 0 0 1 15 0v1.5"/><rect class="cl" x="3" y="13" width="4.6" height="7" rx="2" fill="currentColor"/><rect class="cr" x="16.4" y="13" width="4.6" height="7" rx="2" fill="currentColor"/></svg>',
+  ICON: '<svg class="hpi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 13.5V12a7.5 7.5 0 0 1 15 0v1.5"/><rect class="pl" x="3" y="13" width="4.6" height="7" rx="2" fill="currentColor"/><rect class="pr" x="16.4" y="13" width="4.6" height="7" rx="2" fill="currentColor"/></svg>',
   MAIN0: 'Quelle del computer',
 
   init() {
@@ -174,6 +174,8 @@ const Phones = {
     removeEventListener('pointerdown', this._out, true); removeEventListener('resize', this._rs); $('#hpBtn').setAttribute('aria-expanded', 'false'); m.classList.add('bye'); setTimeout(() => m.remove(), 150);
   },
   mix(v) { this.s.mix = Math.round(clamp(v, 0, 1) * 100) / 100; this.levels(); this.save(); },
+  // manopole della console: si muovono anche col riquadro chiuso
+  knob(k, v) { v = Math.round(clamp(v, 0, 1) * 100) / 100; if (v === this.s[k]) return; this.s[k] = v; this.levels(); this.save(); },
   menuOut() {
     if (!this.box) return; const a = this.box.querySelector('[data-hp=out]'), s = this.s, m = this.mainDev(), o = this.outs();
     const list = [['off', 'Nessuna'], ...o.filter((d) => !m || d.deviceId !== m.deviceId).map((d) => ['d:' + d.deviceId, d.label || 'Uscita senza nome'])];

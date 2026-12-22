@@ -3946,6 +3946,7 @@ function init() {
   Settings.init(); SetHistory.bind(); Usb.init(); Phones.init();
   { const q = $('#quantize'), setQ = (on) => { q.checked = on; q.classList.toggle('on', on); q.setAttribute('aria-pressed', on); localStorage.setItem('mmQuantize', on ? '1' : '0'); }; setQ(localStorage.getItem('mmQuantize') !== '0'); q.onclick = () => setQ(!q.checked); }
   $('#coachBtn').classList.toggle('on', Coach.on); $('#coachBtn').onclick = () => Coach.toggle();
+  Tidy.init();
   $('#helpClose').onclick = () => $('#help').hidden = true;
   document.addEventListener('keydown', (e) => {
     if (e.target.matches('input[type=search],input[type=text],input:not([type]),select,textarea')) return;
@@ -4008,7 +4009,7 @@ function markLiveDeck() {
   document.body.classList.toggle('has-live', !!d);
 }
 function selectTrack(t) { lib.sel = t; renderLibraryMarks(); Mashup.show(t); Info.render(t); }
-function showTab(name) { $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name)); $$('.tabbody').forEach(b => b.hidden = b.id !== 'tab-' + name); if (name === 'mashup') Mashup.render(); if (name === 'info') Info.render(lib.sel); }
+function showTab(name) { name = { info: 'mashup', midi: 'connect' }[name] || name; if (Tidy.midi) Tidy.midi.hidden = name !== 'connect'; $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name)); $$('.tabbody').forEach(b => b.hidden = b.id !== 'tab-' + name); if (name === 'mashup') { Mashup.render(); Info.render(lib.sel || Mashup.shown); } }
 
 /*__MIDI__*/
 init();

@@ -8,7 +8,7 @@ await p.goto('file://'+path.resolve(__dirname,'../dist/index.html'));
 await (await p.$('#fileInput')).uploadFile('/tmp/sim/a_house1.wav','/tmp/sim/a_house2.wav');
 await p.waitForFunction(()=>__dj.lib.tracks.length===2&&__dj.lib.tracks.every(t=>t.status==='pronto'),{timeout:60000});
 await p.evaluate(async()=>{await __dj.decks.A.load(__dj.lib.tracks[0]);await __dj.decks.B.load(__dj.lib.tracks[1]);});
-await p.click('[data-tab="midi"]');await sleep(100);await p.click('#midiOn');await sleep(300);
+await p.click('[data-tab="connect"]'); await p.click('.cn-midi summary');await sleep(100);await p.click('#midiOn');await sleep(300);
 const r=await p.evaluate(async()=>{
   const sleep=ms=>new Promise(r=>setTimeout(r,ms)), A=__dj.decks.A, B=__dj.decks.B, out={};
   window.__lt=[];new PerformanceObserver(l=>{for(const e of l.getEntries())__lt.push(e.duration)}).observe({entryTypes:['longtask']});

@@ -47,6 +47,10 @@ const DIR = process.argv[2] || '/tmp/sim', sleep = (ms) => new Promise((r) => se
   r = await p.evaluate(() => [!!P.pk, __dj.decks.B.playing]); ok('allo switch in cuffia c\'è il deck vero', !r[0] && r[1], r);
   // comando dalla console e memoria delle scelte
   r = await p.evaluate(() => { P.toggle('B', false); const M = __dj.Midi; M.maps.set('L:X|144|1', { a: 'pfl', d: 'B' }); const i = { name: 'X', preset: null, echo: new Map(), led: new Map() }; M.onMsg(i, [144, 1, 127]); M.onMsg(i, [144, 1, 0]); return [P.cue.B, M.lit('pfl', __dj.decks.B)]; }); ok('tasto cuffia della console e sua luce', r[0] && r[1], r);
+  r = await p.evaluate(async () => { P.close(); const M = __dj.Midi, i = { name: 'X', preset: null, echo: new Map(), led: new Map() }; M.maps.set('L:X|176|5', { a: 'hpvol', d: null }); M.maps.set('L:X|176|6', { a: 'hpmix', d: null }); P.open();
+    for (const [n, from, to] of [[5, 0, 127], [6, 127, 0]]) for (let v = from; from < to ? v <= to : v >= to; v += from < to ? 1 : -1) M.onMsg(i, [176, n, v]); await new Promise((r) => setTimeout(r, 200));
+    const o = [P.s.vol, P.s.mix, +P.box.querySelector('[data-hp=vol]').value, +P.box.querySelector('[data-hp=mix]').value, P.n.out.gain.value, P.n.mas.gain.value]; P.close(); return o; });
+  ok('console: volume e bilanciamento della cuffia, visibili nel riquadro', r[0] === 1 && r[1] === 0 && r[2] === 1 && r[3] === 0 && r[4] > 0.95 && r[5] < 0.05, r);
   p.on('dialog', (d) => d.accept()); await p.evaluate(() => { P.mix(0.4); __dj.Automix.stop(); __dj.decks.A.pause(); __dj.decks.B.pause(); }); await p.reload(); await p.waitForFunction(() => window.__dj && __dj.Phones.live, null, { timeout: 15000 });
   r = await p.evaluate(() => [__dj.Phones.s.mode, __dj.Phones.s.mix, __dj.Phones.cue]); ok('alla riapertura uscita e bilanciamento restano, i tasti ripartono spenti', r[0] === 'dev' && r[1] === 0.4 && !r[2].A && !r[2].B, r);
   ok('nessun errore JS', !errs.length, errs.slice(0, 3));
