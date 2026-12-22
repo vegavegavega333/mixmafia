@@ -55,7 +55,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const img = new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/jpeg'))).arrayBuffer()), n = img.length + 14, S = (s) => [...s].map((x) => x.charCodeAt(0));
     const be = (x) => [x >>> 24, (x >> 16) & 255, (x >> 8) & 255, x & 255], sync = (x) => [(x >> 21) & 127, (x >> 14) & 127, (x >> 7) & 127, x & 127];
     const f = new File([new Uint8Array([...S('ID3'), 3, 0, 0, ...sync(n + 10), ...S('APIC'), ...be(n), 0, 0, 0, ...S('image/jpeg'), 0, 3, 0, ...img])], 'x.mp3');
-    const t = __dj.lib.tracks[1]; t.file = Object.assign(f, {}); t._coverP = null; delete t.cover;
+    const t = __dj.lib.tracks[1]; window.__f1 = window.__f1 || t.file; t.file = Object.assign(f, {}); t._coverP = null; delete t.cover;
     const w = __dj.Cover.get(t); __dj.setLibView('all'); const u = await w; await new Promise((r) => setTimeout(r, 400));
     return { u: !!u, bg: document.querySelector(`#libBody tr[data-id="${t.id}"] .cov`).style.backgroundImage.length > 0 };
   });
@@ -106,7 +106,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // 11. brano non ancora analizzato messo in onda ad Automix in pausa: quando l'analisi arriva il set riprende
   r = await p.evaluate(async () => {
-    const { Automix: M, lib, decks, Analyzer } = __dj, [t0, t1, t2] = lib.tracks; await decks.A.load(t0); await decks.B.load(t1); await M.start(); decks.A.pause();
+    const { Automix: M, lib, decks, Analyzer } = __dj, [t0, t1, t2] = lib.tracks; if (window.__f1) t1.file = __f1; await decks.A.load(t0); await decks.B.load(t1); await M.start(); decks.A.pause();
     const was = t2.a; t2.a = null; const res = await decks.A.load(t2); const plan0 = !!M.plan; t2.status = 'x'; Analyzer.enqueue(t2);
     for (let i = 0; i < 100 && !M.plan; i++) await new Promise((r) => setTimeout(r, 100)); const o = { res, plan0, plan: !!M.plan, on: M.on }; t2.a = t2.a || was; M.stop(); decks.A.stop(); decks.B.stop(); return o;
   });
@@ -114,7 +114,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // 12. chiavetta staccata: i brani che non si leggono più si saltano, senza riprovare all'infinito
   r = await p.evaluate(async () => {
-    const { Automix: M, lib, decks } = __dj, keep = lib.tracks.slice(), t0 = keep[0], gone = [1, 2, 3].map((i) => Object.assign({}, keep[1], { id: 900 + i, key: 'via' + i, title: 'Via ' + i, file: { arrayBuffer: () => Promise.reject(new Error('staccata')), slice: () => ({ arrayBuffer: () => Promise.reject(new Error('staccata')) }) } }));
+    const { Automix: M, lib, decks } = __dj, keep = lib.tracks.slice(), t0 = keep[0], gone = [1, 2, 3].map((i) => Object.assign({}, keep[1], { id: 900 + i, _sp: null, key: 'via' + i, title: 'Via ' + i, file: { arrayBuffer: () => Promise.reject(new Error('staccata')), slice: () => ({ arrayBuffer: () => Promise.reject(new Error('staccata')) }) } }));
     lib.tracks = [t0, ...gone]; M.clear(); M.played.clear(); decks.B.eject(); await decks.A.load(t0); let n = 0; const o = decks.B.load; decks.B.load = function (...a) { if (++n > 40) return new Promise(() => {}); return o.apply(this, a); };
     M.start(); await new Promise((r) => setTimeout(r, 1500)); const res = { n, msg: document.querySelector('#amState').textContent.slice(0, 40) }; delete decks.B.load; M.stop(); decks.A.stop(); lib.tracks = keep; M._gen++; M._loading = false; return res;
   });

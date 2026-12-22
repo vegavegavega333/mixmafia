@@ -194,7 +194,7 @@ const Remote = {
     if (w.length) list = list.filter((t) => { const s = (t.title + ' ' + t.artist).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); return w.every((x) => s.includes(x)); });
     else if (cur && cur.a) {
       const used = new Set([...Automix.played, ...Automix.queue.map((t) => t.id), decks.A.track && decks.A.track.id, decks.B.track && decks.B.track.id]);
-      list = list.filter((t) => t.a && !used.has(t.id)).map((t) => ({ t, s: Automix.pairScore(cur, t, 0) })).sort((a, b) => b.s - a.s).map((x) => x.t);
+      const g = Same.group(Same.ids(used)); list = list.filter((t) => t.a && !used.has(t.id) && !g.has(t)).map((t) => ({ t, s: Automix.pairScore(cur, t, 0) })).sort((a, b) => b.s - a.s).map((x) => x.t);
     }
     return list.slice(0, n).map((t) => { const v = linkTrack(t); if (cur && cur.a && t.a) { const c = compat(trackView(cur), trackView(t)); v.fit = Math.round(c.score != null ? c.score * 100 : (c.key.s * 60 + Math.max(0, 1 - c.bpmDiff / 0.25) * 40)); } return v; });
   },
@@ -222,16 +222,18 @@ const Remote = {
           const d = decks[p.d], t = tr(p.id);
           if (!d || !t) { ok = false; msg = 'Brano non trovato'; break; }
           if (this.audible(d) || (Automix.trans && (Automix.trans.O === d || Automix.trans.I === d))) { ok = false; msg = `Il deck ${d.id} è in onda`; break; }
+          if (Automix.on && !Automix.oneShot && Automix.lead === d.other && Same.copy(t, d.other.track)) { ok = false; msg = 'Questa canzone è già in onda'; break; }
           const r = await d.load(t, { force: true });
           if (r === false) { ok = false; msg = 'Non caricato'; break; }
           if (Automix.on && !Automix.trans && Automix.lead === d.other) await Automix.prepareNext(t);
           msg = `Caricato su ${d.id}: ${t.title}`; break;
         }
         case 'vote': ok = Votes.answer(p.n, p.v); if (!ok) msg = 'Troppo tardi per questo switch: lo trovi nello storico sul computer'; break;
-        case 'qadd': { const t = tr(p.id); if (!t) { ok = false; break; } Automix.add(t); msg = 'In coda: ' + t.title; break; }
+        case 'qadd': { const t = tr(p.id); if (!t) { ok = false; break; } ok = Automix.add(t) !== false; msg = ok ? 'In coda: ' + t.title : 'Questa canzone c\'è già'; break; }
         case 'qnext': {
           const t = tr(p.id); if (!t) { ok = false; break; }
-          SetPath.own([t]); Automix.queue = Automix.queue.filter((x) => x !== t); Automix.queue.unshift(t); Analyzer.bump(t); Automix.renderQueue();
+          if (Automix.on && !Automix.trans && Automix.lead && Same.copy(t, Automix.lead.track)) { ok = false; msg = 'Questa canzone è già in onda'; break; }
+          SetPath.own([t]); Automix.queue = Automix.queue.filter((x) => !Same.copy(x, t)); Automix.queue.unshift(t); Analyzer.bump(t); Automix.renderQueue();
           // se l'Automix ha già preparato un altro brano sul deck libero, lo sostituisce (se non sta già mixando)
           if (Automix.on && !Automix.trans && Automix.lead && Automix.lead.other.track !== t && !Automix.lead.other.playing) { Automix.queue.shift(); await Automix.prepareNext(t); }
           msg = 'Prossimo: ' + t.title; break;
