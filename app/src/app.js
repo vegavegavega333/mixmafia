@@ -357,7 +357,8 @@ class Channel {
     this.cutFb.gain.cancelScheduledValues(now); this.cutFb.gain.setValueAtTime(0, now);
     this.cutIn.gain.cancelScheduledValues(now); this.cutIn.gain.setValueAtTime(1, now);
   }
-  level() { this.an.getFloatTimeDomainData(this.vuBuf); let m = 0; for (let i = 0; i < this.vuBuf.length; i++) m = Math.max(m, Math.abs(this.vuBuf[i])); return m; }
+  // picco adesso; in .rms resta il volume medio dello stesso pezzetto
+  level() { this.an.getFloatTimeDomainData(this.vuBuf); let m = 0, q = 0; for (let i = 0; i < this.vuBuf.length; i++) { const v = Math.abs(this.vuBuf[i]); if (v > m) m = v; q += v * v; } this.rms = Math.sqrt(q / this.vuBuf.length); return m; }
 }
 
 // ======================= Protezioni durante il set =======================
@@ -3398,7 +3399,6 @@ function setXfader(v) {
   const gA = v <= 0.5 ? 1 : Math.cos((v - 0.5) * Math.PI), gB = v >= 0.5 ? 1 : Math.cos((0.5 - v) * Math.PI);
   if (ctx) { decks.A.ch.xf.gain.setTargetAtTime(gA, ctx.currentTime, 0.01); decks.B.ch.xf.gain.setTargetAtTime(gB, ctx.currentTime, 0.01); CutWatch.note('A'); CutWatch.note('B'); }
 }
-const meterPk = { A: { v: 0 }, B: { v: 0 } };
 // colora la parte "piena" dei cursori (pitch dal centro, fader e master dal basso)
 function rangeFills() {
   for (const r of $$('input[type=range]')) {
@@ -3904,7 +3904,7 @@ function init() {
   window.addEventListener('resize', () => { decks.A.renderOverview(); decks.B.renderOverview(); });
   window.addEventListener('beforeunload', (e) => { if (decks.A.playing || decks.B.playing) { e.preventDefault(); e.returnValue = ''; } });
 
-  const LE = { waveA: $('#waveA'), waveB: $('#waveB'), vuA: $('#vuA'), vuB: $('#vuB'), pkA: $('#pkA'), pkB: $('#pkB') };
+  const LE = { waveA: $('#waveA'), waveB: $('#waveB') };
   let frame = 0, lastT = 0, lastErr = '';
   // la prossima chiamata si prenota subito: un errore in un disegno non deve fermare per sempre tutta l'interfaccia
   const loop = (t) => {
@@ -3921,21 +3921,14 @@ function init() {
       const key = d.buffer ? `${d.pos.toFixed(4)}|${d.rate}|${zoomSec}|${d.loop ? d.loop.start : ''}|${d.cue}|${d.hot.join()}|${cv.clientWidth}|${cv.clientHeight}|${d.a ? 1 : 0}|${d.track && d.track.bpmMult}|${Automix.on ? 1 : 0}|${Automix.plan ? Automix.plan.m + ':' + Automix.plan.L : ''}` : 'e' + cv.clientWidth;
       if (cv._k !== key) { cv._k = key; drawZoom(d, cv); }
     }
-    if (ctx) for (const id of ['A', 'B']) {
-      const lv = decks[id].ch.level(), db = lv > 0 ? 20 * Math.log10(lv) : -99;
-      const h = clamp((db + 48) / 48, 0, 1) * 100, pk = meterPk[id];
-      pk.v = h >= pk.v ? h : Math.max(0, pk.v - 0.6);
-      const tf = `scaleY(${(h / 100).toFixed(2)})`, vu = LE['vu' + id], pe = LE['pk' + id];
-      if (vu._t !== tf) { vu._t = tf; vu.style.transform = tf; }
-      const pb = pk.v.toFixed(0); if (pe._b !== pb) { pe._b = pb; pe.style.transform = `translateY(calc(${100 - pb}% - 2px))`; pe.classList.toggle('hot', pk.v > 87.5); }
-    }
+    Levels.tick();
     if (frame % 3 === 0) rangeFills();
     if (frame % 6 === 0) SegInd.tick();
     markLiveDeck(); Coach.tick(); SetMemory.tick(); TempoHome.tick(); MixHud.tick(); SetHistory.tick(); Hands.tick();
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; for (const x of [decks.A, decks.B]) x.el.classList.toggle('focus', x === d); }

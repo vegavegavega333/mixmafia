@@ -1,0 +1,92 @@
+// ======================= Livelli e onda del master =======================
+// Inserito da build.js dentro app.js: vede ctx, master, limiter, outBus, decks, clamp, WAVE_PAL, $.
+// Livelli: quanto ogni deck esce davvero dal programma, dopo fader, crossfader e master. Barra = volume medio, trattino = picco.
+// Il rosso si accende solo quando il limitatore sta abbassando il segnale, cioè quando si spinge troppo.
+const Levels = {
+  S: { A: { v: 0, pk: 0 }, B: { v: 0, pk: 0 } }, el: null, t: 0,
+  pct(x) { return x > 0 ? clamp((20 * Math.log10(x) + 48) / 48, 0, 1) * 100 : 0; },
+  tick() {
+    if (!ctx) return;
+    const E = this.el || (this.el = { A: [$('#vuA'), $('#pkA')], B: [$('#vuB'), $('#pkB')] }), out = master.gain.value * outBus.gain.value, hot = limiter.reduction < -1;
+    const now = performance.now(), dt = Math.min(0.1, (now - this.t) / 1000); this.t = now;
+    for (const id of ['A', 'B']) {
+      const s = this.S[id], ch = decks[id].ch, pk = ch.level() * out, rms = ch.rms * out, h = this.pct(rms);
+      s.rms = rms; s.v += (h - s.v) * (1 - Math.exp(-dt / (h > s.v ? 0.03 : 0.22))); if (s.v < 0.3) s.v = 0; // sale subito, scende con calma
+      s.pk = Math.max(this.pct(pk), s.pk - 36 * dt);
+      const [bar, tick] = E[id], tf = `scaleY(${(1 - Math.round(s.v * 0.32) / 32).toFixed(3)})`, pb = (s.pk / 2).toFixed(0) * 2, red = hot && s.pk > 80;
+      if (bar._t !== tf) { bar._t = tf; bar.style.transform = tf; }
+      if (tick._b !== pb) { tick._b = pb; tick.style.transform = `translateY(calc(${100 - pb}% - 2px))`; }
+      if (tick._h !== red) { tick._h = red; tick.classList.toggle('hot', red); }
+    }
+    MasterWave.tick(now);
+  }
+};
+
+// Onda del master, che serve a controllare il clipping: le due righe sottili sono lo 0 dB, più l'onda si avvicina più si è forti in uscita.
+// Ogni deck è un nastro di linee tra la curva dei bassi e quella del resto; dove suonano insieme i colori si fondono nel viola.
+// Il tratto diventa rosso dove il limitatore ha lavorato. Accanto c'è il picco vero degli ultimi secondi. Circa 25 disegni al secondo, fermo col silenzio.
+const MasterWave = {
+  N: 30, STEP: 85, LINES: 8, H: null, last: 0, head: 0, seq: 0, still: 0, cv: null, an: null, pk: 0, pkT: 0, red: 0,
+  reset() { const f = () => new Float32Array(this.N + 3); this.H = { A: { lo: f(), hi: f(), l: 0, h: 0 }, B: { lo: f(), hi: f(), l: 0, h: 0 }, red: f() }; },
+  // quanto è vicino allo 0 dB il picco del deck (0-1), diviso tra bassi (fino a 200 Hz) e resto
+  read(id) {
+    const s = Levels.S[id], h = this.H[id]; let lo = 0, hi = 0;
+    if (s.pk > 2) {
+      const an = decks[id].ch.an, b = this.bins || (this.bins = new Uint8Array(an.frequencyBinCount)), hz = ctx.sampleRate / 2 / b.length, k = Math.max(2, Math.round(200 / hz)), e = Math.min(b.length, Math.round(6000 / hz)); an.getByteFrequencyData(b);
+      let x = 0, y = 0; for (let i = 0; i < k; i++) x += b[i]; for (let i = k; i < e; i++) y += b[i];
+      x = x / k; y = y / (e - k) * 1.5; const m = Math.max(x, y, 1), v = clamp((s.pk - 25) / 75, 0, 1); lo = v * (x / m) ** 2; hi = v * (y / m) ** 2;
+    }
+    h.l += (lo - h.l) * 0.5; h.h += (hi - h.h) * 0.5;
+  },
+  // picco che esce davvero (deck, eco e crossfader insieme), tenuto due secondi
+  peak(now) {
+    if (!this.an) { this.an = ctx.createAnalyser(); this.an.fftSize = 1024; this.buf = new Float32Array(1024); master.connect(this.an); this.out = $('#masterPk'); }
+    this.an.getFloatTimeDomainData(this.buf); let m = 0; for (const v of this.buf) { const a = Math.abs(v); if (a > m) m = a; }
+    m *= outBus.gain.value; const lim = limiter.reduction < -1; if (lim) this.red = now;
+    if (m >= this.pk || now - this.pkT > 2000) { this.pk = m; this.pkT = now; }
+    const hot = this.red && now - this.red < 2000, db = Math.round(20 * Math.log10(this.pk || 1e-9)), t = this.pk < 0.004 ? '' : (db > 0 ? '+' : db < 0 ? '−' : '') + Math.abs(db) + ' dB';
+    if (this._t !== t) { this._t = t; this.out.textContent = t; } if (this._r !== !!hot) { this._r = !!hot; this.out.classList.toggle('over', !!hot); }
+    return lim;
+  },
+  tick(now) {
+    if (now - this.last < 38) return; const dt = Math.min(200, now - this.last); this.last = now;
+    const lim = this.peak(now), cv = this.cv || (this.cv = $('#masterWave')), w = cv.clientWidth, hh = cv.clientHeight; if (!w || !hh) return;
+    if (!this.H) this.reset(); const H = this.H;
+    this.read('A'); this.read('B'); H.r = Math.max(lim ? 1 : 0, (H.r || 0) * 0.7);
+    this.still = H.A.l + H.A.h + H.B.l + H.B.h < 0.01 ? this.still + dt : 0;
+    if (this.still > this.N * this.STEP + 400 && cv._w === w) return; // tutto uscito: non si disegna più
+    this.head += dt / this.STEP;
+    while (this.head >= 1) {
+      this.head--; this.seq++; const e = this.N + 2; H.red.copyWithin(0, 1); H.red[e] = H.r;
+      for (const id of ['A', 'B']) { const q = H[id]; q.lo.copyWithin(0, 1); q.hi.copyWithin(0, 1); q.lo[e] = q.l; q.hi[e] = q.h; }
+    }
+    this.draw(cv, w, hh);
+  },
+  // colori un po' più profondi di quelli dei deck: sommati devono dare viola e non bianco
+  tint(hex) { const c = this._c || (this._c = {}); return c[hex] || (c[hex] = 'rgb(' + [1, 3, 5].map((i) => Math.round(225 * Math.pow(parseInt(hex.slice(i, i + 2), 16) / 255, 1.5))) + ')'); },
+  ribbon(g, id, W, HH, r) {
+    const n = this.N + 3, dx = W / this.N, mid = HH / 2, amp = HH / 2 - r * 2, q = this.H[id], L = this.LINES, side = id === 'A' ? -1 : 1, ph = id === 'A' ? 0 : 1.9;
+    const a = this._a || (this._a = new Float32Array(n)), b = this._b || (this._b = new Float32Array(n)); let any = 0;
+    for (let i = 0; i < n; i++) {
+      const k = this.seq + i, x = clamp((i - this.head) / this.N, 0, 1), env = Math.min(1, x * 5, (1 - x) * 9), e = env * env * (3 - 2 * env);
+      a[i] = side * q.lo[i] * e * (0.55 + 0.45 * Math.sin(k * 1.05 + ph)); b[i] = -side * q.hi[i] * e * (0.4 + 0.6 * Math.sin(k * 0.63 + ph)); any = Math.max(any, q.lo[i], q.hi[i]);
+    }
+    if (any < 0.01) return false;
+    g.strokeStyle = this.tint(WAVE_PAL[id][1]); g.lineWidth = Math.max(1, r * 0.85); g.lineJoin = 'round';
+    for (let j = 0; j < L; j++) {
+      const f = j / (L - 1); g.globalAlpha = 0.35 + 0.65 * Math.abs(f * 2 - 1) ** 2; g.beginPath(); let px = 0, py = 0;
+      for (let i = 0; i < n; i++) { const X = (i - this.head) * dx, Y = mid + amp * (a[i] * (1 - f) + b[i] * f); if (!i) g.moveTo(X, Y); else g.quadraticCurveTo(px, py, (px + X) / 2, (py + Y) / 2); px = X; py = Y; }
+      g.stroke();
+    }
+    g.globalAlpha = 1; return true;
+  },
+  draw(cv, w, hh) {
+    const r = Math.min(1.5, devicePixelRatio || 1), W = Math.round(w * r), HH = Math.round(hh * r), g = cv._g || (cv._g = cv.getContext('2d')), two = this.two || (this.two = document.createElement('canvas')), g2 = two._g || (two._g = two.getContext('2d'));
+    for (const c of [cv, two]) if (c.width !== W || c.height !== HH) { c.width = W; c.height = HH; } cv._w = w;
+    g.clearRect(0, 0, W, HH); this.ribbon(g, 'A', W, HH, r);
+    g2.clearRect(0, 0, W, HH); if (this.ribbon(g2, 'B', W, HH, r)) { g.globalCompositeOperation = 'lighter'; g.drawImage(two, 0, 0); }
+    g.globalCompositeOperation = 'source-atop'; g.fillStyle = '#ff2d4d'; const dx = W / this.N;
+    for (let i = 0; i < this.N + 3; i++) { const v = this.H.red[i]; if (v > 0.05) { g.globalAlpha = Math.min(1, v); g.fillRect((i - this.head - 0.5) * dx, 0, dx + 1, HH); } }
+    g.globalAlpha = 1; g.globalCompositeOperation = 'destination-over'; g.fillStyle = 'rgba(255,255,255,.13)'; g.fillRect(0, 0, W, r); g.fillRect(0, HH - r, W, r); g.globalCompositeOperation = 'source-over';
+  }
+};
