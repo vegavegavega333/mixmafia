@@ -7,6 +7,7 @@ rm -rf out && mkdir -p out/player
 cp -r site/public/. out/
 cp app/src/avatars.js out/avatars.js   # avatar pronti del profilo DJ: gli stessi dell'app
 cp app/src/link.js out/link.js   # collegamento condiviso: telecomando (/t) e app
+cp app/src/vote-ui.js out/vote-ui.js   # cuore e pollice giù: gli stessi dell'app
 node app/build.js --api="$API" --site="$SITE"
 cp app/dist/index.html out/player/index.html
 cp app/dist/voice-net.js out/player/voice-net.js   # rete per separare la voce, caricata solo quando serve

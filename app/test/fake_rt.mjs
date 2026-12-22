@@ -10,7 +10,7 @@ let WS; try { WS = require('ws'); } catch (e) { WS = require('/home/claude/djapp
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
 const PORT = +process.argv[2] || 8787, DELAY = +process.env.RT_DELAY || 0, JIT = +process.env.RT_JITTER || 0;
 const files = {
-  '/app': 'app/dist/index.html', '/t': 'site/public/t.html', '/link.js': 'app/src/link.js', '/logo.svg': 'site/public/logo.svg',
+  '/app': 'app/dist/index.html', '/t': 'site/public/t.html', '/link.js': 'app/src/link.js', '/vote-ui.js': 'app/src/vote-ui.js', '/logo.svg': 'site/public/logo.svg',
 };
 const srv = http.createServer((q, r) => {
   if (q.url.startsWith('/ctl?')) { ctl(new URL(q.url, 'http://x').searchParams); return r.end('ok'); }

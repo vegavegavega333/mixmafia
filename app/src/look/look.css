@@ -92,6 +92,19 @@ th{background:#14161c}
 .amstate.swap .cov{animation:amCov .5s cubic-bezier(.34,1.45,.5,1) backwards}
 @keyframes amUp{from{opacity:0;transform:translateY(22px)}}@keyframes amCov{from{transform:scale(.8)}}
 
+/* voto allo switch appena finito (i tasti e le loro animazioni sono in vote-ui.js) */
+.am-vote{display:flex;align-items:center;gap:11px;min-height:48px;padding:2px 2px 2px 12px}
+.am-vote .av-c{position:relative;flex:none;width:44px;height:38px}
+.am-vote .cov{position:absolute;left:0;top:0;width:28px;height:28px;margin:0;border-radius:6px}
+.am-vote .cov+.cov{left:14px;top:10px;box-shadow:0 0 0 2px var(--panel,#101217)}
+.av-t{flex:1;min-width:0}.av-t b{display:block;font-weight:700;font-size:14.5px;font-stretch:84%;line-height:1.25;white-space:nowrap}
+.av-t span{display:flex;align-items:center;gap:5px;color:var(--dim);font-size:12.5px}
+.av-t i{font-style:normal;flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.av-t svg{flex:none;width:12px;height:12px}
+/* storico: cuore e pollice stanno a cavallo tra i due brani, perché il voto è del passaggio */
+.hs-items li{position:relative;padding-right:104px}
+.hs-v{position:absolute;right:12px;top:0;transform:translateY(-50%);z-index:1;opacity:.5;transition:opacity .2s;--vs:30px;--vg:4px;--vbg:#1d2029}
+.hs-items li:hover>.hs-v,.hs-items li:has(+li:hover)+li>.hs-v,.hs-v:hover,.hs-v:focus-within,.hs-v.on{opacity:1}
+
 .am-opts{display:flex;flex-direction:column;gap:7px}
 .am-opt{position:relative;display:flex;align-items:center;min-height:32px}
 .am-k{flex:0 0 74px;color:var(--dim);font-weight:550;font-size:13.5px}
