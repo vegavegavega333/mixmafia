@@ -195,7 +195,6 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
 .tk.big .cov{width:64px;height:64px;border-radius:8px}.tk.big b{font-size:21px;line-height:1.15}
 #mashList{gap:1px}#mashList .mfilter{margin-bottom:4px}#mashList .mexpl{margin:4px 0 6px}
 #tab-mashup .mfilter small{font-weight:600;opacity:.6;font-size:12px;margin-left:2px}
-.livemash.big{height:46px;margin:0;border:0;font-size:16px;font-weight:700}
 .sug{position:relative;gap:10px;margin:0 -6px;padding:6px;border:0!important;border-radius:9px;background:none}.sug:hover{background:#20232b}
 .sug .cov{width:38px;height:38px;margin:0;flex:none;border-radius:5px}
 .sug .t>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sug .t b{font-size:14.5px;font-weight:650;line-height:1.3}.sug .mdata{font-size:13px;white-space:nowrap!important}

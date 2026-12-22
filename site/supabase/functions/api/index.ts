@@ -157,7 +157,7 @@ function ensureStripe() {
     const LK = 'mixmafia_pro_monthly';
     let price = (await st.prices.list({ lookup_keys: [LK], active: true, limit: 1 })).data[0];
     if (!price) {
-      const product = await st.products.create({ name: 'MixMafia Pro', description: 'Automix, mashup e registrazione del mix' });
+      const product = await st.products.create({ name: 'MixMafia Pro', description: 'Automix, abbinamenti e registrazione del mix' });
       price = await st.prices.create({ product: product.id, currency: 'eur', unit_amount: 1200, recurring: { interval: 'month' }, tax_behavior: 'inclusive', lookup_key: LK });
     }
     const portal = await st.billingPortal.configurations.create({

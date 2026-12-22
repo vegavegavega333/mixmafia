@@ -5,7 +5,7 @@ window.__MM_SRC = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const A = window.DJAnalysis;
-// Piani: Free (2 deck, libreria, analisi) e Pro (automix, mashup, registrazione…).
+// Piani: Free (2 deck, libreria, analisi) e Pro (automix, abbinamenti, registrazione…).
 // Nel prototipo tutte le funzioni Pro sono sbloccate; qui si aggancerà la licenza (account + Stripe).
 const PLAN = { tier: 'pro-preview', PRO_FEATURES: ['automix', 'mashup', 'record'], has(f) { return this.tier !== 'free' || !this.PRO_FEATURES.includes(f); } };
 function requirePro(f) { if (PLAN.has(f)) return true; toast('Funzione disponibile nel piano Pro'); return false; }
@@ -380,7 +380,7 @@ const Guard = {
   mixing(d) { const tr = Automix.on && Automix.trans; return !!tr && (tr.O === d || tr.I === d); },
   // il pubblico lo sente?
   onAir(d) { return !!d.playing && ((Automix.on && Automix.lead === d) || this.mixing(d) || this.level(d) > 0.05); },
-  // conferma per ciò che ferma tutto (prova mashup). true = procedi. La seconda pressione vale dopo 180 ms (un rimbalzo del tasto non conta) ed entro 2,5 s
+  // conferma per ciò che ferma tutto (prova di un abbinamento). true = procedi. La seconda pressione vale dopo 180 ms (un rimbalzo del tasto non conta) ed entro 2,5 s
   ask(key, msg) {
     if (!this.on) return true;
     const n = performance.now(), dt = this.k === key ? n - this.t : Infinity;
@@ -1762,15 +1762,15 @@ function markRow(tr) {
 function renderLibraryMarks() { $$('#libBody tr.trk').forEach(markRow); }
 const byId = (id) => lib.tracks.find(t => t.id === +id);
 
-// ======================= Mashup =======================
+// ======================= Scheda Abbina =======================
 const Mashup = {
   following: true, base: null,
   show(t) { this.base = t; this.render(); },
   refreshIfFollowing() { if (this.base && !$('#tab-mashup').hidden) this.render(); },
   render() {
-    if (!PLAN.has('mashup')) { $('#mashHead').textContent = 'I suggerimenti mashup fanno parte del piano Pro.'; return; }
+    if (!PLAN.has('mashup')) { $('#mashHead').textContent = 'Gli abbinamenti fanno parte del piano Pro.'; return; }
     const t = this.base || (focusDeck && focusDeck.track) || (decks.A.track) || null, head = $('#mashHead'), list = $('#mashList');
-    list.innerHTML = '';
+    list.innerHTML = ''; this.shown = t; // il brano dell'elenco: senza una scelta in libreria è quello del deck
     if (!t) return;
     if (!t.a) { head.innerHTML = `<b>${escapeHtml(t.title)}</b>: analisi in corso…`; return; }
     const bv = trackView(t);
@@ -1784,9 +1784,9 @@ const Mashup = {
     }
     res.sort((x, y) => y.c.score - x.c.score);
     const n = { all: res.length, mashup: 0, armonico: 0, creativo: 0 }; res.forEach(r => n[r.type]++);
-    const LBL = { all: 'Tutti', mashup: 'Mashup', armonico: 'Armonico', creativo: 'Creativo' };
+    const LBL = { all: 'Tutti', mashup: 'Vicini', armonico: 'Armonico', creativo: 'Creativo' };
     const EXPL = { all: 'Dal più compatibile. Il numero è la % di compatibilità.',
-      mashup: 'Si suonano uno sopra l\'altro.',
+      mashup: 'Stesso tempo e tonalità: adatti a uno switch lungo.',
       armonico: 'Transizione pulita, senza stonature.',
       creativo: 'BPM o tonalità lontani: switch a effetto.' };
     const f = this.filter || 'all';
@@ -1803,7 +1803,7 @@ const Mashup = {
       const pctBpm = ((c.ratio - 1) * 100);
       const bpmTxt = `${trackBpm(o).toFixed(1)} BPM${c.mult !== 1 ? (c.mult > 1 ? ' (doppio)' : ' (metà)') : ''}`;
       const diffTxt = Math.abs(pctBpm) < 0.5 ? 'stesso tempo' : `${pctBpm > 0 ? '+' : ''}${pctBpm.toFixed(1)}% di tempo`;
-      const why = type === 'mashup' ? 'Sovrapponibili: stesso tempo, tonalità che non stona.' : type === 'armonico' ? 'Transizione pulita: tonalità compatibile, tempo vicino.' : 'Mix con switch a effetto: ' + (c.bpmDiff > 0.08 ? 'tempo lontano' : '') + (c.bpmDiff > 0.08 && c.key.s === 0 ? ' e ' : '') + (c.key.s === 0 ? 'tonalità che stonerebbe' : '') + '.';
+      const why = type === 'mashup' ? 'Vicini: stesso tempo, tonalità che non stona.' : type === 'armonico' ? 'Transizione pulita: tonalità compatibile, tempo vicino.' : 'Mix con switch a effetto: ' + (c.bpmDiff > 0.08 ? 'tempo lontano' : '') + (c.bpmDiff > 0.08 && c.key.s === 0 ? ' e ' : '') + (c.key.s === 0 ? 'tonalità che stonerebbe' : '') + '.';
       const div = document.createElement('div'); div.className = 'sug';
       div.title = `${why} ${bpmTxt}, ${diffTxt}, ${c.key.label}`; div.dataset.cov = o.id;
       div.innerHTML = `${covHtml(o)}<div class="t"><b>${escapeHtml(o.title)}</b><span class="mdata">${trackBpm(o).toFixed(1)} · ${diffTxt}</span></div>` +
@@ -1815,7 +1815,7 @@ const Mashup = {
   },
   async tryPair(baseT, otherT) {
     resumeAudio();
-    if ((Guard.onAir(decks.A) || Guard.onAir(decks.B)) && !Guard.ask('try' + otherT.id, 'C\'è musica in onda: clicca di nuovo per fermarla e provare il mashup')) return;
+    if ((Guard.onAir(decks.A) || Guard.onAir(decks.B)) && !Guard.ask('try' + otherT.id, 'C\'è musica in onda: clicca di nuovo per fermarla e provare i due brani')) return;
     if (Automix.on) Automix.stop();
     const okA = await decks.A.load(baseT, { force: true }); const okB = await decks.B.load(otherT, { force: true });
     if (!okA || !okB || !decks.A.a || !decks.B.a) return;
@@ -1829,7 +1829,7 @@ const Mashup = {
     mixerSet('B', 'low', -1); mixerSet('A', 'low', 0);
     setXfader(0.5);
     A_.play(when, A_.posOfBeat(kA)); B_.syncOn = true; B_.play(when, B_.posOfBeat(kB * 1));
-    toast('Mashup in prova: bassi di B tagliati, entrambi a ' + A_.a.bpm.toFixed(1) + ' BPM');
+    toast('Abbinamento in prova: bassi di B tagliati, entrambi a ' + A_.a.bpm.toFixed(1) + ' BPM');
   }
 };
 
@@ -3004,7 +3004,7 @@ const SetMemory = {
 const TempoHome = {
   t: 0,
   tick() {
-    if (!ctx || Automix.on || LiveMash.on) return;
+    if (!ctx || Automix.on) return;
     const now = performance.now(), dt = (now - this.t) / 1000; if (dt < 0.2) return; this.t = now;
     for (const d of [decks.A, decks.B]) {
       const alone = d.playing && !SetMemory.audible(d.other);
@@ -3020,81 +3020,10 @@ const TempoHome = {
   }
 };
 
-// ---------- Mashup live: voce di un deck sulla base dell'altro, a tempo, con un clic ----------
+// ---------- Tasti Voce / Base del deck ----------
 function setStemUI(d, v, i) {
   const el = d.el; el.querySelector('.stem[data-stem="v"]').classList.toggle('off', !v); el.querySelector('.stem[data-stem="i"]').classList.toggle('off', !i);
 }
-const LiveMash = {
-  on: false, busy: false, base: null, voc: null,
-  async toggle(vocId) { if (this.on) this.stop(); else await this.start(vocId); },
-  // spostamento minimo (in semitoni) che porta la voce in una tonalità che sta bene sulla base
-  keyFix(vk, bk) {
-    let best = 0, bs = -1;
-    for (const s of [0, 1, -1, 2, -2, 3, -3]) { const k = keyRelation(bk.camelotNum, bk.camelotLetter, camShift(vk.camelotNum, s), vk.camelotLetter).s; const v = (k >= 0.8 ? 1 : k) - Math.abs(s) * 0.12; if (v > bs) { bs = v; best = s; } }
-    return best;
-  },
-  // frase da cui far partire la voce: dove si canta di più nelle 8 battute dopo, meglio se dal ritornello
-  vocalPhrase(d) {
-    const a = d.a, vb = a.introEnd < a.nBeats * 0.5 ? a.introEnd : a.mixIn; let best = vb, bs = -1;
-    for (let k = a.phraseOffset % 16; k + 32 < a.lastSoundBeat; k += 16) { if (k < 0) continue; const v = Stems.voiceIn(d, d.posOfBeat(k), d.posOfBeat(k + 32)) || 0, s = v + (k >= vb ? 0.15 : 0) - k / a.nBeats * 0.1; if (s > bs) { bs = s; best = k; } }
-    return best;
-  },
-  async start(vocId) {
-    if (!requirePro('mashup') || this.busy) return;
-    if (Automix.trans) { toast('Transizione in corso: riprova appena finisce'); return; }
-    audio(); resumeAudio();
-    const A = decks.A, B = decks.B;
-    if (!A.a || !B.a) { toast('Carica un brano analizzato su entrambi i deck'); return; }
-    // base = il deck che sta suonando (o quello selezionato); la voce arriva dall'altro
-    const base = vocId ? decks[vocId].other : (A.playing && !B.playing ? A : B.playing && !A.playing ? B : (focusDeck || A));
-    const voc = base.other, bt = base.track, vt = voc.track;
-    this.busy = true;
-    try {
-      if (!Stems.ready(base) || !Stems.ready(voc)) toast('Preparo voce e base, qualche secondo…', 6000);
-      const ok = (await Stems.prepare(base)) && (await Stems.prepare(voc));
-      if (!ok) { toast('Non riesco a separare la voce di questi brani'); return; }
-      const t = bestTempoRatio(base.effBpm(), voc.a.bpm), fix = this.keyFix(voc.a.key, base.a.key);
-      // la voce cambia velocità ma non diventa più acuta o grave: l'intonazione viene corretta e portata in tonalità con la base
-      const semis = fix - 12 * Math.log2(t.r), orig = voc.buffer;
-      let vbuf = orig;
-      if (Math.abs(semis) > 0.05) { const [vl, vr] = await Promise.all([2, 3].map(c => { const x = orig.getChannelData(c).slice(); return Stems.call({ op: 'shift', x, semis }, [x.buffer]); })); vbuf = Stems.withVoice(orig, vl.voice, vr.voice); }
-      if (base.track !== bt || voc.track !== vt || voc.buffer !== orig) return; // nel frattempo è cambiato un brano
-      if (Automix.on) Automix.stop();
-      if (voc.playing) voc.stop();
-      voc.ch.resetAuto(); base.ch.resetAuto(); voc.loop = null; voc._origBuf = orig; voc.buffer = vbuf;
-      if (Math.abs(t.r - 1) > voc.range) { voc.range = Math.abs(t.r - 1) > 0.16 ? 0.5 : 0.16; voc.el.querySelector('.range').value = String(voc.range); }
-      voc.syncOn = false; voc.rateNow = t.r; voc.setRate(t.r);
-      if (!base.playing) base.play();
-      // la voce entra all'inizio di una frase della base (2 battute di margine), dall'inizio di una sua frase cantata
-      const ba = base.a, off = ba.phraseOffset % 8, nb = off + Math.ceil((base.beatOf(base.pos) + 1.5 - off) / 8) * 8;
-      const when = Math.max(ctx.currentTime + 0.1, base.timeAtPos(base.posOfBeat(nb)));
-      const near = base.timeAtPos(base.posOfBeat(nb)) < ctx.currentTime + 0.1 ? when + 8 * ba.beatLen / base.rate : when;
-      base.ch.setStems(0, 1, near - 0.05); setStemUI(base, 0, 1);
-      voc.ch.setStems(1, 0); setStemUI(voc, 1, 0);
-      voc.play(near, voc.posOfBeat(this.vocalPhrase(voc)));
-      // la voce sta appena sopra la base: i due brani possono essere registrati a volumi molto diversi
-      const pv = this.vocalPhrase(voc), lv = Automix.heard(voc, pv, pv + 32, 'only'), lb = Automix.heard(base, nb, nb + 32, true);
-      if (lv > 1e-4 && lb > 0) voc.ch.autoGain.gain.setValueAtTime(clamp(1.15 * lb / lv, 0.7, 2.5), ctx.currentTime);
-      const xf = $('#xfader'); if (xf) { xf.value = 0.5; xf.dispatchEvent(new Event('input', { bubbles: true })); }
-      for (const d of [base, voc]) { const f = $(`.ch[data-ch="${d.id}"] .fader`); if (f && +f.value < 0.6) { f.value = 0.85; f.dispatchEvent(new Event('input', { bubbles: true })); } }
-      this.on = true; this.base = base; this.voc = voc;
-      toast(`Mashup live: voce di ${voc.id} sulla base di ${base.id}` + (Math.abs(t.r - 1) > 0.15 ? ' · tempi molto lontani, prova un brano da Abbina' : ''));
-      this.ui();
-    } catch (e) { console.error(e); toast('Mashup live non riuscito'); } finally { this.busy = false; }
-  },
-  // si chiude senza far scontrare i due brani interi: la voce esce, sulla base torna la sua voce
-  stop() {
-    const { base, voc } = this;
-    if (voc) {
-      const now = ctx.currentTime, g = voc.ch.autoGain.gain, tr = voc.track, g0 = g.value; g.cancelScheduledValues(now); g.setValueAtTime(g0, now); g.linearRampToValueAtTime(0, now + 0.35);
-      setTimeout(() => { if (voc.track === tr) { voc.stop(); if (voc._origBuf) voc.buffer = voc._origBuf; voc.rateNow = 1; voc.setRate(1); } voc._origBuf = null; voc.ch.resetAuto(); voc.ch.setStems(1, 1); setStemUI(voc, 1, 1); updateDeckUI(voc); }, 420);
-    }
-    if (base) { base.ch.setStems(1, 1); setStemUI(base, 1, 1); }
-    this.on = false; this.base = this.voc = null; this.ui(); toast('Mashup live chiuso');
-  },
-  ui() { for (const b of $$('.livemash')) { b.classList.toggle('on', this.on); const l = b.querySelector('.lbl'); if (l) l.textContent = this.on ? 'Chiudi mashup live' : 'Mashup live'; } }
-};
-
 
 // pannello "mix in corso" al centro delle waveform
 const MixHud = {
@@ -3988,7 +3917,7 @@ function init() {
   $('#rbInput').onchange = async (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) await DJImport.importFiles(fs); };
   $('#mashList').addEventListener('click', (e) => {
     const tId = e.target.dataset.try, qId = e.target.dataset.q;
-    if (tId) Mashup.tryPair(Mashup.base, byId(tId));
+    if (tId) Mashup.tryPair(Mashup.shown, byId(tId));
     if (qId) { Automix.add(byId(qId)); toast('In scaletta'); }
   });
   $('#infoBody').addEventListener('click', (e) => {
@@ -4012,7 +3941,6 @@ function init() {
   Votes.load(); SetMemory.load(); $('#amLearn').checked = SetMemory.on; $('#amLearn').onchange = (e) => { SetMemory.on = e.target.checked; localStorage.setItem('mmLearn', SetMemory.on ? '1' : '0'); };
   document.addEventListener('click', (e) => { if (e.target.id === 'stLearnExp') SetMemory.exportLog(); });
   $('#amLearnInfo').onclick = (e) => { e.preventDefault(); if (!SetMemory.data.n) return; const n = Date.now(); if (n - (SetMemory._rc || 0) < 3000) { SetMemory._rc = 0; SetMemory.reset(); } else { SetMemory._rc = n; toast('Clicca di nuovo per dimenticare lo stile imparato'); } };
-  for (const b of $$('.livemash')) b.onclick = () => LiveMash.toggle();
   Settings.init(); SetHistory.bind(); Usb.init();
   { const q = $('#quantize'), setQ = (on) => { q.checked = on; q.classList.toggle('on', on); q.setAttribute('aria-pressed', on); localStorage.setItem('mmQuantize', on ? '1' : '0'); }; setQ(localStorage.getItem('mmQuantize') !== '0'); q.onclick = () => setQ(!q.checked); }
   $('#coachBtn').classList.toggle('on', Coach.on); $('#coachBtn').onclick = () => Coach.toggle();
@@ -4062,7 +3990,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { Votes, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Votes, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; for (const x of [decks.A, decks.B]) x.el.classList.toggle('focus', x === d); }

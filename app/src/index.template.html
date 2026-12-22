@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MixMafia</title>
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImcxIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgeDE9IjIxNCIgeTE9IjIxNCIgeDI9IjI5OCIgeTI9IjI5OCI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjM2ZhMmZmIi8+PHN0b3Agb2Zmc2V0PSIuNSIgc3RvcC1jb2xvcj0iI2E3OGJmYSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2ZmN2EzZCIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiByeD0iMTE0IiBmaWxsPSIjMGIwYjBmIi8+PHBhdGggZD0iTTgyIDMwMlYyMTBMMTMwLjAgMjU2LjBMMTc4IDIxMFYzMDJNMzM0IDMwMlYyMTBMMzgyLjAgMjU2LjBMNDMwIDIxMFYzMDIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIyNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PGcgc3Ryb2tlPSJ1cmwoI2cxKSIgc3Ryb2tlLXdpZHRoPSIyOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48bGluZSB4MT0iMjU2LjAiIHkxPSIyMTQuMCIgeDI9IjI1Ni4wIiB5Mj0iMjk4LjAiLz48bGluZSB4MT0iMjkyLjQiIHkxPSIyMzUuMCIgeDI9IjIxOS42IiB5Mj0iMjc3LjAiLz48bGluZSB4MT0iMjkyLjQiIHkxPSIyNzcuMCIgeDI9IjIxOS42IiB5Mj0iMjM1LjAiLz48L2c+PC9zdmc+">
-<meta name="claude:search" content="Software DJ nel browser con due deck, mixer con EQ e crossfader, libreria di file audio locali con analisi automatica di BPM e tonalità Camelot. Si trascinano MP3 o WAV, si mixano a mano o con un automix che segue le frasi musicali, e si ricevono suggerimenti di mashup compatibili. Interfaccia scura stile console DJ con waveform colorate.">
+<meta name="claude:search" content="Software DJ nel browser con due deck, mixer con EQ e crossfader, libreria di file audio locali con analisi automatica di BPM e tonalità Camelot. Si trascinano MP3 o WAV, si mixano a mano o con un automix che segue le frasi musicali, e si ricevono suggerimenti sui brani che si abbinano. Interfaccia scura stile console DJ con waveform colorate.">
 <style>/*__CSS__*/</style>
 </head>
 <body>
@@ -111,7 +111,6 @@
 <button id="fxUse" title="L'Automix userà sempre questo switch finché non rimetti Casuale">Fissa in Automix</button></div>
       </div>
       <div class="tabbody" id="tab-mashup" hidden>
-        <button class="livemash big" title="Voce del deck che non suona sulla base di quello in onda, a tempo, con gli stems"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="lbl">Mashup live</span></button>
         <div class="hint" id="mashHead">Seleziona un brano.</div>
         <div class="qlist" id="mashList"></div>
       </div>
@@ -147,7 +146,7 @@
   2. Trascina un brano su un deck, oppure usa i pulsanti <b>A</b> / <b>B</b>.<br>
   3. <b>SYNC</b> allinea tempo e fase all'altro deck. Il mixer ha gain, EQ a 3 bande con kill, filtro e crossfader.<br>
   4. <b>Automix</b>: metti brani in scaletta e premi Avvia. Sceglie i punti di uscita e di entrata sulle frasi da 8 battute, sincronizza i BPM e fa lo scambio dei bassi.<br>
-  5. <b>Mashup</b>: per il brano selezionato elenca i brani compatibili, tenendo conto di quanto cambia la tonalità quando li porti allo stesso BPM.<br><br>
+  5. <b>Abbina</b>: per il brano selezionato elenca i brani compatibili, tenendo conto di quanto cambia la tonalità quando li porti allo stesso BPM.<br><br>
   6. <b>Effetti</b>: scegli tape stop, backspin, beat roll, scratch… e premi <b>Switch ora</b>.<br>
   7. <b>Voce</b> / <b>Base</b> sul deck: spegni la voce (strumentale) o la base (acapella). Versione beta.<br>
   8. <b>Disco</b>: trascinalo per lo scratch. Sotto trovi effetti e <b>Roll</b>: passaci sopra per vedere l'elenco completo, rotella o clic per scegliere, tocca o tieni premuto per usarli. Con <b>Su misura per il brano</b> tempo e quantità sono scelti per la canzone, il gate aspetta il punto migliore (tenuto premuto parte subito) e ✱ segna gli effetti adatti al momento. Se cambi la quantità, resta per quel brano; doppio clic sulla manopola torna al consiglio.<br>

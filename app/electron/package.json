@@ -1,7 +1,7 @@
 {
   "name": "mixmafia",
   "version": "0.1.0",
-  "description": "Prototipo software DJ: due deck, analisi BPM/tonalità, automix e suggerimenti mashup",
+  "description": "Prototipo software DJ: due deck, analisi BPM/tonalità, automix e brani da abbinare",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
