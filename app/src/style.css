@@ -140,7 +140,6 @@ header .spacer{flex:1}
 .hot{display:inline-flex;gap:6px}
 .hot .pad{width:44px;height:30px;transition:transform .15s var(--ease),background .2s,box-shadow .25s;padding:0;border-radius:8px;font-size:12px;color:var(--faint);background:rgba(0,0,0,.25)}
 .hot .pad.set{color:#0b0c10;font-weight:700;box-shadow:0 0 14px -5px currentColor}
-.loops button.on{background:rgba(255,201,77,.2);color:var(--warn)}
 .chipbtn{border-radius:99px;padding:4px 11px;font-size:12px;color:var(--dim)}
 .chipbtn.on,.deck .echo.on{color:#fff;background:color-mix(in srgb,var(--dc) 30%,transparent);border-color:color-mix(in srgb,var(--dc) 60%,transparent)}
 .stem.off{color:var(--bad);background:rgba(255,92,114,.1);border-color:rgba(255,92,114,.35);text-decoration:line-through}
@@ -392,7 +391,6 @@ input.fader.sugg{filter:drop-shadow(0 0 4px color-mix(in srgb,var(--dc,#fff) 45%
 .tabs .seg-ind{border-radius:8px;background:rgba(255,255,255,.1);box-shadow:none}
 .seg.has-ind > button,.tabs.has-ind > button{position:relative;z-index:1}
 .seg.has-ind > button.on,.tabs.has-ind > button.on{background:transparent;box-shadow:none}
-.loops.has-ind .seg-ind{background:rgba(255,204,77,.22)}
 
 /* tab con sole icone: l'etichetta compare solo su quella attiva */
 .tabs button{display:inline-flex;align-items:center;justify-content:center;gap:6px}

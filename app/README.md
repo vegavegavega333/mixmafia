@@ -17,7 +17,7 @@ Nome provvisorio. Software DJ che gira nel browser (Chrome/Edge) e come app desk
 - App desktop: nella cartella `electron/` metti una copia di `index.html`, poi `npm install` e `npm start`. `npm run dist:win` crea l'eseguibile portatile per Windows.
 
 ## Limiti noti
-- Niente keylock: cambiando tempo cambia anche l'intonazione (serve un time-stretch, es. Rubber Band in WebAssembly).
+- Tonalità bloccata (`src/keylock.js`, clic sulla Key del deck): vale tra 0,6× e 1,6×; scratch, stop vinile e switch dell'Automix seguono la velocità.
 - Niente controller MIDI per ora.
 - La beatgrid assume un tempo costante (ok per musica elettronica, meno per batterie suonate dal vivo).
 
