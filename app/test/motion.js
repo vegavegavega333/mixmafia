@@ -30,6 +30,7 @@ const { chromium } = require('playwright'), path = require('path'), fs = require
     const t0 = performance.now(); while (!ev.some(e => e[0] === 'strike') && performance.now() - t0 < 45000) await new Promise(r => setTimeout(r, 30)); return ev;
   });
   const hits = S.filter(e => e[0] === 'strike'); ok('quattro scatti e un colpo solo sul drop', S.length === 5 && hits.length === 1 && hits[0][2] >= 0 && hits[0][2] < 0.12, S);
+  ok('la copertina del brano dopo aspetta la fine del colpo', await p.evaluate(async () => { const M = __dj.Motion, t0 = performance.now(); while (performance.now() - t0 < 5000) { if (document.querySelector('.mo-fly')) return performance.now() - M.hitAt >= 900; await new Promise(r => setTimeout(r, 20)); } return false; }));
   await p.waitForTimeout(2600); ok('dopo lo switch non resta niente', await left(p) === 0, await left(p));
   // fermato a metà: l'asterisco se ne va, niente colpo
   const F = await p.evaluate(async () => { const am = __dj.Automix, M = __dj.Motion; let n = 0; const f = M.strike; M.strike = function (w) { n++; return f.call(this, w); }; while (!am.plan) await new Promise(r => setTimeout(r, 30)); am.mixNow(); const t0 = performance.now(); while (!(M.tr && M.tr.star) && performance.now() - t0 < 45000) await new Promise(r => setTimeout(r, 20)); const c = !!(M.tr && M.tr.star); am.stop(); await new Promise(r => setTimeout(r, 3000)); return { c, n, box: document.querySelectorAll('#motion > *').length }; });

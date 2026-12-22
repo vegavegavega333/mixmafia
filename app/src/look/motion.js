@@ -4,7 +4,7 @@
 // Tutto sta in un livello trasparente sopra i deck che non prende i clic. Con "riduci movimento" o la finestra nascosta non parte niente.
 const Motion = {
   SPRING: 'cubic-bezier(.34,1.45,.5,1)', OUT: 'cubic-bezier(.16,1,.3,1)', IN: 'cubic-bezier(.5,0,.85,.4)',
-  FLY: 640, S: { A: null, B: null }, box: null, tr: null,
+  FLY: 640, S: { A: null, B: null }, box: null, tr: null, hitAt: -1e4,
   get still() { return document.hidden || matchMedia('(prefers-reduced-motion:reduce)').matches; },
   layer() { return this.box || (this.box = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'motion', ariaHidden: 'true' }))); },
   // pezzo temporaneo: si toglie con un timer, così non resta sullo schermo nemmeno se la finestra va in secondo piano
@@ -35,7 +35,13 @@ const Motion = {
   load(d, t, at) {
     this.drop(d.id); if (this.still || !$('#settings').hidden || !$('#history').hidden) return;
     const D = this.disc(d.id).getBoundingClientRect(); if (!D.width) return;
-    const s = D.width, T = this.FLY, src = this.from(t, at), [x1, y1] = this.mid(D), [x0, y0] = src ? this.mid(src) : [x1, y1 - s * 0.9], k0 = src ? src.width / s : 1.5;
+    // subito dopo il drop l'Automix carica già il brano dopo: la copertina aspetta che il colpo sia finito, il caricamento no
+    const wait = this.tr && !this.tr.done && this.tr.O === d.id ? 1000 : Math.max(0, this.hitAt + 950 - performance.now()), src = this.from(t, at), S = this.S[d.id] = { t, land: performance.now() + wait + this.FLY, done: false, down: false };
+    if (wait) S.h = setTimeout(() => { if (this.S[d.id] === S) this.fly(d, S, src); }, wait); else this.fly(d, S, src);
+  },
+  fly(d, S, src) {
+    const t = S.t, D = this.disc(d.id).getBoundingClientRect(), s = D.width, T = this.FLY; if (!s || this.still) { S.land = 0; this.S[d.id] = null; return; }
+    const [x1, y1] = this.mid(D), [x0, y0] = src ? this.mid(src) : [x1, y1 - s * 0.9], k0 = src ? src.width / s : 1.5;
     const col = `--dc:var(--${d.id.toLowerCase()});`, art = t.cover ? `background-image:url('${t.cover}')` : '', dir = d.id === 'A' ? -1 : 1;
     const mover = (cls, delay) => {
       const x = this.put(cls, x1 - s / 2, y1 - s / 2, s, s, 0, col), y = x.appendChild(document.createElement('i')), o = { duration: T - delay, delay, fill: 'both' };
@@ -52,7 +58,7 @@ const Motion = {
     sq.animate([{ opacity: 1 }, { opacity: 1, offset: 0.34 }, { opacity: 0, offset: 0.56 }, { opacity: 0 }], { duration: T, fill: 'both' });
     disc.animate([{ opacity: 0 }, { opacity: 0, offset: 0.26 }, { opacity: 1, offset: 0.42 }, { opacity: 1 }], { duration: T, fill: 'both' });
     badge.animate([{ opacity: 0, transform: 'scale(0)' }, { opacity: 0, transform: 'scale(0)', offset: 0.72 }, { opacity: 1, transform: 'none' }], { duration: T, easing: 'linear', fill: 'both' });
-    const S = this.S[d.id] = { x, rot, t, land: performance.now() + T, done: false, down: false };
+    S.x = x; S.land = performance.now() + T;
     // il disco di prima viene lanciato fuori, verso l'esterno
     const old = Hands.S[d.id].track, was = old && old !== t && this.disc(d.id).querySelector('.disc-art').style.backgroundImage;
     if (old && old !== t) setTimeout(() => {
@@ -66,7 +72,7 @@ const Motion = {
   },
   // il brano è pronto (o non si legge): appena la copertina è a terra lascia il posto al disco vero
   loaded(d, t, ok) { const S = this.S[d.id]; if (!S || S.t !== t) return; if (!ok) return this.drop(d.id); S.done = true; if (S.down) this.leave(d.id); },
-  leave(id) { const S = this.S[id]; if (!S) return; this.S[id] = null; S.land = 0; S.x.animate([{ opacity: 1 }, { opacity: 1, offset: 0.3 }, { opacity: 0 }], { duration: 220, fill: 'both' }); setTimeout(() => S.x.remove(), 240); },
+  leave(id) { const S = this.S[id]; if (!S) return; this.S[id] = null; S.land = 0; if (!S.x) return; S.x.animate([{ opacity: 1 }, { opacity: 1, offset: 0.3 }, { opacity: 0 }], { duration: 220, fill: 'both' }); setTimeout(() => S.x.remove(), 240); },
   drop(id) { const S = this.S[id]; if (!S) return; clearTimeout(S.h); this.leave(id); },
   // colpo sul disco: rimbalzo, anello e i sei raggi dell'asterisco
   hit(id, big) {
@@ -109,6 +115,7 @@ const Motion = {
     this.disc(w.O).animate([{ transform: 'none' }, { transform: `scale(${1.02 + i * 0.01})`, offset: 0.15 }, { transform: 'none' }], { duration: Math.min(320, w.bd * 800), easing: 'ease-out' });
   },
   strike(w) {
+    this.hitAt = performance.now();
     const [x, y] = this.spot(), s = 46, I = this.disc(w.I).getBoundingClientRect(), [a, b] = this.mid(I), cI = `--dc:var(--${w.I.toLowerCase()});`, cO = `--dc:var(--${w.O.toLowerCase()});`;
     // colpo: l'asterisco esplode e spara i raggi
     const st = this.put('mo-star', x - s / 2, y - s / 2, s, s, 760); st.innerHTML = this.STAR;
@@ -174,6 +181,6 @@ const Motion = {
   opened() { const b = $('#histBtn'); if (!b.classList.contains('fresh')) return; b.classList.remove('fresh'); const s = $('#history .hs-list button'), h = $('#history .hs-sub'); if (this.still) return; for (const e of [s, h]) if (e) e.animate([{ transform: 'translateX(-16px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 480, delay: 160, easing: this.SPRING, fill: 'backwards' }); }
 };
 // un'animazione che si rompe non deve mai fermare un caricamento, uno switch o una registrazione
-for (const [k, alt] of [['load'], ['loaded'], ['tick'], ['opened'], ['fresh'], ['env'], ['rec', (b, st, paint) => paint()], ['recOut', () => () => { }]]) {
+for (const [k, alt] of [['load'], ['fly'], ['loaded'], ['tick'], ['opened'], ['fresh'], ['env'], ['rec', (b, st, paint) => paint()], ['recOut', () => () => { }]]) {
   const f = Motion[k]; Motion[k] = function (...a) { try { return f.apply(this, a); } catch (e) { console.warn('Animazione', k, e); return alt && alt(...a); } };
 }
