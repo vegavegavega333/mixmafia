@@ -10,8 +10,9 @@ for (const [f, g, bpm] of F) execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: SHOT ? 2 : 1 }), errs = [];
   const boot = async () => { const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.resolve(__dirname, '../dist/index.html')); await p.waitForFunction(() => window.__dj); return p; };
   let p = await boot(); const ok = (s) => console.log('ok', s), shot = async (n) => { if (SHOT) { await p.waitForTimeout(900); await p.screenshot({ path: path.join(SHOT, n + '.png') }); } };
+  const nuova = async () => { await p.click('#plHead [aria-label="Nuova playlist"]'); await p.getByText('Playlist intelligente', { exact: true }).click(); await p.waitForSelector('.sm'); };
   // libreria vuota: la finestra si apre lo stesso
-  await p.click('#smNew'); assert(await p.locator('.sm .primary').isDisabled()); assert.match(await p.innerText('.sm-gen'), /Aggiungi dei brani/); await p.keyboard.press('Escape'); await p.waitForFunction(() => !document.querySelector('.sm'));
+  await nuova(); assert(await p.locator('.sm .primary').isDisabled()); assert.match(await p.innerText('.sm-gen'), /Aggiungi dei brani/); await p.keyboard.press('Escape'); await p.waitForFunction(() => !document.querySelector('.sm'));
   await p.setInputFiles('#fileInput', F.map(([f]) => path.join(D, f))); await p.waitForFunction(() => __dj.lib.tracks.length === 5 && __dj.lib.tracks.every(t => t.a), null, { timeout: 40000 });
   const g = await p.evaluate(() => Object.fromEntries(__dj.lib.tracks.map(t => [t.name, t.genre || ''])));
   assert.deepEqual(g, { 'a.mp3': 'Reggaeton', 'b.flac': 'House', 'c.m4a': 'hip hop', 'd.wav': 'Hip-Hop; Trap', 'e.wav': '' }); ok('genere da MP3, FLAC, M4A e WAV');
@@ -23,7 +24,7 @@ for (const [f, g, bpm] of F) execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi
   assert.equal(await q({ rest: 7 }), 'acde'); assert.equal(await q({ rest: 90 }), 'cde'); assert.equal(await q({ rest: -1 }), 'cde'); assert.equal(await q({ fresh: 30 }), 'abde'); ok('regole');
   // finestra: scelta con i clic, conteggio dal vivo, tasti che non toccano i deck
   await p.evaluate(() => __dj.decks.A.load(__dj.lib.tracks[0], { force: true }));
-  await p.click('#smNew'); assert.match(await p.innerText('.sm-n'), /Scegli almeno una regola/);
+  await nuova(); assert.match(await p.innerText('.sm-n'), /Scegli almeno una regola/);
   assert.deepEqual(await p.$$eval('.sm-g', e => e.map(x => x.innerText.replace(/\s+/g, ' '))).then(x => x.length), 4);
   await p.click('.sm-g[data-g=hiphop]'); await p.waitForFunction(() => /^2 brani/.test(document.querySelector('.sm-n').innerText)); assert.match(await p.getAttribute('.sm-name', 'placeholder'), /hip.hop/i);
   await p.locator('.sm-rng input').nth(0).focus(); for (let i = 0; i < 48; i++) await p.keyboard.press('ArrowRight'); assert.match(await p.innerText('.sm-n'), /^1 brano/); assert.match(await p.innerText('.sm-v'), /^da 14/);
@@ -56,7 +57,7 @@ for (const [f, g, bpm] of F) execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi
     for (let i = 0; i < 2000; i++) { const g = G[Math.floor(R() * R() * G.length)], bpm = g[1] + (g[2] - g[1]) * (R() + R()) / 2; L.tracks.push({ id: id++, key: 'k' + i, file: base.file, name: 'x' + i, title: W1[i % 10] + ' ' + W2[Math.floor(R() * 10)], artist: A[i % 7], genre: g[0], added: Date.now() - R() * 200 * 864e5, status: 'pronto', bpmMult: 1, hot: null, usb: null, dirs: [], cover: cov[Math.floor(R() * 35)], a: { ...base.a, bpm, energy: 3 + i % 7, key: { camelotNum: 1 + i * 5 % 12, camelotLetter: 'AB'[i % 2], name: 'x', camelot: '1A' }, _genre: null, _drop: null } }); }
     __dj.setLibView('all'); window.__lt = []; new PerformanceObserver(l => { for (const e of l.getEntries()) __lt.push(Math.round(e.duration)); }).observe({ entryTypes: ['longtask'] });
   });
-  await p.waitForTimeout(1500); await p.click('#smNew'); await shot('1-vuota'); assert(await p.locator('.sm-g.more').count());
+  await p.waitForTimeout(1500); await nuova(); await shot('1-vuota'); assert(await p.locator('.sm-g.more').count());
   await p.evaluate(() => { __lt.length = 0; }); await p.click('.sm-g[data-g=reggaeton]'); await p.click('.sm-g[data-g=dancehall]').catch(() => { });
   const h = await p.locator('.sm-hist').boundingBox(); await p.mouse.move(h.x + 4, h.y + 30); await p.mouse.down(); await p.mouse.move(h.x + h.width * .2, h.y + 30, { steps: 25 }); await p.mouse.up(); await p.mouse.move(h.x + h.width - 4, h.y + 30); await p.mouse.down(); await p.mouse.move(h.x + h.width * .33, h.y + 30, { steps: 25 }); await p.mouse.up();
   await p.click('[data-k=rest] [data-v="30"]'); await p.waitForTimeout(500); const lt = Math.max(0, ...await p.evaluate(() => __lt)); console.log('2000 brani, blocco più lungo', lt, 'ms'); assert(lt < 120); await shot('2-regole');

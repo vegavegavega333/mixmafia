@@ -202,5 +202,5 @@ const Smart = {
     Playlists.save(); Playlists.reveal(q); lib.view = null; setLibView('pl:' + q.id); Playlists.renderSide(); this.spin(q, neu);
     const row = $(`#plList [data-node="${q.id}"]`); if (row) { row.scrollIntoView({ block: 'nearest' }); row.focus({ preventScroll: true }); }
   },
-  init() { $('#smNew').onclick = () => this.open(); }
+
 };

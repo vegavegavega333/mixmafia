@@ -280,7 +280,6 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
 
 /* ---------- playlist intelligenti (smart.js): finestra delle regole ---------- */
 .sm-ic .st{transform-origin:17px 12px;transition:transform .55s cubic-bezier(.34,1.45,.5,1)}
-#smNew:hover .st{transform:rotate(60deg)}
 .sm{display:flex;flex-direction:column;width:min(600px,94vw);max-height:92vh;border-radius:20px;background:#101217;box-shadow:0 40px 100px -30px #000,inset 0 0 0 1px rgba(255,255,255,.08);font-family:var(--num);font-stretch:92%;font-size:14px;overflow:hidden;animation:smIn .42s cubic-bezier(.16,1,.3,1)}
 .sm button,.sm input{font-family:inherit;font-stretch:inherit}
 .sm-ov{transition:opacity .18s}.sm-ov.bye{opacity:0;pointer-events:none}.sm-ov.bye .sm{transform:scale(.97);transition:transform .18s}
@@ -329,3 +328,46 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
 .sm button:focus-visible{outline:2px solid rgba(255,255,255,.55);outline-offset:2px}
 @media (max-width:560px){.sm header{padding:16px 16px 12px 18px}.sm-body{padding:0 18px}.sm-row{flex-direction:column;align-items:stretch;gap:9px}.sm-row+.sm-row{padding-top:0}.sm-row .sm-k{flex:none}.sm .am-seg{flex:none}.sm .am-seg button{padding:0 3px;font-size:13px}.sm footer{padding:12px 18px 14px}.sm-cov{display:none}.sm-n{padding-left:0}}
 @media (max-height:620px){.sm header{padding-top:12px;padding-bottom:8px}.sm-body>*{padding:10px 0}.sm-hist{height:40px}.sm footer{min-height:0;padding-top:10px;padding-bottom:10px}}
+
+/* ---------- meno tasti a vista (tidy.js) ----------
+   I comandi del deck stanno su due colonne uguali per tre righe: stessa altezza, stessi bordi, niente spazi casuali. */
+.deck .full .row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:14px}
+.deck .cl,.deck .cr{display:flex;align-items:center;gap:6px;min-width:0}
+.deck .full{gap:7px}
+.deck .full .sync{flex:1;height:44px;border-radius:22px;padding:0;font-size:13px}
+.deck .trio{gap:6px}.deck .trio .chipbtn{flex:1 1 0;min-width:0;height:36px;padding:0;border-radius:10px;font-size:13px;font-weight:600}
+.deck .hot{flex:1;gap:6px}.deck .hot .pad{flex:1 1 0;width:auto;min-width:0;height:32px;border-radius:10px}
+.deck .cues .seg{height:32px;box-sizing:border-box}.deck .cues .seg button{flex:1 1 0;min-width:0;padding:0;height:100%}
+.deck .jumps{flex:0 1 25%;min-width:52px}.deck .loops{flex:1 1 0;min-width:0}
+.deck .loopoff{height:32px;width:36px;padding:0;justify-content:center;border-radius:10px;flex:none}
+.deck .hcar{height:32px;box-sizing:border-box;flex:1 1 0;min-width:0}
+.deck .hcar .hprev,.deck .hcar .hnext{flex:1 1 0;width:0;min-width:0}.deck .fxcar .hsel,.deck .rollcar .hsel{flex:none;width:auto;min-width:72px;padding:0 8px;height:28px}
+.deck .hbeat{height:32px;min-width:34px;border-radius:10px;flex:none}
+.dmoreb{width:28px;height:28px;padding:0;border-radius:50%;display:grid;place-items:center;color:var(--dim);flex:none}.dmoreb svg{width:16px;height:16px}
+.dmoreb[aria-expanded=true]{color:#fff;background:#2a2e38}
+.dmore{position:fixed;z-index:60;width:290px;padding:6px 14px;border-radius:14px;background:#14171d;border:1px solid rgba(255,255,255,.1);box-shadow:0 16px 34px -10px #000;font-family:var(--num);font-size:13.5px}
+.dmore>div{display:flex;align-items:center;justify-content:space-between;gap:12px;height:44px}.dmore>div+div{border-top:1px solid var(--line)}
+.dmore>div>span:first-child{color:var(--dim)}
+.dmore .seg button{min-width:42px}.dmore .seg button.on{background:#2a2e38;color:#fff}
+.dmore .brk{flex-direction:row;height:32px;min-width:84px;gap:8px;border-radius:10px}.dmore .brk b{font-size:12.5px}
+.dmore .reset{width:32px;height:32px}
+body.browse .deck .full .row{grid-template-columns:auto}body.browse .deck .full .cr{display:none}body.browse .deck .full .sync{flex:none;width:92px}
+@media (max-width:1360px){.deck .full .row{gap:10px}.deck .cl,.deck .cr,.deck .hot,.deck .trio{gap:4px}.deck .hbeat{min-width:30px}}
+.st-foot{margin-top:auto;padding-top:10px;border-top:1px solid var(--line);display:grid;gap:2px}
+.st-x{display:flex;align-items:center;justify-content:space-between;padding:9px 11px;border-radius:9px;font-size:13px;color:var(--dim);cursor:pointer}.st-x:hover{color:var(--text);background:var(--glass2)}
+.tidy-more{flex:none;border-top:1px solid var(--line)}.tidy-more summary{padding:12px 0;cursor:pointer;font-weight:650;color:var(--dim);list-style:none;display:flex;justify-content:space-between;align-items:center}
+.tidy-more summary::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 1.8px 1.8px 0;transform:rotate(45deg);margin:0 6px 4px;transition:transform .2s}.tidy-more[open] summary::after{transform:rotate(-135deg)}
+.tidy-more summary:hover{color:var(--text)}.ab-info .tk.big{display:none}
+.cn-midi{padding:0 14px;max-height:60%;overflow:auto}
+header #libcount{display:none}
+header #quantize{padding:0;width:38px;justify-content:center}header #quantize span{display:none}
+/* finestre strette: prima il titolo, poi il resto */
+@media (max-width:1269px){
+  body:not(.browse) .console{grid-template-columns:minmax(0,1fr) 270px minmax(0,1fr)}
+  body:not(.browse) .disc{width:84px;height:84px}.deck .stats{gap:9px}.deck .stat .v{font-size:19px}.deck .elapsed{display:none}
+  .dhead .top{flex-wrap:nowrap}.deck .title{font-size:15px}
+  body:not(.browse) .mixer{padding-left:10px;padding-right:10px}.ch{gap:6px}.ch .knobs{column-gap:3px}
+  .bottom{grid-template-columns:180px minmax(0,1fr) 290px}
+  #lib th:nth-child(6),#libBody tr.trk td:nth-child(6){display:none}
+  .rowact{right:212px}
+}
