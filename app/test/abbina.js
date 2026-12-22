@@ -16,7 +16,7 @@ let bad = 0; const ok = (n, c, x = '') => { console.log(c ? 'OK' : 'NO', n, x); 
   ok('elenco degli abbinamenti', await p.evaluate(() => document.querySelectorAll('#mashList .sug').length > 0));
   ok('il filtro si chiama Vicini', await p.evaluate(() => /^Vicini/.test(document.querySelector('[data-mf="mashup"]').textContent) && !/mashup/i.test(document.querySelector('#tab-mashup').textContent)));
   await p.screenshot({ path: path.resolve(__dirname, 'abbina.png') });
-  await p.click('[data-tab="midi"]'); await sleep(300);
+  await p.click('[data-tab="connect"]'); await p.click('.cn-midi summary'); await sleep(300);
   ok('niente Mashup live nella Console', await p.evaluate(() => !document.querySelector('[data-ml="livemash"]')));
   // tasto Voce: spegne e riaccende la voce del deck che suona
   const st = () => p.evaluate(() => { const c = __dj.decks.A.ch; return [+!!c.stemV, +!!c.stemI, +__dj.decks.A.playing]; });
