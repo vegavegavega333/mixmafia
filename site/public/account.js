@@ -114,14 +114,14 @@ function planCopy(p) {
   }
   if (p.trial) {
     const n = daysLeft(p.until), left = n === 1 ? 'ancora 1 giorno' : `ancora ${n} giorni`;
-    const end = p.cancelAtPeriodEnd ? 'Disdetto: a fine prova torni a Free, senza addebiti.' : p.hasPaymentMethod ? `Dal ${fmt(p.until)} paghi 12 € al mese. Disdici quando vuoi.` : 'Senza carta, a fine prova MixMafia torna Free: niente automix e mashup.';
+    const end = p.cancelAtPeriodEnd ? 'Disdetto: a fine prova torni a Free, senza addebiti.' : p.hasPaymentMethod ? `Dal ${fmt(p.until)} paghi 12 € al mese. Disdici quando vuoi.` : 'Senza carta, a fine prova MixMafia torna Free: niente automix e abbinamenti.';
     return { name: 'Pro in prova', text: `${left[0].toUpperCase() + left.slice(1)}, fino al ${fmt(p.until)}.`, note: end, act: p.hasPaymentMethod || p.cancelAtPeriodEnd ? '' : 'Aggiungi una carta' };
   }
   if (p.plan === 'pro') {
     if (p.status === 'past_due') return { name: 'Pro', text: 'L\'ultimo pagamento non è andato a buon fine.', note: 'Cambia la carta per non perdere Pro.' };
     return { name: 'Pro', text: p.cancelAtPeriodEnd ? `Disdetto: resta attivo fino al ${fmt(p.until)}, poi torni a Free.` : `12 € al mese. Prossimo rinnovo il ${fmt(p.until)}.`, note: '' };
   }
-  return { name: 'Free', text: 'Due deck, libreria, analisi BPM e tonalità.', note: 'Pro aggiunge automix, mashup e registrazione del mix.', act: p.status === 'paused' ? 'Rinnova Pro, 12 € al mese' : 'Passa a Pro, 12 € al mese' };
+  return { name: 'Free', text: 'Due deck, libreria, analisi BPM e tonalità.', note: 'Pro aggiunge automix, abbinamenti e registrazione del mix.', act: p.status === 'paused' ? 'Rinnova Pro, 12 € al mese' : 'Passa a Pro, 12 € al mese' };
 }
 function renderPlan(p) {
   lastPlan = p;

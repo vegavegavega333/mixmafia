@@ -419,9 +419,6 @@ input.fader.sugg{filter:drop-shadow(0 0 4px color-mix(in srgb,var(--dc,#fff) 45%
 .side-foot select{flex:1;margin:0}
 .iconb{width:36px;padding:0;display:inline-grid;place-items:center}.iconb svg{width:17px;height:17px}
 .learninfo{font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
-.livemash{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-bottom:10px;padding:10px;border-radius:12px;font-weight:650;background:linear-gradient(90deg,color-mix(in srgb,var(--a) 22%,transparent),color-mix(in srgb,var(--b) 22%,transparent));border-color:rgba(255,255,255,.12)}
-.livemash svg{width:17px;height:17px}
-.livemash.on{background:linear-gradient(90deg,var(--a),var(--b));color:#0b0c10}
 
 /* pannello del mix in corso sulle waveform */
 .mixhud{position:absolute;left:14px;top:50%;transform:translateY(-50%);z-index:3;display:flex;align-items:center;gap:10px;padding:6px 12px 6px 10px;border-radius:99px;

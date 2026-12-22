@@ -13,7 +13,7 @@ function rig(name, saved) {
   const inp = { id: '1', name, state: 'connected' }, sent = [], out = { id: '2', name, state: 'connected', send: (b) => sent.push([...b]) };
   const acc = { inputs: new Map([['1', inp]]), outputs: new Map([['2', out]]) };
   const env = { decks, mixerState, console, setTimeout, clearTimeout, setInterval, clearInterval, performance, Promise, Map, Set, URL,
-    Hold: { on: false }, get focusDeck() { return decks.A; }, ctx: { currentTime: 0 }, lib: { sel: null }, Automix: { on: false, start() { this.on = true; }, stop() { this.on = false; } }, LiveMash: { toggle() { log.push('mash'); } },
+    Hold: { on: false }, get focusDeck() { return decks.A; }, ctx: { currentTime: 0 }, lib: { sel: null }, Automix: { on: false, start() { this.on = true; }, stop() { this.on = false; } },
     $: (s) => (s === '#xfader' ? xf : null), $$: () => [], toast: (t) => log.push('toast:' + t), escapeHtml: String, clamp: (v, a, b) => Math.max(a, Math.min(b, v)), resumeAudio() { }, updateDeckUI() { }, updateDeckLive() { },
     mixerSet: (id, k, v) => { mixerState[id][k] = v; }, setXfader: (v) => { xf.value = v; }, DB: { get: async () => saved || null, put: async (s, k, v) => { env.saved = v; } },
     navigator: { requestMIDIAccess: async () => acc }, document: { }, window: {}, addEventListener() { } };

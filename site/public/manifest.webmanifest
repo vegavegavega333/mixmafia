@@ -1,7 +1,7 @@
 {
   "name": "MixMafia",
   "short_name": "MixMafia",
-  "description": "Software DJ con automix, mashup e due deck.",
+  "description": "Software DJ con automix, abbinamenti tra brani e due deck.",
   "id": "/player/",
   "start_url": "/player/",
   "scope": "/",

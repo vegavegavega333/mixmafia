@@ -7,7 +7,7 @@ Sito pubblico + API per iscrizione, prova Pro di 30 giorni, abbonamento Stripe d
 2. Appena l'email è confermata parte la prova Pro: **nessuna carta richiesta**. Nella pagina account trova "Scarica per Windows" e "Apri il web player".
 3. Al primo avvio l'app mostra "Accedi": apre il sito con un codice (es. `K7QX-M2PA`), l'utente lo conferma e l'app si sblocca da sola.
 4. Durante la prova può aggiungere la carta ("Aggiungi una carta per continuare dopo la prova"). Stripe manda anche l'email di promemoria prima della fine.
-5. Fine prova **con** carta: paga 12 €/mese e resta Pro. Fine prova **senza** carta: l'abbonamento va in pausa e l'app torna Free (niente automix, mashup e registrazione). Dal sito può rinnovare quando vuole ("Rinnova Pro").
+5. Fine prova **con** carta: paga 12 €/mese e resta Pro. Fine prova **senza** carta: l'abbonamento va in pausa e l'app torna Free (niente automix, abbinamenti e registrazione). Dal sito può rinnovare quando vuole ("Rinnova Pro").
 
 ## Architettura
 | Pezzo | Dove | Cosa fa |
