@@ -116,10 +116,15 @@ class KeylockCore {
 }
 class MMKeylock extends AudioWorkletProcessor {
   constructor(opt) {
-    super(); this.k = new KeylockCore(sampleRate); this.live = true; for (const e of opt.processorOptions.ev) this.k.post(e);
+    super(); this.k = new KeylockCore(sampleRate); this.live = true; this.at = null; this.off = 0; for (const e of opt.processorOptions.ev) this.k.post(e);
     this.k.onhome = () => this.port.postMessage('home'); this.port.onmessage = (e) => { if (e.data === 'stop') this.live = false; else this.k.post(e.data); };
   }
-  process(I, O) { if (!this.live) return false; this.k.block(I[0], O[0], currentFrame); return true; }
+  // currentFrame ogni tanto resta indietro di un blocco e poi ne salta due (Chrome): si conta qui, e ci si riallinea solo se la differenza resta
+  process(I, O) {
+    if (!this.live) return false; const n = O[0][0].length;
+    if (this.at == null) this.at = currentFrame; else { this.at += n; if (this.at === currentFrame) this.off = 0; else if (++this.off >= 4) { this.at = currentFrame; this.off = 0; } }
+    this.k.block(I[0], O[0], this.at); return true;
+  }
 }
 registerProcessor('mm-keylock', MMKeylock);`;
 
@@ -170,10 +175,11 @@ const Keylock = {
     if (later.some(x => !this.inRange(x.rate))) return this.detach(d);
     this.wire(d, s); const old = s._kl, st = d.segs[0].t, r = d.rateAt(Math.max(now, st)), slack = r > 1 ? Math.min(0.03, (r - 1) * 0.14) + 0.003 : 0.003, G = this.LOOK + slack / r;
     // margini di 15-30 ms: con il PC carico i comandi arrivano al motore audio un po' dopo. T: parte la copia. at: può cominciare la lettura. tw: entra il suono con la tonalità bloccata
-    const T = Math.max(now + 0.03, st - G), at = T + G, fresh = at <= st + 1e-4, tw = fresh ? st : at + 0.012, sr = ctx.sampleRate, P = d.posAt(at), pc = P - slack;
+    const keep = old && !old.dead && !old.broken; // una copia appena nata finisce di entrare prima di lasciare il posto alla prossima
+    const T = Math.max(now + 0.03, st - G, keep ? old.tw + 0.012 - G : 0), at = T + G, fresh = at <= st + 1e-4, tw = fresh ? st : at + 0.012, sr = ctx.sampleRate, P = d.posAt(at), pc = P - slack;
     const k = { s: this.source(d, r, T, pc), T, wet: this.gain(0), loop: d.loop && { ...d.loop }, in: { t: T, pos: pc, rate: r }, out: { t: at, pos: P, rate: d.rateAt(at) }, sr }, ev = [{ k: 'in', f: T * sr, pos: pc, rate: r }, { k: 'out', f: at * sr, pos: P, rate: k.out.rate }, { k: 'on', f: at * sr, hold: (tw + 0.01) * sr }];
     // finché la copia non è pronta suona un pezzetto a velocità originale: la tonalità è giusta da subito
-    const t0 = Math.max(now + 0.015, st), keep = old && !old.dead && !old.broken && old.s.buffer; let pre = null;
+    let t0 = Math.max(now + 0.015, st), pre = null; if (old && !old.dead && !keep) t0 = this.after(old, t0);
     if (!fresh && !keep) { pre = this.source(d, 1, t0, d.posAt(t0)); ev[2].pre = { f: t0 * sr, pos: P - this.run(d, t0, at) }; }
     k.n = new AudioWorkletNode(ctx, 'mm-keylock', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [4], channelCount: 4, channelCountMode: 'explicit', channelInterpretation: 'discrete', processorOptions: { ev } });
     k.n.port.onmessage = () => { if (d.src === s && s._kl === k && d.rate === 1) this.detach(d); }; // di nuovo in pari al suo BPM: la copia si toglie
@@ -186,7 +192,7 @@ const Keylock = {
       else {
         const g = this.gain(0), start = st >= now - 0.002 && !old; pre.connect(g); g.connect(s._g); pre.stop(tw + 0.012); pre.onended = () => { pre.disconnect(); g.disconnect(); };
         if (start) { g.gain.setValueAtTime(1, now); s._dry.gain.cancelScheduledValues(now); s._dry.gain.setValueAtTime(0, now); }
-        else { this.fade(g.gain, 0, 1, t0 + 0.001, 0.005); if (old && !old.dead) { this.fade(old.wet.gain, 1, 0, t0 + 0.001, 0.005); this.killAt(old, t0 + 0.01); } else this.fade(s._dry.gain, 1, 0, t0 + 0.001, 0.005); }
+        else { this.fade(g.gain, 0, 1, t0 + 0.001, 0.005); if (old && !old.dead) { this.fade(this.voice(old, t0).gain, 1, 0, t0 + 0.001, 0.005); this.killAt(old, t0 + 0.01); } else this.fade(s._dry.gain, 1, 0, t0 + 0.001, 0.005); }
         k.pre = pre; k.preG = g; g.gain.setValueAtTime(1, tw); g.gain.linearRampToValueAtTime(0, tw + 0.008);
       }
     }
@@ -195,17 +201,27 @@ const Keylock = {
   // cambio di velocità all'istante "when": la copia, che è più avanti, lo fa prima; se non c'è tempo cambia solo da dove si legge
   rate(k, r, when) {
     const o = k.out, i = k.in, tk = Math.max(ctx.currentTime, k.T, when - this.LOOK);
-    k.out = { t: when, pos: o.pos + (when - o.t) * o.rate, rate: r }; k.in = { t: tk, pos: i.pos + (tk - i.t) * i.rate, rate: r };
-    k.s.playbackRate.setValueAtTime(r, tk); k.n.port.postMessage({ k: 'in', f: tk * k.sr, pos: k.in.pos, rate: r }); k.n.port.postMessage({ k: 'out', f: when * k.sr, pos: k.out.pos, rate: r });
+    if (when < o.t) k.out = { t: o.t, pos: o.pos + (o.t - when) * (r - o.rate), rate: r }; // la lettura non è ancora cominciata: vale da quando comincia
+    else k.out = { t: when, pos: o.pos + (when - o.t) * o.rate, rate: r }; k.in = { t: tk, pos: i.pos + (tk - i.t) * i.rate, rate: r };
+    k.s.playbackRate.setValueAtTime(r, tk); k.n.port.postMessage({ k: 'in', f: tk * k.sr, pos: k.in.pos, rate: r }); k.n.port.postMessage({ k: 'out', f: k.out.t * k.sr, pos: k.out.pos, rate: r });
+  },
+  // mai toccare i volumi a metà di un incrocio: se "t" ci cade dentro si aspetta la fine
+  after(k, t) { for (let x = k; x && !x.dead; x = x.old) if (t > x.tw - 0.009 && t < x.tw + 0.01) return x.tw + 0.01; return t; },
+  // volume di chi si sente davvero all'istante t: la copia o, se non è ancora entrata, quello che suona al suo posto
+  voice(k, t) {
+    while (t < k.tw + 0.01) {
+      const p = k.old && !k.old.dead ? k.old : null; if (!p && !k.pre) break;
+      k.wet.gain.cancelScheduledValues(0); k.wet.gain.setValueAtTime(0, ctx.currentTime); if (!p) return k.preG; k = p;
+    }
+    return k.wet;
   },
   kill(k) { if (!k || k.dead) return; k.dead = true; try { k.s.stop(); } catch (e) { } if (k.pre) { try { k.pre.stop(); } catch (e) { } } k.s.disconnect(); k.n.port.onmessage = null; k.n.port.postMessage('stop'); k.n.disconnect(); k.wet.disconnect(); },
   killAt(k, t) { if (!k || k.dead) return; k.leaving = true; setTimeout(() => this.kill(k), Math.max(0, (t - ctx.currentTime) * 1000) + 30); },
   // torna il suono diretto, subito o a un istante preciso
   detach(d, when) {
-    const s = d.src, k = s && s._kl; this.ui(d); if (!k) return; s._kl = null; const t = Math.max(when || 0, ctx.currentTime + 0.004);
+    const s = d.src, k = s && s._kl; this.ui(d); if (!k) return; s._kl = null; const t = this.after(k, Math.max(when || 0, ctx.currentTime + 0.004));
     if (k.dead) { s._dry.gain.cancelScheduledValues(0); s._dry.gain.value = 1; return; }
-    const early = t < k.tw + 0.01, g = (early && (k.preG || (k.old && !k.old.dead && k.old.wet)) || k.wet).gain; if (early) { k.wet.gain.cancelScheduledValues(0); k.wet.gain.setValueAtTime(0, ctx.currentTime); }
-    this.fade(g, 1, 0, t); this.fade(s._dry.gain, 0, 1, t); this.killAt(k, t + 0.012);
+    this.fade(this.voice(k, t).gain, 1, 0, t); this.fade(s._dry.gain, 0, 1, t); this.killAt(k, t + 0.012);
   },
   // suono diretto -> _dry -> volume della sorgente (_g); la copia entra nello stesso punto, così gli incroci di hands.js valgono per tutti e due
   wire(d, s) {
@@ -236,7 +252,7 @@ const Keylock = {
   };
   P.setRate = function (r, when) {
     if (!Keylock.on[this.id]) return o.setRate.call(this, r, when);
-    const t = ctx ? ctx.currentTime : 0, n = Math.max(when || 0, t), k = this.src && this.src._kl, was = this.segs[this.segs.length - 1].rate, redo = this.segs.some(s => s.t > t && s.t >= n); o.setRate.call(this, r, when);
+    const t = ctx ? ctx.currentTime : 0, n = Math.max(when || 0, t), k = this.src && this.src._kl, was = this.segs[this.segs.length - 1].rate, redo = this.segs.some(s => s.t > t && s.t >= n && s.rate !== this.rateAt(t)); o.setRate.call(this, r, when);
     // tempo mosso dall'Automix: se il brano era libero resta libero, gli switch suonano come sempre
     if (Keylock.auto && !k) this._klRest = r !== 1; else if (!Keylock.auto) this._klRest = false;
     if (this.playing && this.src && !this._vinyl && !this.scr) {
