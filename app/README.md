@@ -24,3 +24,6 @@ Nome provvisorio. Software DJ che gira nel browser (Chrome/Edge) e come app desk
 
 ## Sorgenti
 `src/analysis.js` (analisi audio), `src/app.js` (motore audio e interfaccia), `src/style.css`, `src/index.template.html`. `node build.js` genera `dist/index.html`. Test: `test/gen.py` crea brani sintetici, `node test/run.js` verifica BPM, griglia e tonalità.
+
+## Prove automatiche
+`node build.js && node test/all.js` lancia le prove stabili (circa 2 minuti; serve numpy, `puppeteer-core` e `playwright`). Su GitHub partono a ogni pull request e prima di ogni versione Windows: se una fallisce, la versione non esce e resta quella di prima.

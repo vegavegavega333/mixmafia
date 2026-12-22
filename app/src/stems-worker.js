@@ -201,13 +201,56 @@ const StemsDSP = (() => {
     for (let c = 0; c < 2; c++) for (let b = 0; b < nb; b++) { const m = pk[c * nb + b]; if (!m) continue; const x = ch[c], e = Math.min(n, (b + 1) * BL), k = m / 32767; for (let i = b * BL; i < e; i++) x[i] = d[o++] * k; }
     return ch;
   }
-  return { separate: (L, R, sr, grid) => net ? separateNet(L, R, sr, grid) : separate(L, R, sr, grid), dsp: separate, load, resample, shift, beatsOf, pack, unpack };
+  // ---- parole e frasi da mandare in loop: x = voce mono (circa 11 kHz), pos = secondo di ogni beat ----
+  // Una frase buona comincia e finisce su un silenzio (così non taglia la parola), dura tra mezzo beat e 3 beat e mezzo, si canta forte
+  // e torna più volte nel brano: è quello che la gente riconosce. Ritorna le migliori, con posizione e durata in secondi.
+  function hooks(x, sr, pos) {
+    const H = Math.round(sr / 100), fr = sr / H, E = Math.floor(x.length / H), en = new Float32Array(E), nB = pos.length - 1; if (E < 200 || nB < 16) return [];
+    for (let i = 0; i < E; i++) { let e = 0; for (let j = i * H, z = j + H; j < z; j++) e += x[j] * x[j]; en[i] = Math.sqrt(e / H); }
+    const env = new Float32Array(E); for (let i = 0; i < E; i++) env[i] = (en[Math.max(0, i - 1)] + en[i] * 2 + en[Math.min(E - 1, i + 1)]) / 4;
+    const ref = Float32Array.from(env).sort()[Math.floor(E * 0.9)]; if (!(ref > 1e-4)) return [];
+    // timbro ogni quarto di beat: 14 bande, per riconoscere le frasi che si ripetono
+    const W = 512, NB = 14, Q = nB * 4, F = new Float32Array(Q * NB), re = new Float32Array(N), im = new Float32Array(N), edge = []; for (let b = 0; b <= NB; b++) edge.push(Math.round(N * 180 * Math.pow(4200 / 180, b / NB) / sr));
+    for (let q = 0; q < Q; q++) {
+      const b = q >> 2, t = pos[b] + (pos[b + 1] - pos[b]) * ((q & 3) + 0.5) / 4, o = Math.round(t * sr) - W / 2; if (o < 0 || o + W > x.length) continue;
+      re.fill(0); im.fill(0); for (let i = 0; i < W; i++) re[i] = x[o + i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / W)); fft(re, im);
+      let m = 0; for (let k = 0; k < NB; k++) { let e = 0; for (let j = edge[k]; j < Math.max(edge[k] + 1, edge[k + 1]); j++) e += re[j] * re[j] + im[j] * im[j]; F[q * NB + k] = Math.log(e + ref * ref * 0.05); m += F[q * NB + k]; }
+      m /= NB; const lv = Math.min(1, env[Math.min(E - 1, Math.floor(t * fr))] / ref); let nn = 0; for (let k = 0; k < NB; k++) { F[q * NB + k] -= m; nn += F[q * NB + k] ** 2; } nn = Math.sqrt(nn) || 1; for (let k = 0; k < NB; k++) F[q * NB + k] *= lv / nn;
+    }
+    // inizi e fini di parola: dove la voce sale dal silenzio e dove ci torna
+    const lo = ref * 0.16, hi = ref * 0.45, on = [], off = []; let up = false, quiet = 0;
+    for (let i = 0; i < E; i++) {
+      if (!up && env[i] > hi) { let j = i; while (j > 0 && env[j - 1] > lo && i - j < 12) j--; on.push([j, quiet]); up = true; quiet = 0; }
+      if (env[i] < lo) { if (up) { off.push(i); up = false; } quiet++; } else if (!up) quiet++;
+    }
+    const beatAt = (t) => { let a = 0, z = nB; while (z - a > 1) { const m = (a + z) >> 1; if (pos[m] <= t) a = m; else z = m; } return a + Math.max(0, Math.min(0.999, (t - pos[a]) / (pos[a + 1] - pos[a]))); };
+    const out = [];
+    on.forEach(([i, gap0], n) => {
+      const t0 = Math.max(0, i / fr - 0.015), b0 = beatAt(t0); if (t0 < pos[0]) return;
+      for (const j of off) {
+        if (j <= i) continue; const t1 = j / fr + 0.03, b1 = beatAt(Math.min(t1, pos[nB] - 0.01)), len = b1 - b0; if (len > 3.6) break; if (len < 0.5 || t1 - t0 < 0.28) continue;
+        let after = 0; while (after < 60 && j + after < E && env[j + after] < lo) after++;
+        let e = 0, c = 0; for (let k = i; k < j; k++) { e += Math.min(1.3, env[k] / ref); if (env[k] > lo * 1.5) c++; }
+        const loud = e / (j - i), full = c / (j - i), q0 = Math.round(b0 * 4), nq = Math.max(2, Math.round(len * 4)), sims = [];
+        // quante volte torna, a distanza di beat interi
+        for (let L = -Math.floor(q0 / 4); L * 4 + q0 + nq < Q; L++) { if (Math.abs(L) * 4 < nq + 2) continue; let d = 0, w = 0, w2 = 0; for (let q = 0; q < nq; q++) for (let k = 0; k < NB; k++) { const a = F[(q0 + q) * NB + k], b = F[(q0 + q + L * 4) * NB + k]; d += a * b; w += a * a; w2 += b * b; } sims.push(w > 0 && w2 > 0 ? d / Math.sqrt(w * w2) : 0); }
+        sims.sort((a, b) => b - a); const rep = sims.length ? ((sims[0] || 0) + (sims[1] || 0) + (sims[2] || 0)) / 3 : 0;
+        const clean = Math.min(1, gap0 / 15) * 0.5 + Math.min(1, after / 15) * 0.5, sec = t1 - t0, size = sec < 0.38 ? 0.1 : sec < 0.55 ? 0.65 : sec <= 1.7 ? 1 : 0.8;
+        out.push({ t: t0, dur: t1 - t0, beat: b0, len, clean, loud, full, rep, score: clean * 0.3 + Math.min(1, loud / 0.6) * 0.2 - (loud < 0.42 ? 0.1 : 0) + size * 0.15 + Math.max(0, (rep - 0.55) / 0.45) * 0.35 });
+      }
+    });
+    out.sort((a, b) => b.score - a.score);
+    const best = []; for (const h of out) { if (best.length >= 24) break; if (!best.some(o => Math.abs(o.beat - h.beat) < 0.6)) best.push(h); }
+    return best;
+  }
+  return { hooks, separate: (L, R, sr, grid) => net ? separateNet(L, R, sr, grid) : separate(L, R, sr, grid), dsp: separate, load, resample, shift, beatsOf, pack, unpack };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = StemsDSP;
 else if (typeof self !== 'undefined') self.onmessage = async (e) => {
   const d = e.data;
   try {
     if (d.op === 'net') { await StemsDSP.load(d); self.postMessage({ id: d.id }); return; }
+    if (d.op === 'hooks') { self.postMessage({ id: d.id, hooks: StemsDSP.hooks(d.x, d.sr, d.pos) }); return; }
     if (d.op === 'shift') { const voice = StemsDSP.shift(d.x, d.semis); self.postMessage({ id: d.id, voice }, [voice.buffer]); }
     else if (d.op === 'unpack') { const [voice, voiceR] = StemsDSP.unpack(d.pack); self.postMessage({ id: d.id, voice, voiceR, beats: StemsDSP.beatsOf(d.lev, d.dur, d.grid) }, [voice.buffer, voiceR.buffer]); }
     else {
