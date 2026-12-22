@@ -16,5 +16,6 @@ PWA='<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" 
 python3 - "$PWA" <<'PY' || node -e 'const f="out/player/index.html",fs=require("fs");fs.writeFileSync(f,fs.readFileSync(f,"utf8").replace("</head>",process.argv[1]+"</head>"))' "$PWA"
 import sys; f='out/player/index.html'; s=open(f,encoding='utf-8').read(); open(f,'w',encoding='utf-8').write(s.replace('</head>', sys.argv[1]+'</head>',1))
 PY
+node site/tools/versiona.mjs out   # indirizzi con impronta: il browser tiene i file e non li richiede a ogni visita
 grep -q 'manifest.webmanifest' out/player/index.html
 echo "Sito pronto in out/ (player incluso)"

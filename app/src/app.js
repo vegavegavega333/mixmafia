@@ -668,7 +668,9 @@ async function addFiles(files, opt = {}) {
   if (!opt.restore && !opt.usb && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   renderLibrary();
   if (added.some(t => t.dirs.length)) Playlists.renderSide();
-  for (const t of added) if (!t.lazy) await prepTrack(t);
+  // a gruppi: uno alla volta la tabella si ridisegnava per ogni brano e con centinaia di brani l'apertura durava parecchi secondi
+  const prep = added.filter(t => !t.lazy);
+  for (let i = 0, n = 30; i < prep.length; i += n, n = 150) await Promise.all(prep.slice(i, i + n).map(prepTrack)); // prima quelli che si vedono
   updateCounts();
   if (!opt.restore && !opt.quiet) toast(added.length + ' brani aggiunti (restano in libreria anche dopo la chiusura)');
   return added;
@@ -680,7 +682,7 @@ async function prepTrack(t) {
   const meta = await DB.get('meta', t.key);
   if (meta) { t.bpmMult = meta.bpmMult || 1; t.hot = meta.hot || null; t.cue = meta.cue != null ? meta.cue : null; t.grid = meta.grid || null; }
   const cached = await DB.get('ana', t.key);
-  if (cached && cached.version === 7 && (cached.minBpm || 80) === +$('#bpmRange').value) { t.a = cached; t.status = 'pronto'; renderRow(t); }
+  if (cached && cached.version === 7 && (cached.minBpm || 80) === +$('#bpmRange').value) { t.a = cached; t.status = 'pronto'; renderRow(t); Playlists.analyzed(t); }
   else Analyzer.enqueue(t);
 }
 async function wake(list) { for (const t of list) if (t.lazy) await prepTrack(t); }
@@ -860,16 +862,33 @@ const Playlists = {
   // brani nell'ordine mostrato in tabella (playlist, compatibilità o colonna cliccata): è lo stesso ordine in cui parte l'Automix
   shown(p) {
     let arr = this.tracks(p);
-    if (lib.order === 'compat') arr = this.compat(arr);
+    if (lib.order === 'compat') arr = this.compat(p, arr);
     else if (lib.sort.k !== 'idx') arr = sortTracks(arr, lib.sort.k, lib.sort.dir);
     lib.pos = new Map(arr.map((t, i) => [t.id, i + 1])); return arr;
   },
-  compat(arr) {
+  // l'ordine per compatibilità resta fermo finché la vista è aperta: si calcola quando lo si sceglie, quando cambiano i brani
+  // della playlist e una volta sola quando finiscono le loro analisi. Così la lista non si muove mentre la si legge.
+  compat(p, arr) {
+    const f = this._fix, sig = this.viewOf(p) + '|' + arr.map(t => t.id).join();
+    if (f && f.sig === sig && !(f.dirty && !this.waiting(arr))) return f.arr.slice();
     const cur = Automix.on && Automix.lead && Automix.lead.track, rest = arr.filter(t => t !== cur && t.status !== 'errore');
-    return Automix.orderByCompat(rest, cur && cur.a ? cur : null);
+    this._fix = { sig, dirty: false, arr: Automix.orderByCompat(rest, cur && cur.a ? cur : null) };
+    return this._fix.arr.slice();
   },
-  // in vista "compatibilità" l'ordine si aggiorna man mano che le analisi finiscono
-  reorderSoon() { if (lib.order !== 'compat' || this._ro || !this.atView(lib.view)) return; this._ro = setTimeout(() => { this._ro = 0; if (lib.order === 'compat') { updateLibHeader(); renderLibrary(); } }, 1200); },
+  waiting(arr) { return arr.filter(t => !t.a && t.status !== 'errore').length; },
+  // analisi di un brano finita: cambia solo il contatore; la tabella si riordina una volta, quando non ne manca nessuno.
+  // Vale per la compatibilità e per le colonne che dipendono dall'analisi (BPM, tonalità, energia, durata).
+  analyzed(t) {
+    const cp = lib.order === 'compat', p = this.atView(lib.view);
+    if (!(cp ? p && this._fix : ANA_SORT.has(lib.sort.k))) return;
+    const tr = p ? this.tracks(p) : lib.tracks; if (!tr.includes(t)) return;
+    if (cp) this._fix.dirty = true;
+    const n = p ? this.waiting(tr) : tr.filter(x => !x.a && !x.lazy && x.status !== 'errore').length, h = p && $('#plBar .wait'); if (h) { h.textContent = this.waitText(n); h.hidden = !n; }
+    if (n) return;
+    const old = $$('#libBody tr').map(x => +x.dataset.id), now = libFiltered();
+    if (now.length !== old.length || now.some((x, i) => x.id !== old[i])) renderLibrary(true);
+  },
+  waitText(n) { return n === 1 ? '1 brano ancora in analisi: l\'ordine si completa quando finisce' : `${n} brani ancora in analisi: l'ordine si completa una volta sola, quando finiscono`; },
 
   // ---------- cartelle vere, ricavate dai brani ----------
   buildDirs() {
@@ -975,8 +994,9 @@ const Playlists = {
     bar.addEventListener('click', (e) => {
       const go = e.target.closest('[data-go]'); if (go) { const n = this.atView(go.dataset.go); if (n) { this.reveal(n); this.setOpen(go.dataset.go, true); setLibView(go.dataset.go); this.renderSide(); } return; }
       const b = e.target.closest('[data-pla]'), a = b && b.dataset.pla, p = this.atView(lib.view); if (!a || !p) return;
-      if (a === 'pl' || a === 'compat') { lib.order = a; lib.sort = { k: 'idx', dir: 1 }; updateLibHeader(); renderLibrary(); if (a === 'compat') this.wakeView(p); }
-      else if (a === 'play') this.play({ name: p.name + (lib.order === 'compat' ? ' (per compatibilità)' : ''), fixed: this.shown(p) }, true);
+      if (a === 'pl' || a === 'compat') { lib.order = a; lib.sort = { k: 'idx', dir: 1 }; this._fix = null; updateLibHeader(); renderLibrary(); if (a === 'compat') this.wakeView(p); }
+      else if (a === 'bpm') { sortLib('bpm'); this.wakeView(p); }
+      else if (a === 'play') this.play({ name: p.name + (lib.order === 'compat' ? ' (per compatibilità)' : lib.sort.k === 'bpm' ? ` (per BPM ${lib.sort.dir > 0 ? 'crescente' : 'decrescente'})` : ''), fixed: this.shown(p) }, true);
       else if (a === 'queue') { const tr = this.shown(p); wake(tr); Automix.addMany(tr); toast(tr.length + ' brani in coda Automix'); }
       else if (a === 'copy') { const n = this.copyToOwn(p); this.reveal(n); setLibView(this.viewOf(n)); this.renderSide(); toast('Copiata tra le tue playlist: ora puoi modificarla'); }
       else if (a === 'del') { if (b.dataset.sure) this.remove(p); else { b.dataset.sure = 1; b.textContent = 'Conferma'; } }
@@ -1037,17 +1057,17 @@ function updateLibHeader() {
   if (!p) { bar.hidden = true; return; }
   const trail = Playlists.trail(p), kids = Playlists.kids(p), miss = Playlists.missing(p), tr = Playlists.tracks(p), compat = lib.order === 'compat';
   const grp = p.path != null ? (p.dev || 'PC') + ' › Cartelle' : Playlists.group(p) ? (p.dev ? p.dev + ' › ' : '') + Playlists.SRC[p.src] : '';
-  const can = p.path == null && !p.dev, wait = compat ? tr.filter(t => !t.a && t.status !== 'errore').length : 0;
+  const can = p.path == null && !p.dev, bpm = !compat && lib.sort.k === 'bpm', wait = compat || ANA_SORT.has(lib.sort.k) ? Playlists.waiting(tr) : 0;
   const sorted = !compat && lib.sort.k !== 'idx';
   bar.hidden = false;
   bar.innerHTML = `<div class="crumbs">${grp ? `<span>${escapeHtml(grp)}</span><i>›</i>` : ''}${trail.slice(0, -1).map(n => `<button data-go="${escapeHtml(Playlists.viewOf(n))}">${escapeHtml(n.name)}</button><i>›</i>`).join('')}<b class="plname"${can ? ' title="Doppio clic per rinominare"' : ''}>${escapeHtml(p.name)}</b><span class="hint">${tr.length} brani${miss ? ` · ${miss} non trovati` : ''}</span></div>` +
     `<div class="spacer"></div>` +
-    (tr.length > 1 ? `<div class="seg mini" title="La tabella mostra i brani nell'ordine in cui li suona l'Automix"><button data-pla="pl" class="${!compat && !sorted ? 'on' : ''}">${p.folder ? 'Ordine originale' : 'Ordine playlist'}</button><button data-pla="compat" class="${compat ? 'on' : ''}">Per compatibilità</button></div><button data-pla="play" title="Suona i brani dall'1 in poi, nell'ordine che vedi qui sotto">▶ Avvia Automix</button>` : '') +
+    (tr.length > 1 ? `<div class="seg mini" title="La tabella mostra i brani nell'ordine in cui li suona l'Automix"><button data-pla="pl" class="${!compat && !sorted ? 'on' : ''}">${p.folder ? 'Ordine originale' : 'Ordine playlist'}</button><button data-pla="compat" class="${compat ? 'on' : ''}">Per compatibilità</button><button data-pla="bpm" class="${bpm ? 'on' : ''}" title="Dal più lento al più veloce, per aprire la pista e salire. Ripremi per invertire">Per BPM ${bpm && lib.sort.dir < 0 ? '↓' : '↑'}</button></div><button data-pla="play" title="Suona i brani dall'1 in poi, nell'ordine che vedi qui sotto">▶ Avvia Automix</button>` : '') +
     (tr.length ? '<button data-pla="queue">+ In coda</button>' : '') +
     (p.dev || p.path != null ? `<button data-pla="copy" title="Crea una copia modificabile tra le tue playlist">Copia tra le mie</button>` : '') +
     (can ? `<button data-pla="del" title="${p.folder && Playlists.own(p) ? 'Elimina la cartella: le playlist dentro restano' : 'I brani restano in libreria'}">Elimina</button>` : '') +
     (kids.length ? `<div class="subs">${kids.map(k => `<button data-go="${escapeHtml(Playlists.viewOf(k))}">${k.folder || Playlists.kids(k).length ? Playlists.IC.fd : Playlists.IC.pl}<span>${escapeHtml(k.name)}</span></button>`).join('')}</div>` : '') +
-    (wait ? `<div class="subs hint">${wait} brani ancora in analisi: finiscono in fondo e prendono posto appena pronti</div>` : '');
+    (wait ? `<div class="subs hint wait">${Playlists.waitText(wait)}</div>` : '');
 }
 function setLibView(v) {
   if (v !== lib.view && Playlists.atView(v)) { lib.order = 'pl'; lib.sort = { k: 'idx', dir: 1 }; } // ogni playlist si apre nel suo ordine
@@ -1457,7 +1477,7 @@ const Analyzer = {
       DB.put('ana', t.key, r);
       for (const d of [decks.A, decks.B]) if (d.track === t) { d.a = gridView(t); d.renderOverview(); updateDeckUI(d); }
     } catch (e) { console.error(e); t.status = 'errore'; }
-    this._done = (this._done || 0) + 1; renderRow(t); Playlists.reorderSoon(); updateCounts(); Mashup.refreshIfFollowing();
+    this._done = (this._done || 0) + 1; renderRow(t); Playlists.analyzed(t); updateCounts(); Mashup.refreshIfFollowing();
   }
 };
 function updateAnaStatus() {
@@ -1506,10 +1526,21 @@ function libFiltered() {
   if (plv) return arr; // già nell'ordine scelto (Playlists.shown)
   return sortTracks(arr, k, dir);
 }
+const ANA_SORT = new Set(['bpm', 'key', 'energy', 'dur']);
+const AZ = new Intl.Collator('it', { numeric: true, sensitivity: 'base' });
+// chi non ha ancora il valore (analisi in corso, artista vuoto) resta in fondo in tutti e due i sensi
 function sortTracks(arr, k, dir) {
-  const val = (t) => k === 'idx' ? t.id : k === 'title' ? t.title.toLowerCase() : k === 'artist' ? t.artist.toLowerCase() : k === 'bpm' ? trackBpm(t) : k === 'key' ? (t.a ? t.a.key.camelotNum * 2 + (t.a.key.camelotLetter === 'B' ? 1 : 0) : 99) : k === 'energy' ? (t.a ? t.a.energy : 0) : (t.a ? t.a.duration : 0);
-  arr.sort((x, y) => { const a = val(x), b = val(y); return (a < b ? -1 : a > b ? 1 : 0) * dir; });
-  return arr;
+  const val = (t) => k === 'idx' ? t.id : k === 'title' ? t.title.trim() : k === 'artist' ? t.artist.trim() : !t.a ? null : k === 'bpm' ? trackBpm(t) : k === 'key' ? t.a.key.camelotNum * 2 + (t.a.key.camelotLetter === 'B' ? 1 : 0) : k === 'energy' ? t.a.energy : t.a.duration;
+  const m = new Map(arr.map(t => [t, val(t)])), no = (v) => v == null || v === '';
+  return arr.sort((x, y) => { const a = m.get(x), b = m.get(y); if (no(a) || no(b)) return no(a) - no(b); return (typeof a === 'string' ? AZ.compare(a, b) : a - b) * dir; });
+}
+// clic su una colonna o su "Per BPM": primo clic crescente (A-Z), secondo decrescente (Z-A)
+function sortLib(k) {
+  lib.sort = { k, dir: lib.order !== 'compat' && lib.sort.k === k ? -lib.sort.dir : 1 }; lib.order = 'pl';
+  updateLibHeader(); renderLibrary();
+}
+function markSort() {
+  $$('th[data-sort]').forEach(th => { const on = lib.order !== 'compat' && lib.sort.k === th.dataset.sort; if (on) th.setAttribute('aria-sort', lib.sort.dir > 0 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort'); });
 }
 // copertine in libreria: miniature lette una alla volta e solo per le righe che si vedono (oggetto Cover, comandi a mano)
 function covHtml(t) { return t.cover ? `<i class="cov" style="background-image:url('${t.cover}')"></i>` : '<i class="cov none"></i>'; }
@@ -1540,18 +1571,34 @@ function rowHtml(t) {
     `<td class="num">${a ? `<span class="en" style="--e:${a.energy}">${a.energy}<i></i></span>` : '--'}</td><td class="num">${a ? fmtDur(a.duration) : '--'}</td>` +
     `<td class="act"><button data-act="A">A</button> <button data-act="B">B</button> <button data-act="Q" title="Aggiungi alla scaletta Automix">+Q</button> <button data-act="M" title="Mostra con quali brani si abbina meglio (BPM e tonalità)">Abbina</button> ${Playlists.editable(Playlists.atView(lib.view)) ? '<button data-act="up" title="Sposta su">↑</button> <button data-act="down" title="Sposta giù">↓</button> <button data-act="PX" title="Togli dalla playlist">−</button>' : '<button data-act="P" title="Aggiungi alla playlist attiva (o trascina il brano su una playlist)">+P</button> <button data-act="X" title="Togli dalla libreria">✕</button>'}</td>`;
 }
-function renderLibrary() {
-  const body = $('#libBody'); body.innerHTML = ''; LibCovers.reset();
+// quiet: ridisegna senza animazione d'ingresso e senza perdere il punto in cui si era arrivati
+function renderLibrary(quiet) {
+  const body = $('#libBody'), box = $('#lib'), top = box.scrollTop; body.innerHTML = ''; LibCovers.reset();
   const frag = document.createDocumentFragment();
   let k = 0;
   for (const t of libFiltered()) {
-    const tr = document.createElement('tr'); tr.className = k < 24 ? 'trk in' : 'trk'; if (k < 24) tr.style.animationDelay = (k * 14) + 'ms'; k++; tr.dataset.id = t.id; tr.draggable = true; tr.innerHTML = rowHtml(t);
+    const tr = document.createElement('tr'); const anim = !quiet && k < 24; tr.className = anim ? 'trk in' : 'trk'; if (anim) tr.style.animationDelay = (k * 14) + 'ms'; k++; tr.dataset.id = t.id; tr.draggable = true; tr.innerHTML = rowHtml(t);
     if (lib.sel === t) tr.classList.add('sel');
     frag.appendChild(tr); if (t.cover === undefined) LibCovers.watch(tr);
   }
-  body.appendChild(frag); renderLibraryMarks(); updateCounts();
+  body.appendChild(frag); if (quiet) box.scrollTop = top; markSort(); renderLibraryMarks(); updateCounts();
 }
-function renderRow(t) { const tr = $(`#libBody tr[data-id="${t.id}"]`); if (tr) { tr.innerHTML = rowHtml(t); } if (lib.sel === t) Info.render(t); }
+// le righe cambiate si ridisegnano insieme: al fotogramma dopo, oppure ogni 250 ms quando ne arrivano tante (ogni volta il browser rimisura tutta la tabella)
+const dirtyRows = new Set(); let rowsTimer = 0, rowsFrame = 0, rowsBusy = 0;
+function renderRow(t) {
+  dirtyRows.add(t); if (lib.sel === t) Info.render(t);
+  if (rowsTimer) return;
+  const wait = rowsBusy - performance.now();
+  if (wait > 0) rowsTimer = setTimeout(flushRows, wait);
+  else { rowsTimer = setTimeout(flushRows, 120); rowsFrame = requestAnimationFrame(flushRows); } // il timer serve a finestra nascosta
+}
+function flushRows() {
+  clearTimeout(rowsTimer); cancelAnimationFrame(rowsFrame); rowsTimer = 0;
+  if (dirtyRows.size < 4) for (const t of dirtyRows) { const tr = $(`#libBody tr[data-id="${t.id}"]`); if (tr) tr.innerHTML = rowHtml(t); }
+  else { const rows = new Map([...$('#libBody').children].map(tr => [tr.dataset.id, tr])); for (const t of dirtyRows) { const tr = rows.get(String(t.id)); if (tr) tr.innerHTML = rowHtml(t); } }
+  if (dirtyRows.size > 8) rowsBusy = performance.now() + 250;
+  dirtyRows.clear();
+}
 function renderLibraryMarks() {
   $$('#libBody tr').forEach(tr => {
     const id = +tr.dataset.id;
@@ -1705,20 +1752,20 @@ const Automix = {
   get L() { const v = $('#amLen').value; return v === 'auto' ? 'auto' : +v; },
   // drop del brano guardando i bassi nella wave: la prima battuta in cui i bassi entrano pieni (e prima erano bassi),
   // vicino alla fine dell'intro stimata a frasi. Precisione al beat (allineato alla battuta).
+  // Primo drop: la PRIMA battuta in cui i bassi entrano e restano (almeno 4 battute), non la più forte del brano. Prima si cercava attorno al
+  // primo blocco "pieno", e quando la strofa era più leggera del ritornello il nuovo entrava col primo drop già passato.
   dropOf(b) {
     if (b._drop != null) return b._drop;
     const base = b.introEnd < b.nBeats * 0.5 ? b.introEnd : b.mixIn, lb = b.lowBeats;
     if (!lb || lb.length < 32) return (b._drop = base);
-    const srt = Array.from(lb).sort((x, y) => x - y), hi = srt[Math.floor(srt.length * 0.75)] || 1;
-    const from = Math.max(b.mixIn + 4, base - 32), to = Math.min(b.nBeats - 9, base + 32);
-    let best = base, bestS = -1;
-    for (let k = b.barOffset + Math.ceil((from - b.barOffset) / 4) * 4; k <= to; k += 4) {
-      let aft = 0, bef = 0; for (let j = 0; j < 8; j++) aft += lb[k + j]; aft /= 8; for (let j = 1; j <= 4; j++) bef += lb[k - j]; bef /= 4;
-      if (aft < hi * 0.75 || bef > aft * 0.6) continue;
-      const s = (aft - bef) / hi - Math.abs(k - base) / 96 + (((k - b.phraseOffset) % 16 + 16) % 16 === 0 ? 0.15 : 0) + ((b.sec || []).some(x => x.beat === k) ? 0.2 : 0);
-      if (s > bestS) { bestS = s; best = k; }
-    }
-    return (b._drop = best);
+    const srt = Array.from(lb).sort((x, y) => x - y), hi = srt[Math.floor(srt.length * 0.75)] || 1, mean = (x, y) => { x = Math.max(0, x); y = Math.min(lb.length, y); let s = 0; for (let i = x; i < y; i++) s += lb[i]; return y > x ? s / (y - x) : 0; };
+    const bar0 = b.barOffset, to = Math.min(b.nBeats - 17, b.nBeats * 0.6), solid = (k) => mean(k, k + 4) >= hi * 0.4 && mean(k, k + 8) >= hi * 0.5 && mean(k, k + 16) >= hi * 0.5;
+    // brano che parte già con i bassi: il drop è dove finisce l'intro secondo le parti, se c'è un'intro
+    const first = bar0 + Math.max(0, Math.round((b.firstSoundBeat - bar0) / 4)) * 4;
+    if (solid(first)) { const x = (b.sec || []).find(x => x.beat >= first + 8 && x.beat <= first + 64); return (b._drop = x && ['intro', 'silenzio', 'strumentale'].includes(x.from) && !['intro', 'silenzio'].includes(x.to) ? x.beat : first); }
+    for (let k = bar0; k <= to; k += 4) if (k > b.mixIn && solid(k) && mean(k - 8, k) <= mean(k, k + 8) * 0.55) return (b._drop = mean(k + 4, k + 8) > mean(k, k + 4) * 1.7 ? k + 4 : k); // la battuta prima è solo la rullata
+    // i bassi salgono piano, senza un ingresso netto: fine dell'intro secondo le parti, altrimenti il primo blocco pieno
+    const x = (b.sec || []).find(x => x.from === 'intro' && x.to !== 'intro' && x.beat <= to); return (b._drop = x ? x.beat : base);
   },
   // quanti beat suonano insieme i due brani prima del drop del nuovo. 32 di solito, 16 se le tonalità stonano o i tempi sono lontani.
   // Se Vega mixa a mano, conta la lunghezza dei suoi mix (Set memory). Poi si adatta all'intro del nuovo, mai sotto i 16.
@@ -1981,7 +2028,8 @@ const Automix = {
   pace(O, I) {
     const v = ($('#amPace') || { value: 'auto' }).value;
     if (v === 'fast' || v === 'club') return v;
-    return this.genreFast(O.a) || this.genreFast(I.a) ? 'fast' : 'club';
+    // cassa dritta ma durata da canzone (sotto 4'30"): si tratta come un set veloce, i tempi lunghi restano ai brani da club veri
+    const quick = (d) => this.genreFast(d.a) || d.a.duration < 270; return quick(O) || quick(I) ? 'fast' : 'club';
   },
   chooseStyle(sel, diff, oBreak, iFull, ctx2) {
     if (sel && sel !== 'random' && sel !== 'auto' && fxById(sel)) return sel;
@@ -2005,7 +2053,15 @@ const Automix = {
     if (!pool.length) { const any = FX.filter(f => Settings.fxEnabled(f.id) && (f.id !== 'vocalswap' || (Stems.ok && diff <= 0.1))).map(f => f.id); if (any.length) return any[Math.floor(Math.random() * any.length)]; }
     return pool[Math.floor(Math.random() * pool.length)];
   },
-  makePlan(O, I, mode, styleSel) {
+  // ingresso scelto nel riquadro: vale anche per i brani dopo, finché non si cambia. Quello messo su un brano della coda vale solo per lui
+  entry: 'auto',
+  entryOf(t) { return (t && t.entry) || this.entry; },
+  // il deck del prossimo brano si ferma dove entrerà, così si vede da dove parte
+  showEntry() {
+    const p = this.plan, I = this.lead && this.lead.other; if (!p || this._shown === p || this.trans || !I || I.playing || !I.buffer || !I.a) return;
+    this._shown = p; I.pausedPos = clamp(I.posOfBeat(p.inBeat), 0, I.buffer.duration - 0.05); updateDeckUI(I);
+  },
+  makePlan(O, I, mode, styleSel, wait) {
     const a = O.a, b = I.a;
     const sel = styleSel || $('#amSwitch').value;
     const curBeat = O.beatOf(O.pos);
@@ -2024,7 +2080,7 @@ const Automix = {
     let style = this.chooseStyle(sel, diff, false, iFull, sctx);
     const far = diff > 0.1 ? 'loop' : null; // tempi lontani: le ultime battute del vecchio vanno in loop già al tempo del nuovo, senza cambiare nota
     const R = far || Math.abs(rO - O.rate) < 1e-4 ? 0 : Math.abs(rO / O.rate - 1) < 0.005 ? 4 : 16;     // beat di rincorsa del vecchio prima dell'ingresso
-    const ent = (I.track && I.track.entry) || 'auto', clampB = (k) => Math.max(0, k);
+    const ent = this.entryOf(I.track), clampB = (k) => Math.max(0, k);
     let land = drop, inBeat = null; // land = beat del nuovo in cui arrivano i suoi bassi
     if (ent === 'intro') inBeat = clampB(b.barOffset + Math.floor((b.firstSoundBeat - b.barOffset) / 4) * 4);
     else if (ent === 'cue' && I.track.hot && I.track.hot[0] != null) inBeat = clampB(Math.round(gBeatOf(b, I.track.hot[0])));
@@ -2053,12 +2109,21 @@ const Automix = {
       // il brano deve farsi sentire: dopo il drop (almeno 8 battute oltre l'intro), almeno 64 beat e almeno 1'20" DA QUANDO È ENTRATO
       // (prima si contava dall'inizio del file: un brano entrato sul drop restava in onda anche solo 1'). Set veloci veri: 1'20"-2'30" a brano.
       const from = O._amFrom != null ? O._amFrom : 0;
-      const floor = pace === 'club' ? Math.max(a.introEnd + 64, from + 128, from + Math.ceil(150 / a.beatLen)) : Math.max(a.introEnd + 32, from + 64, from + Math.ceil(80 / a.beatLen));
+      const floor = pace === 'club' ? Math.max(a.introEnd + 64, from + 128, from + Math.ceil(150 / a.beatLen)) : Math.max(from + 64, from + Math.ceil(55 / a.beatLen));
       const cap = Math.max(curBeat + R + 4, Math.min(a.nBeats * 0.8, a.lastSoundBeat - Math.max(32, room)));
       minStart = Math.max(minStart, Math.min(floor, cap));
     }
     let m, where;
-    if (mode === 'now') { m = a.barOffset + Math.ceil((curBeat + R + 1.5 - a.barOffset) / 4) * 4; where = 'subito'; }
+    if (mode === 'now') {
+      m = a.barOffset + Math.ceil((curBeat + R + 1.5 - a.barOffset) / 4) * 4; where = 'subito';
+      // "Mixa ora": se entro 4 battute c'è un punto migliore (cambio di parte, fine frase, chi canta che si ferma) si aspetta quello
+      if (wait) {
+        const sung = (x, y) => Stems.ready(O) ? Stems.voiceIn(O, O.posOfBeat(x), O.posOfBeat(y)) || 0 : 0, m0 = m;
+        const good = (k) => ((a.sec || []).some(x => x.beat === k) ? 0.6 : 0) + ((((k - a.phraseOffset) % 16) + 16) % 16 === 0 ? 0.4 : (((k - a.phraseOffset) % 8) + 8) % 8 === 0 ? 0.2 : 0) - 0.4 * Math.min(sung(k - 1, k), sung(k, k + 1)) - (k - m0) / 40;
+        for (let k = m0 + 4; k <= m0 + 16 && k + room <= endBeat; k += 4) if (good(k) > good(m) + 0.05) m = k;
+        if (m > m0) where = 'tra poche battute, sul punto giusto';
+      }
+    }
     else {
       const br = this.breaks(a, minStart);
       const nextPhrase = a.phraseOffset + Math.ceil((minStart - a.phraseOffset) / 16) * 16;
@@ -2070,7 +2135,10 @@ const Automix = {
         if (q.beat < minStart || q.beat + 16 > endBeat) continue;
         if (pr.rel >= 0.7 && (q.rel <= pr.rel * 0.78 || ((pr.lowRel ?? pr.low) >= 0.7 && (q.lowRel ?? q.low) <= (pr.lowRel ?? pr.low) * 0.6))) { chorusEnd = q.beat; break; }
       }
-      const part = mode === 'smart' || mode === 'chorus' ? this.partExit(a, minStart, Math.min(endBeat - room, minStart + 160), mode === 'chorus') : null;
+      // set veloce: drop, ritornello, poi via mentre parte la strofa dopo. Mai oltre la fine del secondo ritornello né oltre 1'40" da quando è entrato
+      let last = minStart + 160;
+      if (pace === 'fast') { const from = O._amFrom != null ? O._amFrom : 0, ch = (a.sec || []).filter(x => x.from === 'ritornello' && x.to !== 'ritornello' && x.beat > from + 16); last = Math.max(minStart, Math.min(from + Math.ceil(100 / a.beatLen), ch[1] ? ch[1].beat : Infinity)); }
+      const part = mode === 'smart' || mode === 'chorus' ? this.partExit(a, minStart, Math.min(endBeat - room, last), mode === 'chorus') : null;
       if (part) { m = part.m; where = part.where; }
       else if (mode === 'smart') {
         const cands = [];
@@ -2092,9 +2160,9 @@ const Automix = {
         else { m = Math.max(latest, ceil16(minStart)); where = 'fine brano'; }
       }
       if (m < minStart) m = ceil16(minStart);
-      // set veloce: un brano non resta in onda oltre ~2'30" (come nei set trap/reggaeton): si esce a fine frase
+      // set veloce: senza un cambio di parte adatto si esce comunque a fine frase entro lo stesso limite
       if (pace === 'fast') {
-        const from = O._amFrom != null ? O._amFrom : 0, capB = from + Math.ceil(150 / a.beatLen) * 1;
+        const capB = Math.max(last, ceil16(minStart));
         if (m > capB && ceil16(minStart) <= capB) { const p = this.partExit(a, minStart, capB); m = p ? p.m : Math.max(ceil16(minStart), floor16(capB)); where = (p ? p.where : 'fine frase') + ' · set veloce'; }
       }
     }
@@ -2124,7 +2192,8 @@ const Automix = {
   mixNow() {
     if (!this.on) { toast('Avvia prima l\'Automix'); return; }
     if (!this.lead || this.trans || !this.plan) return;
-    this.plan = this.makePlan(this.lead, this.lead.other, 'now', this.plan.style);
+    // premuto due volte: parte alla prossima battuta senza aspettare
+    this.plan = this.makePlan(this.lead, this.lead.other, 'now', this.plan.style, this.plan.mode !== 'now');
     this.status();
   },
   // brani dal vivo (griglia dinamica): durante il blend il vecchio segue il tempo locale del nuovo e corregge la fase,
@@ -2208,7 +2277,8 @@ const Automix = {
     p.swapK = swapK;
     ci.autoLow.gain.setValueAtTime(-40, Math.max(now, tB(swapK) - 0.012)); ci.autoLow.gain.linearRampToValueAtTime(0, tB(swapK) + 0.015);
     // il vecchio è sempre fuori un attimo prima del drop: i due brani pieni non si sovrappongono mai
-    const g = co.autoGain.gain, out = (k0, k1, shape) => { const a = tB(k0), z = Math.min(tB(k1), tD - 0.008); g.setValueAtTime(1, a); g.setValueCurveAtTime(curve(1, 0, shape || 'cos'), a + 0.001, z - a - 0.002); };
+    // con 16 beat o più è già muto due beat prima, così il drop resta tutto del nuovo
+    const kEnd = L >= 16 ? L - 2 : L - 1, g = co.autoGain.gain, out = (k0, k1, shape) => { const a = tB(k0), z = Math.min(tB(k1), tB(Math.max(kEnd, k0 + 1)), tD - 0.008); g.setValueAtTime(1, a); g.setValueCurveAtTime(curve(1, 0, shape || 'cos'), a + 0.001, z - a - 0.002); };
     const lowOut = (k, w) => lin(co.autoLow.gain, 0, tB(k) - 0.03, -40, tB(k) + (w || 0.008));
     if (p.kind === 'blend' && !p.far) lowOut(swapK >= L ? L - 0.05 : swapK);
     let style = p.style;
@@ -2329,7 +2399,7 @@ const Automix = {
       }
       case 'roll': {
         const R = Math.min(8, L / 2), seq = R >= 8 ? [[1, 4], [0.5, 4], [0.25, 8]] : [[1, 1], [0.5, 2], [0.25, 4]], k0 = L - R;
-        this.loops(x, k0, seq, last(k0)); lowOut(k0 + R / 4); exp(co.autoHP.frequency, 10, tB(k0), 1400, tD); lin(g, 1, tB(k0), 0.7, tD - 0.03); g.linearRampToValueAtTime(0, tD - 0.006); break;
+        this.loops(x, k0, seq, last(k0)); lowOut(k0 + R / 4); exp(co.autoHP.frequency, 10, tB(k0), 1400, tD); lin(g, 1, tB(k0), 0.35, tB(L - 0.5)); g.linearRampToValueAtTime(0, tD - 0.006); break;
       }
       case 'echo':
         delay(); send(co.echoSend.gain, h, L * 0.75, 0.75, L - 1); exp(co.autoHP.frequency, 10, tB(h), 450, tB(L * 0.85)); lowOut(L * 0.75); out(L * 0.6, L - 1); x.tail = 3; break;
@@ -2363,7 +2433,7 @@ const Automix = {
       }
       case 'slam': {
         // il vecchio perde i bassi nelle ultime 1-2 battute, si svuota piano e il nuovo entra pieno sul drop
-        const kill = L >= 32 ? 8 : 4; lowOut(L - kill); exp(co.autoHP.frequency, 10, tB(L - kill), 350, tD); send(co.revSend.gain, L - kill, L - 1, 0.45, L - 0.5); lin(g, 1, tB(L - kill), 0.75, tD - 0.03); g.linearRampToValueAtTime(0, tD - 0.006); x.tail = 3; break;
+        const kill = L >= 32 ? 8 : 4; lowOut(L - kill); exp(co.autoHP.frequency, 10, tB(L - kill), 350, tD); send(co.revSend.gain, L - kill, L - 1, 0.45, L - 0.5); lin(g, 1, tB(L - kill), 0.35, tB(L - 0.5)); g.linearRampToValueAtTime(0, tD - 0.006); x.tail = 3; break;
       }
       case 'silence': {
         // si chiudono tutti e due, un beat di vuoto con la sola coda del riverbero, poi il drop
@@ -2443,6 +2513,7 @@ const Automix = {
   status(msg) {
     const el = $('#amState');
     if (!this.on) return;
+    this.showEntry();
     const O = this.lead;
     const esc = escapeHtml;
     let h = msg ? `<div class="am-msg">${msg}</div>` : '';
@@ -2459,7 +2530,7 @@ const Automix = {
       h += row(O.playing ? 'In onda' : 'In pausa', O.track.title, `Deck ${O.id}`);
       if (this.plan && O.a) {
         const p = this.plan, left = O.timeAtPos(O.posOfBeat(this.prepBeat(p))) - ctx.currentTime;
-        const nt = O.other.track, ent = (nt && nt.entry) || 'auto';
+        const nt = O.other.track, ent = this.entryOf(nt);
         h += row('Prossimo', nt && nt.title, `${p.iBpm.toFixed(0)} BPM · ${p.keyLabel}`);
         h += `<div class="am-chips"><span class="chip strong">${fmtDur(Math.max(0, left))}</span><span class="chip">${STYLE_NAMES[p.style]}</span><span class="chip">${p.where.split(' (')[0]}</span></div>`;
         h += `<div class="am-entry"><span class="am-lbl">Ingresso</span><div class="seg mini">${Object.entries(ENTRY_NAMES).map(([k, v]) => `<button data-ent="${k}" class="${k === ent ? 'on' : ''}">${v}</button>`).join('')}</div></div>`;
@@ -2475,8 +2546,8 @@ const nextEntry = (e) => { const k = Object.keys(ENTRY_NAMES); return k[(k.index
 function setNextEntry(ent) {
   const O = Automix.lead; if (!O || !O.other.track) return;
   const t = O.other.track;
-  if (ent === 'cue' && !(t.hot && t.hot[0] != null)) { toast('Imposta prima l\'hot cue 1 su questo brano'); return; }
-  t.entry = ent;
+  if (ent === 'cue') { if (!(t.hot && t.hot[0] != null)) { toast('Imposta prima l\'hot cue 1 su questo brano'); return; } t.entry = ent; }
+  else { Automix.entry = ent; delete t.entry; }
   if (Automix.plan && !Automix.trans) Automix.plan = Automix.makePlan(O, O.other, Automix.plan.mode, Automix.plan.sel === 'random' ? Automix.plan.style : Automix.plan.sel);
   Automix.status();
 }
@@ -3610,7 +3681,7 @@ function init() {
   $('#folderInput').onchange = (e) => { addFiles(e.target.files); e.target.value = ''; };
   $('#search').oninput = (e) => { lib.q = e.target.value; renderLibrary(); };
   $('#bpmRange').onchange = () => { lib.tracks.forEach(t => { if (t.lazy) return; t.a = null; Analyzer.enqueue(t); }); toast('Rianalisi con il nuovo intervallo BPM'); };
-  $$('th[data-sort]').forEach(th => th.onclick = () => { const k = th.dataset.sort; lib.sort = { k, dir: lib.sort.k === k ? -lib.sort.dir : 1 }; lib.order = 'pl'; updateLibHeader(); renderLibrary(); });
+  $$('th[data-sort]').forEach(th => th.onclick = () => sortLib(th.dataset.sort));
   const libEl = $('#lib');
   libEl.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); libEl.classList.add('drag'); } });
   libEl.addEventListener('dragleave', () => libEl.classList.remove('drag'));
@@ -3736,7 +3807,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; for (const x of [decks.A, decks.B]) x.el.classList.toggle('focus', x === d); }

@@ -47,16 +47,18 @@ function candidates() {
   return out;
 }
 const driveName = (r) => path.basename(r) || r.replace(/[\\/:]+$/, '');
-function scanDrives() {
+// Asincrona: un disco lento, addormentato o di rete non deve bloccare la finestra (prima si aspettavano tutti prima di aprirla).
+const exists = (p) => fs.promises.access(p).then(() => true, () => false);
+async function scanDrives() {
   const list = [];
   // cartella o chiavetta scelta a mano: resta finché esiste
-  if (picked && !fs.existsSync(picked)) picked = null;
-  for (const r of candidates()) {
-    try {
-      const engine = fs.existsSync(path.join(r, 'Engine Library', 'Database2', 'm.db')), pioneer = fs.existsSync(path.join(r, 'PIONEER', 'rekordbox', 'export.pdb')), serato = fs.existsSync(path.join(r, '_Serato_', 'Subcrates'));
-      if (engine || pioneer || serato) list.push({ root: r, name: driveName(r), engine, pioneer, serato });
-    } catch { }
-  }
+  const was = picked; if (was && !(await exists(was)) && picked === was) picked = null;
+  await Promise.all(candidates().map(async (r) => {
+    if (!(await exists(r))) return;
+    const [engine, pioneer, serato] = await Promise.all([exists(path.join(r, 'Engine Library', 'Database2', 'm.db')), exists(path.join(r, 'PIONEER', 'rekordbox', 'export.pdb')), exists(path.join(r, '_Serato_', 'Subcrates'))]);
+    if (engine || pioneer || serato) list.push({ root: r, name: driveName(r), engine, pioneer, serato });
+  }));
+  list.sort((a, b) => (a.root < b.root ? -1 : 1));
   if (picked && !list.some(d => d.root === picked)) list.unshift({ root: picked, name: driveName(picked) });
   return list;
 }
@@ -67,11 +69,11 @@ function inside(root, rel) {
   if (out === '..' || out.startsWith('..' + path.sep) || path.isAbsolute(out)) throw new Error('percorso non valido');
   return p;
 }
-ipcMain.handle('usb:drives', () => drives);
+ipcMain.handle('usb:drives', async () => { await firstScan; return drives; });
 ipcMain.handle('usb:pick', async (e) => {
   const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: 'Scegli la chiavetta o la cartella con i brani', properties: ['openDirectory'] });
   if (r.canceled || !r.filePaths[0]) return null;
-  picked = r.filePaths[0]; drives = scanDrives();
+  await polling; picked = r.filePaths[0]; await pollDrives(true);
   return drives.find(d => d.root === picked);
 });
 ipcMain.handle('usb:list', async (e, root, rel) => {
@@ -89,17 +91,23 @@ ipcMain.handle('usb:read', async (e, root, rel, start, end) => {
   const fh = await fs.promises.open(p, 'r');
   try { const n = Math.max(0, end - start), buf = Buffer.alloc(n); const { bytesRead } = await fh.read(buf, 0, n, start); return buf.subarray(0, bytesRead); } finally { await fh.close(); }
 });
-function pollDrives() {
-  const list = scanDrives();
-  if (JSON.stringify(list) !== JSON.stringify(drives)) { drives = list; for (const w of BrowserWindow.getAllWindows()) w.webContents.send('usb:changed', drives); }
+// Un controllo alla volta. quiet = senza avvisare l'app, che in quei casi legge già il risultato da sola (avvio e scelta a mano).
+let polling = null, firstScan = null;
+function pollDrives(quiet) {
+  if (polling) return polling;
+  polling = scanDrives().then((list) => {
+    if (JSON.stringify(list) === JSON.stringify(drives)) return;
+    drives = list; if (!quiet) for (const w of BrowserWindow.getAllWindows()) w.webContents.send('usb:changed', drives);
+  }).finally(() => { polling = null; });
+  return polling;
 }
 
 app.whenReady().then(() => {
-  drives = scanDrives(); setInterval(pollDrives, 3000);
   // console DJ: consente l'accesso MIDI senza chiedere ogni volta
   const allow = new Set(['midi', 'midiSysex']);
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(allow.has(perm)));
   session.defaultSession.setPermissionCheckHandler((wc, perm) => allow.has(perm));
+  firstScan = pollDrives(true); setInterval(pollDrives, 3000);
   createWindow();
   setupUpdates();
 });

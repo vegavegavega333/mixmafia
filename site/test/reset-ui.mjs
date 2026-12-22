@@ -1,5 +1,5 @@
 // "Password dimenticata": dal link nell'email alla nuova password, con la vera libreria Supabase e un server di accesso finto.
-// uso: bash site/vercel-build.sh && SBJS=<supabase-js in un solo file ESM, es. fatto con esbuild> node site/test/reset-ui.mjs   (SHOT=1 salva le immagini in /tmp)
+// uso: bash site/vercel-build.sh && node site/test/reset-ui.mjs   (SHOT=1 salva le immagini in /tmp)
 import http from 'node:http';import fs from 'node:fs';import path from 'node:path';import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const OUT=new URL('../../out',import.meta.url).pathname,P=8913,B='http://127.0.0.1:'+P,now=Math.floor(Date.now()/1000);
@@ -13,10 +13,9 @@ http.createServer(async(q,r)=>{let b='';for await(const c of q)b+=c;const u=new 
  if(u.pathname==='/auth/v1/user'){if(!st.userOk)return send({error_code:'bad_jwt',msg:'x'},403);if(q.method==='PUT'){st.put.push(j);if(st.putErr)return send(...st.putErr)}return send(user)}
  if(u.pathname==='/api/config')return send({supabaseUrl:B,supabaseAnonKey:'k'});
  if(u.pathname.startsWith('/api/'))return send({plan:'free',status:'none',trialUsed:true,name:'DJ',avatar:'data:image/gif;base64,R0lGODlhAQABAAAAACw='});
- if(u.pathname==='/sb.mjs'){r.writeHead(200,{'content-type':'text/javascript'});return r.end(fs.readFileSync(process.env.SBJS))}
  let f=path.join(OUT,u.pathname);if(!path.extname(f)&&fs.existsSync(f+'.html'))f+='.html';
  if(!fs.existsSync(f)||fs.statSync(f).isDirectory()){r.writeHead(404);return r.end()}
- let d=fs.readFileSync(f);if(f.endsWith('mm.js'))d=String(d).replace(/'https:\/\/cdn[^']*'/,"'/sb.mjs'").replace(/https:\/\/tvq[^']*/,B+'/api');
+ let d=fs.readFileSync(f);if(f.endsWith('mm.js'))d=String(d).replace(/https:\/\/tvq[^']*\/api/,B+'/api').replace(/https:\/\/tvq[^']*/,B);
  r.writeHead(200,{'content-type':T[path.extname(f)]||'application/octet-stream'});r.end(d)}).listen(P);
 const br=await chromium.launch();let bad=0;const errs=[];const ok=(c,m,x)=>{if(!c)bad++;console.log(c?'OK  ':'FAIL',m,c?'':x??'')};
 const open=async(h='',w=1280)=>{const c=await br.newContext({viewport:{width:w,height:860}}),p=await c.newPage();p.setDefaultTimeout(5000);p.on('pageerror',e=>errs.push(e.message));await p.goto(B+'/account'+h);await p.waitForSelector('#auth:not(.hidden),#reset:not(.hidden),#me:not(.hidden)');return p};
