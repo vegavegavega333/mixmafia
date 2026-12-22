@@ -310,3 +310,13 @@ body.browse .deck .full .row{grid-template-columns:auto}body.browse .deck .full 
 .cn-midi{padding:0 14px;max-height:60%;overflow:auto}
 header #libcount{display:none}
 header #quantize{padding:0;width:38px;justify-content:center}header #quantize span{display:none}
+/* finestre strette: prima il titolo, poi il resto */
+@media (max-width:1269px){
+  body:not(.browse) .console{grid-template-columns:minmax(0,1fr) 270px minmax(0,1fr)}
+  body:not(.browse) .disc{width:84px;height:84px}.deck .stats{gap:9px}.deck .stat .v{font-size:19px}.deck .elapsed{display:none}
+  .dhead .top{flex-wrap:nowrap}.deck .title{font-size:15px}
+  body:not(.browse) .mixer{padding-left:10px;padding-right:10px}.ch{gap:6px}.ch .knobs{column-gap:3px}
+  .bottom{grid-template-columns:180px minmax(0,1fr) 290px}
+  #lib th:nth-child(6),#libBody tr.trk td:nth-child(6){display:none}
+  .rowact{right:212px}
+}
