@@ -14,6 +14,7 @@ let bad = 0; const ok = (n, c, x = '') => { console.log(c ? 'OK' : 'NO', n, x); 
   await p.click('[data-tab="mashup"]'); await sleep(300);
   ok('nessun Mashup live nella pagina', await p.evaluate(() => !document.querySelector('.livemash') && !/mashup live/i.test(document.body.textContent.replace(/<script[\s\S]*/, '')) && !__dj.LiveMash));
   ok('elenco degli abbinamenti', await p.evaluate(() => document.querySelectorAll('#mashList .sug').length > 0));
+  ok('il filtro si chiama Vicini', await p.evaluate(() => /^Vicini/.test(document.querySelector('[data-mf="mashup"]').textContent) && !/mashup/i.test(document.querySelector('#tab-mashup').textContent)));
   await p.screenshot({ path: path.resolve(__dirname, 'abbina.png') });
   await p.click('[data-tab="midi"]'); await sleep(300);
   ok('niente Mashup live nella Console', await p.evaluate(() => !document.querySelector('[data-ml="livemash"]')));

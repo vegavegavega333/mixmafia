@@ -5,7 +5,7 @@ window.__MM_SRC = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const A = window.DJAnalysis;
-// Piani: Free (2 deck, libreria, analisi) e Pro (automix, mashup, registrazione…).
+// Piani: Free (2 deck, libreria, analisi) e Pro (automix, abbinamenti, registrazione…).
 // Nel prototipo tutte le funzioni Pro sono sbloccate; qui si aggancerà la licenza (account + Stripe).
 const PLAN = { tier: 'pro-preview', PRO_FEATURES: ['automix', 'mashup', 'record'], has(f) { return this.tier !== 'free' || !this.PRO_FEATURES.includes(f); } };
 function requirePro(f) { if (PLAN.has(f)) return true; toast('Funzione disponibile nel piano Pro'); return false; }
@@ -371,7 +371,7 @@ const Guard = {
   mixing(d) { const tr = Automix.on && Automix.trans; return !!tr && (tr.O === d || tr.I === d); },
   // il pubblico lo sente?
   onAir(d) { return !!d.playing && ((Automix.on && Automix.lead === d) || this.mixing(d) || this.level(d) > 0.05); },
-  // conferma per ciò che ferma tutto (prova mashup). true = procedi. La seconda pressione vale dopo 180 ms (un rimbalzo del tasto non conta) ed entro 2,5 s
+  // conferma per ciò che ferma tutto (prova di un abbinamento). true = procedi. La seconda pressione vale dopo 180 ms (un rimbalzo del tasto non conta) ed entro 2,5 s
   ask(key, msg) {
     if (!this.on) return true;
     const n = performance.now(), dt = this.k === key ? n - this.t : Infinity;
@@ -1753,13 +1753,13 @@ function markRow(tr) {
 function renderLibraryMarks() { $$('#libBody tr.trk').forEach(markRow); }
 const byId = (id) => lib.tracks.find(t => t.id === +id);
 
-// ======================= Mashup =======================
+// ======================= Scheda Abbina =======================
 const Mashup = {
   following: true, base: null,
   show(t) { this.base = t; this.render(); },
   refreshIfFollowing() { if (this.base && !$('#tab-mashup').hidden) this.render(); },
   render() {
-    if (!PLAN.has('mashup')) { $('#mashHead').textContent = 'I suggerimenti mashup fanno parte del piano Pro.'; return; }
+    if (!PLAN.has('mashup')) { $('#mashHead').textContent = 'Gli abbinamenti fanno parte del piano Pro.'; return; }
     const t = this.base || (focusDeck && focusDeck.track) || (decks.A.track) || null, head = $('#mashHead'), list = $('#mashList');
     list.innerHTML = ''; this.shown = t; // il brano dell'elenco: senza una scelta in libreria è quello del deck
     if (!t) return;
@@ -1775,9 +1775,9 @@ const Mashup = {
     }
     res.sort((x, y) => y.c.score - x.c.score);
     const n = { all: res.length, mashup: 0, armonico: 0, creativo: 0 }; res.forEach(r => n[r.type]++);
-    const LBL = { all: 'Tutti', mashup: 'Mashup', armonico: 'Armonico', creativo: 'Creativo' };
+    const LBL = { all: 'Tutti', mashup: 'Vicini', armonico: 'Armonico', creativo: 'Creativo' };
     const EXPL = { all: 'Dal più compatibile. Il numero è la % di compatibilità.',
-      mashup: 'Si suonano uno sopra l\'altro.',
+      mashup: 'Stesso tempo e tonalità: adatti a uno switch lungo.',
       armonico: 'Transizione pulita, senza stonature.',
       creativo: 'BPM o tonalità lontani: switch a effetto.' };
     const f = this.filter || 'all';
@@ -1794,7 +1794,7 @@ const Mashup = {
       const pctBpm = ((c.ratio - 1) * 100);
       const bpmTxt = `${trackBpm(o).toFixed(1)} BPM${c.mult !== 1 ? (c.mult > 1 ? ' (doppio)' : ' (metà)') : ''}`;
       const diffTxt = Math.abs(pctBpm) < 0.5 ? 'stesso tempo' : `${pctBpm > 0 ? '+' : ''}${pctBpm.toFixed(1)}% di tempo`;
-      const why = type === 'mashup' ? 'Sovrapponibili: stesso tempo, tonalità che non stona.' : type === 'armonico' ? 'Transizione pulita: tonalità compatibile, tempo vicino.' : 'Mix con switch a effetto: ' + (c.bpmDiff > 0.08 ? 'tempo lontano' : '') + (c.bpmDiff > 0.08 && c.key.s === 0 ? ' e ' : '') + (c.key.s === 0 ? 'tonalità che stonerebbe' : '') + '.';
+      const why = type === 'mashup' ? 'Vicini: stesso tempo, tonalità che non stona.' : type === 'armonico' ? 'Transizione pulita: tonalità compatibile, tempo vicino.' : 'Mix con switch a effetto: ' + (c.bpmDiff > 0.08 ? 'tempo lontano' : '') + (c.bpmDiff > 0.08 && c.key.s === 0 ? ' e ' : '') + (c.key.s === 0 ? 'tonalità che stonerebbe' : '') + '.';
       const div = document.createElement('div'); div.className = 'sug';
       div.title = `${why} ${bpmTxt}, ${diffTxt}, ${c.key.label}`; div.dataset.cov = o.id;
       div.innerHTML = `${covHtml(o)}<div class="t"><b>${escapeHtml(o.title)}</b><span class="mdata">${trackBpm(o).toFixed(1)} · ${diffTxt}</span></div>` +
@@ -1806,7 +1806,7 @@ const Mashup = {
   },
   async tryPair(baseT, otherT) {
     resumeAudio();
-    if ((Guard.onAir(decks.A) || Guard.onAir(decks.B)) && !Guard.ask('try' + otherT.id, 'C\'è musica in onda: clicca di nuovo per fermarla e provare il mashup')) return;
+    if ((Guard.onAir(decks.A) || Guard.onAir(decks.B)) && !Guard.ask('try' + otherT.id, 'C\'è musica in onda: clicca di nuovo per fermarla e provare i due brani')) return;
     if (Automix.on) Automix.stop();
     const okA = await decks.A.load(baseT, { force: true }); const okB = await decks.B.load(otherT, { force: true });
     if (!okA || !okB || !decks.A.a || !decks.B.a) return;
@@ -1820,7 +1820,7 @@ const Mashup = {
     mixerSet('B', 'low', -1); mixerSet('A', 'low', 0);
     setXfader(0.5);
     A_.play(when, A_.posOfBeat(kA)); B_.syncOn = true; B_.play(when, B_.posOfBeat(kB * 1));
-    toast('Mashup in prova: bassi di B tagliati, entrambi a ' + A_.a.bpm.toFixed(1) + ' BPM');
+    toast('Abbinamento in prova: bassi di B tagliati, entrambi a ' + A_.a.bpm.toFixed(1) + ' BPM');
   }
 };
 
