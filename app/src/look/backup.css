@@ -1,0 +1,35 @@
+
+/* ---------- backup: la cassa dei dischi. Si muovono solo transform e opacity, e solo quando succede qualcosa ---------- */
+.bk{font-family:var(--num);font-stretch:94%;display:flex;flex-direction:column}
+.bk button{font-family:inherit;font-stretch:inherit}
+.st-body .bk h3{font-size:24px;font-weight:800;font-stretch:70%;letter-spacing:0;margin:0 0 14px}
+.bk-stage{position:relative;height:254px;border-radius:14px;overflow:hidden;background:radial-gradient(300px 220px at 0 100%,color-mix(in srgb,var(--a) 20%,transparent),transparent 75%),radial-gradient(300px 220px at 100% 100%,color-mix(in srgb,var(--b) 18%,transparent),transparent 75%),#0a0b0f}
+.bk-case{position:absolute;left:50%;bottom:24px;width:400px;height:96px;margin-left:-200px}
+.bk-in{position:absolute;left:0;right:0;bottom:4px;height:226px;overflow:hidden}
+.bk-r{position:absolute;left:50%;bottom:58px;width:120px;height:120px;margin-left:-60px;transform:translate(calc(var(--x)*43px),var(--y)) rotate(var(--r))}
+.bk-r .cov{display:block;width:100%;height:100%;margin:0;border-radius:5px;background-color:#1d212a;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),-6px 0 12px -6px rgba(0,0,0,.75)}
+.bk-r .cov.none{background-color:#222732;background-size:54px}
+.bk-front{position:absolute;inset:0;border-radius:6px 6px 12px 12px;background:linear-gradient(180deg,#262a34,#181b22 16%,#13151b);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 0 1px rgba(255,255,255,.06),0 18px 26px -14px #000;display:grid;place-items:center}
+.bk-star{width:40px;height:40px}
+.bk-lid{position:absolute;left:-5px;right:-5px;top:-24px;height:27px;border-radius:12px 12px 4px 4px;background:linear-gradient(180deg,#363b47,#20242d 30%,#191c23);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),inset 0 0 0 1px rgba(255,255,255,.06),0 3px 5px -2px #000;opacity:0;transform:translateY(-64px)}
+.bk-case.shut .bk-lid{opacity:1;transform:none}
+.bk-case.shut .bk-star{transform:rotate(60deg)}
+.bk-case.shut .bk-r{transform:translate(calc(var(--x)*34px),124px)}
+.bk-bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:linear-gradient(90deg,var(--a),#a78bfa,var(--b));transform:scaleX(0);transform-origin:0 50%;opacity:0;transition:transform .25s linear,opacity .3s}
+.bk.busy .bk-bar{opacity:1}
+.bk-say{min-height:98px;padding:18px 0 0}
+.bk-say b{display:block;font-size:22px;font-weight:750;font-stretch:78%;line-height:1.15}
+.bk-say p{margin:5px 0 0;color:var(--dim);font-size:14px;line-height:1.4;text-wrap:pretty}
+.bk-n{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:14px 0 0;padding:14px 0 10px;border-top:1px solid var(--line)}
+.bk-n div{display:flex;flex-direction:column;min-width:0}
+.bk-n dd{margin:0;font-size:32px;font-weight:750;font-stretch:68%;line-height:1;font-variant-numeric:tabular-nums}
+.bk-n dt{margin-top:4px;color:var(--dim);font-size:13px;font-stretch:88%}
+.bk-n small{min-height:18px;font-size:12.5px;color:var(--text);opacity:0;transform:translateY(-4px);transition:opacity .25s,transform .35s var(--ease)}
+.bk-n small.on{opacity:.75;transform:none}
+.bk-act{display:flex;justify-content:flex-end;align-items:center;gap:8px;min-height:42px;margin-top:auto}
+.bk-act button{min-height:42px;padding:0 16px;border-radius:12px;border:0;font-size:14.5px;font-weight:650;white-space:nowrap}
+.bk-act button.primary{font-weight:700;padding:0 20px}
+.bk-act .ghost:first-child{margin-right:auto;padding-left:0}.bk-act .ghost:first-child:hover{background:none}
+.emptylib .linkbtn{margin-top:4px;border:0;background:none;color:var(--dim);font-size:13px;text-decoration:underline;text-decoration-color:rgba(255,255,255,.25);text-underline-offset:3px}
+.emptylib .linkbtn:hover{color:#fff}
+@media (max-width:760px){.bk-n{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:10px}.bk-act{flex-wrap:wrap}.bk-case{transform:scale(.8);transform-origin:50% 100%}}
