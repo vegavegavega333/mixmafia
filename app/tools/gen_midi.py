@@ -14,6 +14,7 @@ def deck_of(group):
 
 def action(group, key):
     a, d = action0(group, key)
+    if d and '.rightdeck.' in (key or '').lower(): d = 'B' # P32: il gruppo nel file è sempre Channel1
     if a and re.search(r'lsb$', (key or '').lower()) and not a.endswith('Lsb'): a += 'Lsb'
     return a, d
 
@@ -46,6 +47,9 @@ def action0(group, key):
     if 'EqualizerRack1' in g and d:
         return ({'parameter1': 'low', 'parameter2': 'mid', 'parameter3': 'hi'}.get(kl), d)
     if 'QuickEffectRack1' in g and d and kl == 'super1': return ('filter', d)
+    if re.fullmatch(r'headmix', kl): return ('hpmix', None)
+    if re.fullmatch(r'(headvolume|headgain)', kl): return ('hpvol', None)
+    if d and re.fullmatch(r'((on)?pfl[12]?(btn|button)?|headphone(cue)?button)', kl): return ('pfl', d)
     if not d: return (None, None)
     if g.startswith('[Channel'):
         if kl in ('filterlow', 'filterlowkill'): return ('low' if kl == 'filterlow' else None, d)
@@ -92,7 +96,25 @@ def parse(path):
     match = [t for t in toks if t not in brand] or toks
     return {'name': name, 'match': match, 'map': out}
 
+# --solo hpmix,hpvol,pfl: aggiunge solo questi comandi alle tabelle che ci sono già, senza toccare il resto
+OUT = os.path.join(os.path.dirname(__file__), '..', 'src', 'midi-presets.js')
+def add_only(src, acts):
+    head, body = open(OUT).read().split('const MIDI_PRESETS = ', 1)
+    presets, new, n = json.loads(body.strip().rstrip(';')), {}, 0
+    for f in sorted(os.listdir(src)):
+        if f.endswith('.midi.xml') and WANT.search(f):
+            p = parse(os.path.join(src, f))
+            if p: new[p['name']] = p
+    for p in presets:
+        used = {(x[0], x[1]) for x in p['map']}
+        for x in new.get(p['name'], {'map': []})['map']:
+            if re.sub('Lsb$', '', x[2]) in acts and (x[0], x[1]) not in used: p['map'].append(x); n += 1
+    open(OUT, 'w').write(head + 'const MIDI_PRESETS = ' + json.dumps(presets, separators=(',', ':')) + ';\n')
+    for a in acts: print(a, sum(any(x[2] == a for x in p['map']) for p in presets), 'console su', len(presets))
+    print(n, 'comandi aggiunti')
+
 src = sys.argv[1]
+if len(sys.argv) > 3 and sys.argv[2] == '--solo': add_only(src, sys.argv[3].split(',')); sys.exit()
 presets = []
 for f in sorted(os.listdir(src)):
     if not f.endswith('.midi.xml') or not WANT.search(f): continue

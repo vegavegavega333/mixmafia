@@ -52,7 +52,7 @@ function compat(a, b) {
 
 // ======================= IndexedDB cache =======================
 const DB = (() => {
-  let dbp = null;
+  let dbp = null, closed = false;
   function open() {
     if (dbp) return dbp;
     dbp = new Promise((res) => {
@@ -64,8 +64,11 @@ const DB = (() => {
     });
     return dbp;
   }
-  async function op(store, mode, fn) { const d = await open(); if (!d) return null; return new Promise((res) => { try { const tx = d.transaction(store, mode); const q = fn(tx.objectStore(store)); q.onsuccess = () => res(q.result); q.onerror = () => res(null); } catch (e) { res(null); } }); }
-  return { get: (s, k) => op(s, 'readonly', st => st.get(k)), put: (s, k, v) => op(s, 'readwrite', st => st.put(v, k)), del: (s, k) => op(s, 'readwrite', st => st.delete(k)), all: (s) => op(s, 'readonly', st => st.getAll()) };
+  async function op(store, mode, fn) { if (closed && store === 'meta' && mode !== 'readonly') return null; const d = await open(); if (!d) return null; return new Promise((res) => { try { const tx = d.transaction(store, mode); const q = fn(tx.objectStore(store)); q.onsuccess = () => res(q.result); q.onerror = () => res(null); } catch (e) { res(null); } }); }
+  return { get: (s, k) => op(s, 'readonly', st => st.get(k)), put: (s, k, v) => op(s, 'readwrite', st => st.put(v, k)), del: (s, k) => op(s, 'readwrite', st => st.delete(k)), all: (s) => op(s, 'readonly', st => st.getAll()), keys: (s) => op(s, 'readonly', st => st.getAllKeys()),
+    // tanti dati insieme, per il backup: letture in una volta, scritture tutte o nessuna. shut = poi "meta" non si tocca più fino alla riapertura
+    async getMany(s, keys) { const d = await open(); if (!d) return null; return new Promise((res) => { const tx = d.transaction(s, 'readonly'), st = tx.objectStore(s), q = keys.map(k => st.get(k)); tx.oncomplete = () => res(q.map(x => x.result)); tx.onabort = tx.onerror = () => res(null); }); },
+    async write(s, rows, dels = [], shut = false) { const d = await open(); if (!d) return false; return new Promise((res) => { const tx = d.transaction(s, 'readwrite'), st = tx.objectStore(s); tx.oncomplete = () => res(true); tx.onabort = tx.onerror = () => { if (shut) closed = false; res(false); }; if (shut) closed = true; try { for (const [k, v] of rows) st.put(v, k); for (const k of dels) st.delete(k); } catch (e) { tx.abort(); } }); } };
 })();
 
 // ======================= Tag ID3 (MP3) =======================
@@ -300,6 +303,8 @@ class Channel {
     this.cutOut = c.createGain(); this.cutOut.gain.value = 0; this.cutOn = false;
     this.fader.connect(this.cutIn); this.cutIn.connect(this.cutDelay); this.cutDelay.connect(this.cutLP); this.cutLP.connect(this.cutFb); this.cutFb.connect(this.cutDelay);
     this.cutDelay.connect(this.cutHP); this.cutHP.connect(this.cutOut); this.cutOut.connect(master);
+    // cuffia: il deck prima del fader e del volume dell'Automix, con scratch e roll
+    this.pfl = c.createGain(); this.autoLP.connect(this.pfl); this.fxHP.connect(this.pfl);
     this.autoGain.connect(this.fader); this.fader.connect(this.xf); this.xf.connect(master); this.xf.connect(this.an);
     this.vuBuf = new Float32Array(1024);
   }
@@ -323,7 +328,7 @@ class Channel {
   resetAuto(live) {
     const now = ctx.currentTime, hp = this.autoHP.frequency.value, lp = this.autoLP.frequency.value, lo = this.autoLow.gain.value, g0 = this.autoGain.gain.value;
     const shut = hp > 40 || lp < 15000 || lo < -3;
-    if (shut && !live) this._quiet = now + 0.4;
+    if (shut && !live) { this._quiet = now + 0.4; const q = this.pfl.gain; q.cancelScheduledValues(now); q.setValueAtTime(0, now); q.setValueAtTime(0, this._quiet); q.linearRampToValueAtTime(1, this._quiet + 0.01); }
     for (const p of [this.autoGain.gain, this.autoLow.gain, this.autoMid.gain, this.autoHi.gain, this.autoHP.frequency, this.autoLP.frequency, this.echoSend.gain, this.revSend.gain, this.gate.gain, this.autoHP.Q, this.echoFb.gain]) p.cancelScheduledValues(now);
     this.gate.gain.setValueAtTime(1, now); this.autoHP.Q.setValueAtTime(1, now); this.echoFb.gain.setValueAtTime(this.manualEcho ? 0.45 : 0.5, now);
     this.autoMid.gain.setValueAtTime(0, now); this.autoHi.gain.setValueAtTime(0, now);
@@ -759,7 +764,7 @@ async function addFiles(files, opt = {}) {
 }
 // tag, cue salvati e analisi di un brano. I brani della chiavetta fuori dalle playlist (lazy) passano di qui solo quando servono.
 async function prepTrack(t) {
-  t.lazy = false;
+  t.lazy = false; await Backup.adopt(t);
   readTags(t.file).then(tags => { if (tags.title) t.title = tags.title; if (tags.artist) t.artist = tags.artist; renderRow(t); });
   const meta = await DB.get('meta', t.key);
   if (meta) { t.bpmMult = meta.bpmMult || 1; t.hot = meta.hot || null; t.cue = meta.cue != null ? meta.cue : null; t.grid = meta.grid || null; }
@@ -3134,7 +3139,7 @@ const Settings = {
   },
   fxEnabled(id) { return !this.s || !this.s.fxOff.includes(id); },
   open(sec) { this.prof = null; $('#settings').hidden = false; this.sec = sec || this.sec || 'look'; this.render(); },
-  close() { $('#settings').hidden = true; },
+  close() { $('#settings').hidden = true; Backup.gone(); },
   seg(key, opts) { return `<div class="seg st-seg" data-k="${key}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(this.s[key]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`; },
   row(label, ctl, hint) { return `<div class="st-row"><div class="st-l"><b>${label}</b>${hint ? `<span>${hint}</span>` : ''}</div><div class="st-c">${ctl}</div></div>`; },
   // ----- profilo DJ: si prova qui (prof = bozza) e vale solo dopo "Salva" -----
@@ -3173,7 +3178,8 @@ const Settings = {
   render() {
     const box = $('#settings .st-body'); if (!box || $('#settings').hidden) return;
     $$('#settings .st-nav button').forEach(b => b.classList.toggle('on', b.dataset.sec === this.sec));
-    const s = this.s, c = this.colors(); let h = '';
+    if (this.sec === 'backup') return Backup.mount(box);
+    Backup.gone(); const s = this.s, c = this.colors(); let h = '';
     if (this.sec === 'look') {
       h += `<h3>Aspetto</h3>`;
       h += this.row('Colori dei deck', `<div class="st-pals">${DECK_PALETTES.map(p => `<button class="st-pal ${s.pal === p.id && !s.a && !s.b ? 'on' : ''}" data-pal="${p.id}" title="${p.name}"><i style="background:${p.a}"></i><i style="background:${p.b}"></i></button>`).join('')}
@@ -3858,7 +3864,7 @@ function init() {
   // "tempo originale": icona invece dello 0 (si capiva poco)
   $$('.pitch .reset').forEach(b => { b.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg>'; b.setAttribute('aria-label', 'Tempo originale'); });
   updateDeckUI(decks.A); updateDeckUI(decks.B); updateCounts();
-  Playlists.load().then(restoreLibrary);
+  Backup.lib = Playlists.load().then(restoreLibrary);
   Midi.renderPanel();
   if (Midi.supported() && navigator.permissions) navigator.permissions.query({ name: 'midi' }).then(p => { if (p.state === 'granted') Midi.init(false); }).catch(() => {});
 
@@ -3941,9 +3947,10 @@ function init() {
   Votes.load(); SetMemory.load(); $('#amLearn').checked = SetMemory.on; $('#amLearn').onchange = (e) => { SetMemory.on = e.target.checked; localStorage.setItem('mmLearn', SetMemory.on ? '1' : '0'); };
   document.addEventListener('click', (e) => { if (e.target.id === 'stLearnExp') SetMemory.exportLog(); });
   $('#amLearnInfo').onclick = (e) => { e.preventDefault(); if (!SetMemory.data.n) return; const n = Date.now(); if (n - (SetMemory._rc || 0) < 3000) { SetMemory._rc = 0; SetMemory.reset(); } else { SetMemory._rc = n; toast('Clicca di nuovo per dimenticare lo stile imparato'); } };
-  Settings.init(); SetHistory.bind(); Usb.init();
+  Settings.init(); SetHistory.bind(); Usb.init(); Phones.init();
   { const q = $('#quantize'), setQ = (on) => { q.checked = on; q.classList.toggle('on', on); q.setAttribute('aria-pressed', on); localStorage.setItem('mmQuantize', on ? '1' : '0'); }; setQ(localStorage.getItem('mmQuantize') !== '0'); q.onclick = () => setQ(!q.checked); }
   $('#coachBtn').classList.toggle('on', Coach.on); $('#coachBtn').onclick = () => Coach.toggle();
+  Tidy.init();
   $('#helpClose').onclick = () => $('#help').hidden = true;
   document.addEventListener('keydown', (e) => {
     if (e.target.matches('input[type=search],input[type=text],input:not([type]),select,textarea')) return;
@@ -3990,7 +3997,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { Votes, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Phones, Votes, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; for (const x of [decks.A, decks.B]) x.el.classList.toggle('focus', x === d); }
@@ -4006,7 +4013,7 @@ function markLiveDeck() {
   document.body.classList.toggle('has-live', !!d);
 }
 function selectTrack(t) { lib.sel = t; renderLibraryMarks(); Mashup.show(t); Info.render(t); }
-function showTab(name) { $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name)); $$('.tabbody').forEach(b => b.hidden = b.id !== 'tab-' + name); if (name === 'mashup') Mashup.render(); if (name === 'info') Info.render(lib.sel); }
+function showTab(name) { name = { info: 'mashup', midi: 'connect' }[name] || name; if (Tidy.midi) Tidy.midi.hidden = name !== 'connect'; $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name)); $$('.tabbody').forEach(b => b.hidden = b.id !== 'tab-' + name); if (name === 'mashup') { Mashup.render(); Info.render(lib.sel || Mashup.shown); } }
 
 /*__MIDI__*/
 init();
