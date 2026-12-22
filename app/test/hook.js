@@ -43,6 +43,15 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log((c ? 'OK   ' :
   ok('sul drop il vecchio è quasi andato e poi tace', r.drop < r.prima * 0.4 && r.dopo < r.prima * 0.03, [r.prima, r.drop, r.dopo].map(v => +v.toFixed(4)));
   ok('dopo lo switch tutto torna a posto', r.lead === 'B' && r.B && !r.A && r.rate === 1 && Math.abs(r.stem[0] - 1) < 0.02 && Math.abs(r.stem[1] - 1) < 0.02 && Math.abs(r.stem[2]) < 0.02, r);
   const again = await p.evaluate(async () => { const { A } = __dj.decks; __dj.Automix.stop(); __dj.decks.B.pause(); A.seek(A.posOfBeat(40)); A.toggle(); await new Promise(r => setTimeout(r, 900)); const l = __o.slice(-20); A.pause(); return Math.sqrt(l.reduce((s, x) => s + x[1] ** 2, 0) / l.length); }); ok('il deck uscito suona di nuovo intero', again > r.prima * 0.5, +again.toFixed(3));
+  // col cuore lo switch si rifà con la stessa frase, e non la perde anche se ce n'è una con più punti; col cuore su un altro tipo resta quello
+  const v = await p.evaluate(() => {
+    const { A, B } = __dj.decks, am = __dj.Automix, V = __dj.Votes, q = am.makePlan(A, B, 'smart', 'hook'), t0 = q.hook.t; am.lastStyle = null; document.querySelector('#amSwitch').value = 'random';
+    A.track._hooks = [Object.assign({}, A.track._hooks[0]), Object.assign({}, A.track._hooks[0], { t: t0 + 10, score: 3 })];
+    V.cast(A.track.key, B.track.key, V.how(A, B, q), 1); const x = [1, 2, 3, 4, 5, 6].map(() => am.makePlan(A, B, 'smart')).every(y => y.style === 'hook' && y.hook.t === t0);
+    V.cast(A.track.key, B.track.key, V.how(A, B, q), -1); const z = [...Array(40)].every(() => am.makePlan(A, B, 'smart').style !== 'hook');
+    V.cast(A.track.key, B.track.key, V.how(A, B, q), 0); const e = am.makePlan(A, B, 'smart', 'eqblend'); V.cast(A.track.key, B.track.key, V.how(A, B, e), 1); const w = [...Array(40)].every(() => am.makePlan(A, B, 'smart').style === 'eqblend');
+    return [x, z, w];
+  }); ok('voti: cuore = stessa frase, pollice giù = mai più, cuore su un altro tipo = quello', v.every(Boolean), v);
   // tempi lontani o frase assente: si ripiega sull'eco, mai un errore
   const f = await p.evaluate(() => { const { A, B } = __dj.decks, am = __dj.Automix; B.track._hooks = []; return am.makePlan(B, A, 'now', 'hook').style; }); ok('senza frase buona: eco', f === 'echo', f);
   ok('nessun errore', !errs.length, errs); await b.close(); console.log(bad ? bad + ' FAIL' : 'TUTTO OK'); process.exit(bad ? 1 : 0);
