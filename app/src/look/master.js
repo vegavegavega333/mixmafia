@@ -15,7 +15,7 @@ const Levels = {
       s.pk = Math.max(this.pct(pk), s.pk - 36 * dt);
       const [bar, tick] = E[id], tf = `scaleY(${(1 - Math.round(s.v * 0.32) / 32).toFixed(3)})`, pb = (s.pk / 2).toFixed(0) * 2, red = hot && s.pk > 80;
       if (bar._t !== tf) { bar._t = tf; bar.style.transform = tf; }
-      if (tick._b !== pb) { tick._b = pb; tick.style.transform = `translateY(calc(${100 - pb}% - 2px))`; }
+      if (tick._b !== pb) { tick._b = pb; tick.style.transform = pb ? `translateY(calc(${100 - pb}% - 2px))` : 'translateY(100%)'; }
       if (tick._h !== red) { tick._h = red; tick.classList.toggle('hot', red); }
     }
     MasterWave.tick(now);
@@ -24,7 +24,7 @@ const Levels = {
 
 // Onda del master, che serve a controllare il clipping: le due righe sottili sono lo 0 dB, più l'onda si avvicina più si è forti in uscita.
 // Ogni deck è un nastro di linee tra la curva dei bassi e quella del resto; dove suonano insieme i colori si fondono nel viola.
-// Il tratto diventa rosso dove il limitatore ha lavorato. Accanto c'è il picco vero degli ultimi secondi. Circa 25 disegni al secondo, fermo col silenzio.
+// Il tratto diventa rosso dove il limitatore ha lavorato. Al centro della riga sotto c'è il picco vero degli ultimi secondi. Circa 25 disegni al secondo, fermo col silenzio.
 const MasterWave = {
   N: 30, STEP: 85, LINES: 8, H: null, last: 0, head: 0, seq: 0, still: 0, cv: null, an: null, pk: 0, pkT: 0, red: 0,
   reset() { const f = () => new Float32Array(this.N + 3); this.H = { A: { lo: f(), hi: f(), l: 0, h: 0 }, B: { lo: f(), hi: f(), l: 0, h: 0 }, red: f() }; },
@@ -87,6 +87,6 @@ const MasterWave = {
     g2.clearRect(0, 0, W, HH); if (this.ribbon(g2, 'B', W, HH, r)) { g.globalCompositeOperation = 'lighter'; g.drawImage(two, 0, 0); }
     g.globalCompositeOperation = 'source-atop'; g.fillStyle = '#ff2d4d'; const dx = W / this.N;
     for (let i = 0; i < this.N + 3; i++) { const v = this.H.red[i]; if (v > 0.05) { g.globalAlpha = Math.min(1, v); g.fillRect((i - this.head - 0.5) * dx, 0, dx + 1, HH); } }
-    g.globalAlpha = 1; g.globalCompositeOperation = 'destination-over'; g.fillStyle = 'rgba(255,255,255,.13)'; g.fillRect(0, 0, W, r); g.fillRect(0, HH - r, W, r); g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = 1; g.globalCompositeOperation = 'destination-over'; g.fillStyle = 'rgba(255,255,255,.13)'; g.fillRect(0, 0, W, r); const gap = 52 * r; g.fillRect(0, HH - r, W / 2 - gap, r); g.fillRect(W / 2 + gap, HH - r, W / 2 - gap, r); g.globalCompositeOperation = 'source-over';
   }
 };

@@ -3369,7 +3369,7 @@ function rangeFills() {
   }
   const m = +$('#master').value, db = m > 0 ? 20 * Math.log10(m * m * 1.1) : -Infinity;
   const t = isFinite(db) ? (db > 0 ? '+' : '') + db.toFixed(1) + ' dB' : '−∞ dB';
-  if ($('#masterDb').textContent !== t) $('#masterDb').textContent = t;
+  const M = $('#master'), tt = 'Volume generale: ' + t; if (M.title !== tt) M.title = tt;
 }
 function bindMixer() {
   $$('.ch').forEach(chEl => {

@@ -157,9 +157,10 @@ header .spacer{flex:1}
 .deck .empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--faint);pointer-events:none;font-size:13px}
 
 /* ---------- mixer ---------- */
-.mixer{padding:12px 12px 10px;display:grid;grid-template-columns:1fr auto 1fr;gap:8px 8px;align-content:start}
+.mixer{padding:12px 12px 10px;display:grid;grid-template-columns:1fr 1fr;gap:8px 8px;align-content:start}
 .ch{display:flex;align-items:flex-start;gap:8px;justify-content:center}
 .ch .knobs{display:grid;grid-template-columns:auto auto;gap:6px 6px}
+.ch .kw:last-child{grid-column:1/-1}
 .ch .kw{display:flex;flex-direction:column;align-items:center;gap:2px}
 .knob{width:34px;height:34px;position:relative;cursor:ns-resize;touch-action:none;border-radius:50%}
 .knob svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(135deg)}
@@ -172,31 +173,28 @@ header .spacer{flex:1}
 .knob.filter .val{stroke:#fff!important}
 .knob:hover .cap{background:radial-gradient(circle at 50% 30%,#454a57,#1f2129 70%)}
 .klabel{font-size:9.5px;color:var(--faint);font-weight:600;letter-spacing:.02em}
-.ch .fader{height:126px}
 .fader{writing-mode:vertical-lr;direction:rtl;width:26px;--c:rgba(255,255,255,.75)}
 .fader::-webkit-slider-runnable-track{width:5px;border-radius:5px;background:linear-gradient(0deg,var(--c) var(--fb),rgba(255,255,255,.12) var(--fb))!important}
 .fader::-webkit-slider-thumb{width:24px!important;height:12px!important;border-radius:4px!important;margin-left:-9.5px!important;margin-top:0!important;background:linear-gradient(180deg,#f7f7f8,#c9cbd1)!important;box-shadow:0 2px 6px rgba(0,0,0,.6),inset 0 -1px 0 rgba(0,0,0,.2)!important}
 .ch[data-ch=A] .fader{--c:var(--a)} .ch[data-ch=B] .fader{--c:var(--b)}
-.meters{display:flex;align-items:stretch;justify-content:center;gap:4px;height:126px;padding-top:2px}
-.meter{width:6px;height:100%;border-radius:3px;position:relative;overflow:hidden;background:linear-gradient(0deg,#34d399 0 72%,#ffc94d 80% 90%,#ff5c72 96%)}
-/* i colori stanno fermi sulla scala dei dB e una tendina scura copre la parte non raggiunta: prima si schiacciavano con la barra e in cima c'era sempre il rosso */
-.meter i{position:absolute;inset:0;transform-origin:top;background:#1b1d24}
-.meter::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent 0 3px,rgba(9,10,13,.9) 3px 4px)}
-.meter b{position:absolute;inset:0;z-index:1;background:linear-gradient(#fff,#fff) top/100% 2px no-repeat;opacity:.8;transform:translateY(calc(100% - 2px))}
-.meter b.hot{background-image:linear-gradient(var(--bad),var(--bad))}
-.dbscale{position:relative;font-size:8.5px;color:var(--faint);font-variant-numeric:tabular-nums;width:20px}
-.dbscale span{position:absolute;left:0;right:0;text-align:center;transform:translateY(-50%)}
-.dbscale span:nth-child(1){top:3%}.dbscale span:nth-child(2){top:12.5%}.dbscale span:nth-child(3){top:25%}.dbscale span:nth-child(4){top:50%}.dbscale span:nth-child(5){top:97%}
+/* fader e livello sono una cosa sola: il cursore dice dove sei, la luce nel binario quanto suona il deck */
+.fd{position:relative;align-self:stretch;width:28px;flex:none}
+.fd .fader{position:absolute;inset:0;width:100%;height:100%;margin:0}
+.fd .fader::-webkit-slider-runnable-track{background:none!important}
+.meter{position:absolute;left:50%;top:0;bottom:0;width:8px;margin-left:-4px;border-radius:4px;overflow:hidden;background:linear-gradient(0deg,var(--c) 0 90%,#ff2d4d 96%)}
+.ch[data-ch=A] .meter{--c:var(--a)} .ch[data-ch=B] .meter{--c:var(--b)}
+.meter i{position:absolute;inset:0;transform-origin:top;background:#23262f}
+.meter b{position:absolute;inset:0;background:linear-gradient(#fff,#fff) top/100% 2px no-repeat;opacity:.8;transform:translateY(100%)}
+.meter b.hot{background-image:linear-gradient(#ff2d4d,#ff2d4d)}
 .xfade{grid-column:1/-1;display:flex;align-items:center;gap:10px;margin-top:4px;padding:0 2px}
 .xfade b{font-size:11px;font-weight:700;width:12px;text-align:center}
 .xfade .xa{color:var(--a)} .xfade .xb{color:var(--b)}
 .xfade input{flex:1}
 #xfader::-webkit-slider-runnable-track{height:3px;background:linear-gradient(90deg,var(--a),#b88cff 50%,var(--b));box-shadow:0 0 14px -2px rgba(184,140,255,.55)}
 #xfader::-webkit-slider-thumb{width:26px;height:14px;border-radius:5px;margin-top:-5.5px;background:linear-gradient(180deg,#fafafa,#cfd1d6);box-shadow:0 2px 8px rgba(0,0,0,.6)}
-.master{grid-column:1/-1;display:flex;align-items:center;gap:8px;color:var(--dim);font-size:11px}
-.master .mlbl{font-weight:600;width:44px}
-.master input{flex:1}
-.master .db{font-variant-numeric:tabular-nums;min-width:50px;text-align:right;color:var(--text);font-weight:600}
+.master{grid-column:1/-1;display:flex;align-items:center;gap:8px;color:var(--dim)}
+.master svg{width:16px;height:16px;flex:none}
+.master input{flex:1;min-width:0}
 
 /* ---------- parte bassa ---------- */
 .bottom{display:grid;grid-template-columns:248px minmax(0,1fr) 360px;gap:8px;min-height:0}
@@ -362,14 +360,11 @@ body.browse .mixer .ch,body.browse .mixer .xfade,body.browse .deck .full .pitch,
 body.browse .waves{height:112px}
 body.browse .console{grid-template-columns:minmax(0,1fr) 200px minmax(0,1fr)}
 body.browse .mixer{grid-template-columns:minmax(0,1fr);align-content:space-between;padding:10px 12px}
-body.browse .meters{height:74px}
-.mwave{grid-column:1/-1;display:flex;align-items:center;gap:8px;height:43px;margin:-3px 0 -6px}
-.mwave canvas{display:block;flex:1;min-width:0;width:0;height:100%}
-.mwave .db{min-width:50px;text-align:right;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--dim)}
-.mwave .db.over{color:#ff2d4d}
-body.browse .mwave{display:none}
-body.browse .master .mlbl{width:auto}
-body.browse .master input{min-width:0;width:0}
+.mwave{grid-column:1/-1;position:relative;height:40px;margin:-4px 0 -2px}
+.mwave canvas{display:block;width:100%;height:100%}
+.mout{position:absolute;left:0;right:0;bottom:-7px;line-height:14px;text-align:center;font-size:11px;font-weight:600;color:var(--dim);pointer-events:none}
+.mout b{color:var(--text);font-variant-numeric:tabular-nums} .mout b:empty{display:none} .mout b.over{color:#ff2d4d}
+body.browse .mwave{height:104px;margin:0 0 2px}
 @media (max-width:1280px){.bottom{grid-template-columns:210px minmax(0,1fr) 320px}.console{grid-template-columns:minmax(0,1fr) 300px minmax(0,1fr)}.fxgrid{grid-template-columns:1fr 1fr}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
