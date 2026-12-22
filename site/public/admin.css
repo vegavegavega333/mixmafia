@@ -1,0 +1,62 @@
+/* Buoni e utenti: stessa pagina dell'account, con i buoni come biglietti da staccare. */
+.adm{max-width:720px}
+.adm h1{margin-bottom:26px}
+a.me-btn{flex:none}
+
+/* scelta con l'indicatore che scorre */
+.pick{position:relative;display:flex;padding:4px;border-radius:15px;background:#12151d;box-shadow:inset 0 0 0 1px var(--line)}
+.pick label,.pick button{position:relative;z-index:1;flex:1;margin:0;color:var(--dim);font:inherit;font-weight:620;cursor:pointer;transition:color .2s}
+.pick label span,.pick button{display:grid;place-items:center;min-height:44px;border-radius:11px;white-space:nowrap}
+.pick button{display:flex;align-items:center;justify-content:center;gap:8px;border:0;background:none;padding:0}
+.pick b{font-weight:620;opacity:.6;font-variant-numeric:tabular-nums}
+.pick input{position:absolute;opacity:0;width:1px;height:1px}
+.pick label:hover,.pick button:hover,.pick :checked+span,.pick [aria-selected=true]{color:#fff}
+.pick :focus-visible+span{outline:2px solid #fff;outline-offset:2px}
+.pick .pill{position:absolute;left:0;top:4px;bottom:4px;width:var(--w,0);transform:translateX(var(--x,0));border:0;padding:0;border-radius:11px;background:#2a3042;transition:transform .42s cubic-bezier(.34,1.35,.5,1),width .3s var(--ease)}
+.mk-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;margin:12px 0}
+.adm #note,.qty{height:56px;border:0;border-radius:15px;background:#12151d;box-shadow:inset 0 0 0 1px var(--line);transition:box-shadow .2s}
+.adm #note{padding:0 18px;font:inherit;font-size:17px;color:var(--text)}
+.adm #note:focus,.qty:focus-within{outline:0;box-shadow:inset 0 0 0 2px rgba(255,255,255,.6)}
+.qty{display:flex;align-items:center;padding:0 6px}
+.qty button{width:44px;height:44px;border:0;border-radius:11px;background:none;color:var(--text);font:inherit;font-size:24px;line-height:1;cursor:pointer;transition:background .18s,transform .12s ease-out}
+.qty button:hover{background:rgba(255,255,255,.08)}.qty button:active{transform:scale(.88)}
+.adm #count{width:44px;height:44px;padding:0;border:0;outline:0;background:none;color:var(--text);text-align:center;font:inherit;font-size:24px;font-weight:750;font-stretch:72%;appearance:textfield;-moz-appearance:textfield}
+#count::-webkit-inner-spin-button{appearance:none}
+.adm .launch{min-height:112px;padding:18px 28px}.adm .launch-t{font-size:clamp(36px,8vw,52px)}.adm .launch-a{width:72px}
+
+/* il buono: un biglietto con la tacca, luce blu a sinistra e arancio a destra */
+#newCodes:not(:empty){margin-top:22px}
+.tick{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;margin-bottom:10px;border-radius:18px;background:linear-gradient(100deg,#183759,#231f43 52%,#4a2415);animation:tick .6s var(--ease) backwards;animation-delay:calc(var(--i)*60ms);
+  -webkit-mask:radial-gradient(circle 10px at calc(100% - 118px) 0,#0000 97%,#000) top/100% 51% no-repeat,radial-gradient(circle 10px at calc(100% - 118px) 100%,#0000 97%,#000) bottom/100% 51% no-repeat;mask:radial-gradient(circle 10px at calc(100% - 118px) 0,#0000 97%,#000) top/100% 51% no-repeat,radial-gradient(circle 10px at calc(100% - 118px) 100%,#0000 97%,#000) bottom/100% 51% no-repeat}
+@keyframes tick{from{opacity:0;transform:translateY(-34px) scale(.97)}}
+.tick>div{padding:22px 24px;min-width:0}
+.tick b{display:block;font-size:clamp(23px,5.4vw,36px);font-weight:800;font-stretch:66%;letter-spacing:.02em;line-height:1.1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tick span{color:#cfd4e4}
+.tick button{align-self:stretch;width:118px;border:0;border-left:2px dashed rgba(255,255,255,.28);background:none;color:#fff;font:inherit;font-weight:680;cursor:pointer;transition:background .2s}
+.tick button:hover{background:rgba(255,255,255,.09)}.tick button:active{background:rgba(255,255,255,.16)}
+
+.tabs2{margin-top:52px}
+.list{margin-top:10px}.list:not([hidden]){animation:sureIn .35s var(--ease)}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:16px;align-items:center;padding:16px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row .ini{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:#1f2431;font-weight:750;font-stretch:78%;font-size:18px}
+.row .ini.pro{background:linear-gradient(135deg,#3fa2ff,#a78bfa 52%,#ff7a3d);color:#0b0d12}
+.row .w{min-width:0}.row .w b,.row .w span{display:block;overflow:hidden;text-overflow:ellipsis}
+.row .w b{font-weight:660;font-size:17px;white-space:nowrap}.row .w span{color:var(--dim);font-size:14.5px;line-height:1.45}.row .w .pl{color:var(--text)}
+.row.off{opacity:.5}
+.row .w .cod{display:inline;font-stretch:78%;letter-spacing:.03em;font-variant-numeric:tabular-nums}
+.adm select{width:auto;height:44px;margin:0;padding:0 38px 0 16px;border:0;border-radius:12px;appearance:none;-webkit-appearance:none;color:var(--text);font:inherit;font-size:15px;font-weight:600;cursor:pointer;transition:background-color .18s;background:#1f2431 url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3a9bb' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'><path d='M7 10l5 5 5-5'/></svg>") right 12px center/17px no-repeat}
+.adm select:hover{background-color:#2b3143}.adm select[data-cur=""]{color:var(--dim)}.adm select option{background:#1a1e29;color:#fff}
+.adm .btn.sure2{background:#ff2d4d;border-color:#ff2d4d;color:#fff}.adm .btn.sure2:hover{background:#ff2d4d!important}
+.none{padding:26px 0;color:var(--dim)}
+
+/* avviso in basso */
+.snack{position:fixed;left:50%;bottom:28px;z-index:30;width:max-content;max-width:calc(100vw - 32px);padding:14px 20px;border-radius:14px;background:#eef0f6;color:#0b0d12;font-weight:600;box-shadow:0 18px 50px -12px #000;transform:translate(-50%,16px);opacity:0;pointer-events:none;transition:opacity .25s,transform .45s var(--ease)}
+.snack.in{opacity:1;transform:translate(-50%,0)}.snack.err{background:#ff2d4d;color:#fff}
+
+@media (max-width:560px){
+  .pick label span,.pick button{font-size:15px}
+  .row{grid-template-columns:40px minmax(0,1fr);gap:12px}.row .ini{width:40px;height:40px}.row>:nth-child(3){grid-column:2;justify-self:start}
+  .tick button{width:92px}.tick>div{padding:18px 16px}
+  .tick{-webkit-mask-image:none;mask-image:none}
+}

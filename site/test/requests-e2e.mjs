@@ -82,7 +82,7 @@ const srv = http.createServer(async (req, res) => {
   const p = path.join(site, 'public', f);
   if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); }
   const ct = { html: 'text/html', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', js: 'text/javascript' }[f.split('.').pop()];
-  res.writeHead(200, { 'content-type': ct }); res.end(fs.readFileSync(p));
+  res.writeHead(200, { 'content-type': ct || 'application/octet-stream' }); res.end(fs.readFileSync(p));
 }).listen(PORT);
 
 // ---------- prova ----------
