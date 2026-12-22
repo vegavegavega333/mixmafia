@@ -305,8 +305,6 @@ td.act button{padding:2px 8px;font-size:11px;border-radius:6px}
 .mexpl{color:var(--faint);font-size:11.5px}
 
 /* playlist */
-.plbar{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap;background:linear-gradient(90deg,rgba(79,157,255,.07),rgba(255,138,76,.05))}
-.plbar .spacer{flex:1}
 .plbar .plname{font-size:15px;font-weight:650;cursor:text;letter-spacing:-.01em}
 .plbar button{border-radius:99px;font-size:12px}
 .plbar button[data-pla=play]{background:#f2f3f5;color:#0b0c10;border-color:transparent}
@@ -326,16 +324,7 @@ td.act button{padding:2px 8px;font-size:11px;border-radius:6px}
 .tgr{display:flex;align-items:center;gap:2px}
 .tgr.off{opacity:.55}
 .side .ib.arm{color:#ff6b6b;background:rgba(255,90,90,.14)}
-.crumbs{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap;font-size:12.5px;color:var(--faint)}
-.crumbs .plname{color:var(--text)}
-.crumbs i{font-style:normal;opacity:.6}
-.plbar .crumbs button{background:transparent;border-color:transparent;padding:2px 6px;border-radius:7px;color:var(--dim);font-size:12.5px}
-.plbar .crumbs button:hover{color:#fff;background:var(--glass2)}
 .plbar .seg button{border-radius:5px}
-.plbar .subs{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;max-height:92px;overflow:auto}
-.plbar .subs button{display:inline-flex;align-items:center;gap:7px;border-radius:9px;max-width:230px}
-.plbar .subs svg{width:14px;height:14px;flex:none;opacity:.7}
-.plbar .subs span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #plHead.drag{border-radius:7px;background:rgba(255,255,255,.12)}
 #plList button.drag{background:rgba(255,255,255,.14);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
 #plList .hint{padding:2px 10px!important;color:var(--faint);font-size:11.5px}

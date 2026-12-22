@@ -9,6 +9,7 @@ const Requests = (() => {
   const api = () => (localStorage.getItem('mm_req_api') || API || '').replace(/\/$/, '');
   let S = null;            // { code, dj_key, url, title, paused }
   let reqs = [];           // richieste dal server
+  let sureTill = 0; // conferma di "Termina": vale 4 secondi
   let timer = null, lastErr = '', seenNew = new Set(), libSig = '';
   const matchCache = new Map();
   PLAN.PRO_FEATURES.includes('requests') || PLAN.PRO_FEATURES.push('requests');
@@ -166,7 +167,7 @@ const Requests = (() => {
     const sec = (title, list, kind, empty) => `<div class="rq-sec"><div class="rq-h">${title} <span>${list.length}</span></div>${list.length ? list.map((x) => item(x, kind)).join('') : empty ? `<div class="hint">${empty}</div>` : ''}</div>`;
     body.innerHTML = `<div class="rq-head"><div class="rq-qr" data-rq="big" title="QR a schermo intero">${qrSvg(S.url, 3, 2)}</div>
         <div class="rq-info"><b>${escapeHtml(S.title || 'Richieste aperte')}</b><div class="rq-url">${escapeHtml(S.url.replace(/^https?:\/\//, ''))}</div>
-        <div class="rq-btns"><button class="qb" data-rq="big" title="QR a schermo intero" aria-label="QR a schermo intero">${AutomixUI.svg('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5')}</button><button class="qb" data-rq="pause" title="${S.paused ? 'Riapri le richieste' : 'Metti in pausa le richieste'}" aria-label="${S.paused ? 'Riapri' : 'Pausa'}">${AutomixUI.svg(S.paused ? 'M8 5.5v13l10-6.5z' : 'M9 6v12M15 6v12')}</button></div></div><button class="xclose" data-rq="close" title="Chiudi le richieste" aria-label="Chiudi le richieste"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
+        <div class="rq-btns"><button class="qb" data-rq="big" title="QR a schermo intero" aria-label="QR a schermo intero">${AutomixUI.svg('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5')}</button><button class="qb" data-rq="pause" title="${S.paused ? 'Riapri le richieste' : 'Metti in pausa le richieste'}" aria-label="${S.paused ? 'Riapri' : 'Pausa'}">${AutomixUI.svg(S.paused ? 'M8 5.5v13l10-6.5z' : 'M9 6v12M15 6v12')}</button><button class="qb rq-end${sureTill ? ' sure' : ''}" data-rq="close" title="Chiudi le richieste della serata">${AutomixUI.svg('M7 7l10 10M17 7L7 17')}${sureTill ? 'Confermi?' : 'Termina'}</button></div></div></div>
       ${S.paused ? '<div class="hint warn">In pausa: il pubblico non può inviare nuove richieste.</div>' : ''}
       ${lastErr ? `<div class="hint warn">${escapeHtml(lastErr)}</div>` : ''}
       ${sec('Adatte adesso', g.now, 'now', reqs.length ? 'Nessuna richiesta sta bene con il brano in onda.' : 'Ancora nessuna richiesta. Mostra il QR al pubblico.')}
@@ -186,7 +187,10 @@ const Requests = (() => {
     const a = b.dataset.rq, r = reqs.find((x) => x.id === b.dataset.id);
     if (a === 'open') return open();
     if (a === 'big') return bigQr();
-    if (a === 'close') return close();
+    if (a === 'close') { // non si torna indietro: il primo clic chiede conferma
+      if (Date.now() < sureTill) { sureTill = 0; return close(); }
+      sureTill = Date.now() + 4000; render(); return void setTimeout(() => { if (sureTill && Date.now() >= sureTill) { sureTill = 0; render(); } }, 4050);
+    }
     if (a === 'pause') { try { const j = await call('pause', { dj_key: S.dj_key, paused: !S.paused }); S.paused = j.paused; save(); render(); } catch (err) { toast(err.message); } return; }
     if (!r) return;
     const m = bestMatch(r);

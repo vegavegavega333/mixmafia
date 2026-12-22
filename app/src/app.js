@@ -922,12 +922,13 @@ const Playlists = {
     if (!(cp ? p && this._fix : ANA_SORT.has(lib.sort.k))) return;
     const tr = p ? this.tracks(p) : lib.tracks; if (!tr.includes(t)) return;
     if (cp) this._fix.dirty = true;
-    const n = p ? this.waiting(tr) : tr.filter(x => !x.a && !x.lazy && x.status !== 'errore').length, h = p && $('#plBar .wait'); if (h) { h.textContent = this.waitText(n); h.hidden = !n; }
+    const n = p ? this.waiting(tr) : tr.filter(x => !x.a && !x.lazy && x.status !== 'errore').length, h = p && $('#plBar .wait'); if (h) { h.textContent = this.waitText(n); h.title = this.waitTip(n); h.hidden = !n; }
     if (n) return;
     const old = $$('#libBody tr').map(x => +x.dataset.id), now = libFiltered();
     if (now.length !== old.length || now.some((x, i) => x.id !== old[i])) renderLibrary(true);
   },
-  waitText(n) { return n === 1 ? '1 brano ancora in analisi: l\'ordine si completa quando finisce' : `${n} brani ancora in analisi: l'ordine si completa una volta sola, quando finiscono`; },
+  waitText(n) { return `${n} in analisi`; },
+  waitTip(n) { return n === 1 ? '1 brano ancora in analisi: l\'ordine si completa quando finisce' : `${n} brani ancora in analisi: l'ordine si completa una volta sola, quando finiscono`; },
 
   // ---------- cartelle vere, ricavate dai brani ----------
   buildDirs() {
@@ -1031,8 +1032,9 @@ const Playlists = {
     // barra sopra la tabella
     const bar = $('#plBar');
     bar.addEventListener('click', (e) => {
-      const go = e.target.closest('[data-go]'); if (go) { const n = this.atView(go.dataset.go); if (n) { this.reveal(n); this.setOpen(go.dataset.go, true); setLibView(go.dataset.go); this.renderSide(); } return; }
+      const go = e.target.closest('[data-go]'); if (go) { this.goTo(go.dataset.go); return; }
       const b = e.target.closest('[data-pla]'), a = b && b.dataset.pla, p = this.atView(lib.view); if (!a || !p) return;
+      if (a === 'subs') { AutomixUI.pop(b, 'Cartelle e playlist qui dentro', this.kids(p).map(k => [this.viewOf(k), k.name]), null, (v) => this.goTo(v)); return; }
       if (a === 'pl' || a === 'compat') { lib.order = a; lib.sort = { k: 'idx', dir: 1 }; this._fix = null; updateLibHeader(); renderLibrary(); if (a === 'compat') this.wakeView(p); }
       else if (a === 'bpm') { sortLib('bpm'); this.wakeView(p); }
       else if (a === 'play') this.play({ name: p.name + (lib.order === 'compat' ? ' (per compatibilità)' : lib.sort.k === 'bpm' ? ` (per BPM ${lib.sort.dir > 0 ? 'crescente' : 'decrescente'})` : ''), fixed: this.shown(p) }, true);
@@ -1047,6 +1049,7 @@ const Playlists = {
       i.onkeydown = (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') done(); if (ev.key === 'Escape') { i.onblur = null; updateLibHeader(); } }; i.onblur = done;
     });
   },
+  goTo(v) { const n = this.atView(v); if (n) { this.reveal(n); this.setOpen(v, true); setLibView(v); this.renderSide(); } },
   // analizza i brani della vista aperta non ancora analizzati (quelli delle cartelle della chiavetta)
   async wakeView(p) { const v = lib.view; for (const t of this.tracks(p)) { if (lib.view !== v) return; if (t.lazy) await prepTrack(t); } },
   // Automix sulla playlist: in ordine oppure riordinata per BPM/tonalità
@@ -1098,15 +1101,19 @@ function updateLibHeader() {
   const grp = p.path != null ? (p.dev || 'PC') + ' › Cartelle' : Playlists.group(p) ? (p.dev ? p.dev + ' › ' : '') + Playlists.SRC[p.src] : '';
   const can = p.path == null && !p.dev, bpm = !compat && lib.sort.k === 'bpm', wait = compat || ANA_SORT.has(lib.sort.k) ? Playlists.waiting(tr) : 0;
   const sorted = !compat && lib.sort.k !== 'idx';
+  // tutto su una riga insieme alla ricerca: il posto serve ai brani. Il percorso completo sta nel titolo e la freccia torna alla cartella sopra
+  const up = trail[trail.length - 2], svg = AutomixUI.svg, path = [grp, ...trail.map(n => n.name)].filter(Boolean).join(' › ');
+  const ib = (a, tip, d) => `<button class="qb" data-pla="${a}" title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}">${svg(d)}</button>`;
   bar.hidden = false;
-  bar.innerHTML = `<div class="crumbs">${grp ? `<span>${escapeHtml(grp)}</span><i>›</i>` : ''}${trail.slice(0, -1).map(n => `<button data-go="${escapeHtml(Playlists.viewOf(n))}">${escapeHtml(n.name)}</button><i>›</i>`).join('')}<b class="plname"${can ? ' title="Doppio clic per rinominare"' : ''}>${escapeHtml(p.name)}</b><span class="hint">${tr.length} brani${miss ? ` · ${miss} non trovati` : ''}</span></div>` +
-    `<div class="spacer"></div>` +
-    (tr.length > 1 ? `<div class="seg mini" title="La tabella mostra i brani nell'ordine in cui li suona l'Automix"><button data-pla="pl" class="${!compat && !sorted ? 'on' : ''}">${p.folder ? 'Ordine originale' : 'Ordine playlist'}</button><button data-pla="compat" class="${compat ? 'on' : ''}">Per compatibilità</button><button data-pla="bpm" class="${bpm ? 'on' : ''}" title="Dal più lento al più veloce, per aprire la pista e salire. Ripremi per invertire">Per BPM ${bpm && lib.sort.dir < 0 ? '↓' : '↑'}</button></div><button data-pla="play" title="Suona i brani dall'1 in poi, nell'ordine che vedi qui sotto">▶ Avvia Automix</button>` : '') +
-    (tr.length ? '<button data-pla="queue">+ In coda</button>' : '') +
-    (p.dev || p.path != null ? `<button data-pla="copy" title="Crea una copia modificabile tra le tue playlist">Copia tra le mie</button>` : '') +
-    (can ? `<button data-pla="del" title="${p.folder && Playlists.own(p) ? 'Elimina la cartella: le playlist dentro restano' : 'I brani restano in libreria'}">Elimina</button>` : '') +
-    (kids.length ? `<div class="subs">${kids.map(k => `<button data-go="${escapeHtml(Playlists.viewOf(k))}">${k.folder || Playlists.kids(k).length ? Playlists.IC.fd : Playlists.IC.pl}<span>${escapeHtml(k.name)}</span></button>`).join('')}</div>` : '') +
-    (wait ? `<div class="subs hint wait">${Playlists.waitText(wait)}</div>` : '');
+  bar.innerHTML = `<div class="crumbs">${up ? `<button class="qb" data-go="${escapeHtml(Playlists.viewOf(up))}" title="Torna a ${escapeHtml(up.name)}" aria-label="Torna a ${escapeHtml(up.name)}">${svg('M14.5 6l-6 6 6 6')}</button>` : ''}` +
+    `<b class="plname" title="${escapeHtml(path)}${can ? '. Doppio clic per rinominare' : ''}">${escapeHtml(p.name)}</b><span class="hint" title="${tr.length} brani${miss ? `, ${miss} non trovati` : ''}">${tr.length}<span class="lg"> brani</span></span>${wait ? `<span class="hint wait" title="${escapeHtml(Playlists.waitTip(wait))}">${Playlists.waitText(wait)}</span>` : ''}` +
+    (kids.length === 1 ? `<button class="sub" data-go="${escapeHtml(Playlists.viewOf(kids[0]))}" title="Apri ${escapeHtml(kids[0].name)}">${Playlists.IC.fd}<span>${escapeHtml(kids[0].name)}</span></button>`
+      : kids.length ? `<button class="sub" data-pla="subs" aria-haspopup="listbox" aria-expanded="false" title="Cartelle e playlist qui dentro">${Playlists.IC.fd}<span>${kids.length}</span>${svg('M7 10l5 5 5-5')}</button>` : '') + '</div>' +
+    '<div class="plact">' +
+    (tr.length > 1 ? `<div class="seg mini" title="La tabella mostra i brani nell'ordine in cui li suona l'Automix"><button data-pla="pl" class="${!compat && !sorted ? 'on' : ''}">Ordine<span class="lg"> ${p.folder ? 'originale' : 'playlist'}</span></button><button data-pla="compat" class="${compat ? 'on' : ''}"><span class="lg">Per </span>compatibilità</button><button data-pla="bpm" class="${bpm ? 'on' : ''}" title="Dal più lento al più veloce, per aprire la pista e salire. Ripremi per invertire"><span class="lg">Per </span>BPM ${bpm && lib.sort.dir < 0 ? '↓' : '↑'}</button></div><button data-pla="play" title="Avvia Automix: suona i brani dall'1 in poi, nell'ordine che vedi qui sotto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg><span><span class="lg">Avvia </span>Automix</span></button>` : '') +
+    (tr.length ? ib('queue', 'Metti tutti in coda all\'Automix', 'M4 7h16M4 12h9M4 17h9M18 12v8M14 16h8') : '') +
+    (p.dev || p.path != null ? ib('copy', 'Copia tra le mie playlist, per poterla modificare', 'M9 9h11v11H9zM5 15H4V4h11v1') : '') +
+    (can ? ib('del', p.folder && Playlists.own(p) ? 'Elimina la cartella: le playlist dentro restano' : 'Elimina la playlist: i brani restano in libreria', 'M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13') : '') + '</div>';
 }
 function setLibView(v) {
   if (v !== lib.view && Playlists.atView(v)) { lib.order = 'pl'; lib.sort = { k: 'idx', dir: 1 }; } // ogni playlist si apre nel suo ordine
@@ -1115,7 +1122,7 @@ function setLibView(v) {
   if (p) { if (Playlists.editable(p)) Playlists.active = p.id; Analyzer.bump(Playlists.tracks(p)); Playlists.wakeView(p); }
   let b = null; $$('#sideNav [data-lv]').forEach(x => { const on = x.dataset.lv === v; x.classList.toggle('on', on); if (on) b = x; });
   if (b && b.hasAttribute('aria-expanded')) Playlists.renderSide();
-  $('#libViewLabel').textContent = p ? (p.folder ? 'Cartella' : 'Playlist') : b ? b.textContent : '';
+  $('#libViewLabel').textContent = p ? '' : b ? b.textContent : '';
   updateLibHeader(); renderLibrary();
 }
 
@@ -1608,7 +1615,7 @@ function rowHtml(t) {
   return `<td class="num">${lib.pos && lib.pos.get(t.id) || t.id}</td><td title="${escapeHtml(t.name)}">${covHtml(t)}${escapeHtml(t.title)} ${st}</td><td>${escapeHtml(t.artist)}</td>` +
     `<td class="num">${a ? trackBpm(t).toFixed(1) : '--'}</td><td>${a ? keyChip(a.key.camelotNum, a.key.camelotLetter) : '--'}</td>` +
     `<td class="num">${a ? `<span class="en" style="--e:${a.energy}">${a.energy}<i></i></span>` : '--'}</td><td class="num">${a ? fmtDur(a.duration) : '--'}</td>` +
-    `<td class="act"><button data-act="A">A</button> <button data-act="B">B</button> <button data-act="Q" title="Aggiungi alla scaletta Automix">+Q</button> <button data-act="M" title="Mostra con quali brani si abbina meglio (BPM e tonalità)">Abbina</button> ${Playlists.editable(Playlists.atView(lib.view)) ? '<button data-act="up" title="Sposta su">↑</button> <button data-act="down" title="Sposta giù">↓</button> <button data-act="PX" title="Togli dalla playlist">−</button>' : '<button data-act="P" title="Aggiungi alla playlist attiva (o trascina il brano su una playlist)">+P</button> <button data-act="X" title="Togli dalla libreria">✕</button>'}</td>`;
+    `<td class="act"><div class="rowact"><button data-act="A">A</button> <button data-act="B">B</button> <button data-act="Q" title="Aggiungi alla scaletta Automix">+Q</button> <button data-act="M" title="Mostra con quali brani si abbina meglio (BPM e tonalità)" aria-label="Abbina"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/></svg></button> ${Playlists.editable(Playlists.atView(lib.view)) ? '<button data-act="up" title="Sposta su">↑</button> <button data-act="down" title="Sposta giù">↓</button> <button data-act="PX" title="Togli dalla playlist">−</button>' : '<button data-act="P" title="Aggiungi alla playlist attiva (o trascina il brano su una playlist)">+P</button> <button data-act="X" title="Togli dalla libreria">✕</button>'}</div></td>`;
 }
 // quiet: ridisegna senza animazione d'ingresso e senza perdere il punto in cui si era arrivati
 function renderLibrary(quiet) {

@@ -196,7 +196,7 @@ await app.keyboard.press('Escape'); await sleep(100);
 ok('Esc chiude lo schermo intero', await app.locator('.rq-big').count() === 0);
 await app.reload(); await sleep(1200);
 ok('la serata resta aperta dopo il riavvio dell\'app', !!(await app.evaluate(() => window.__dj.Requests.state.session)));
-await app.click('.tabs [data-tab="requests"]'); await app.click('[data-rq="close"]'); await sleep(300);
+await app.click('.tabs [data-tab="requests"]'); await app.click('[data-rq="close"]'); await app.click('[data-rq="close"].sure'); await sleep(300); // il primo clic chiede conferma
 await ph4.reload(); await sleep(400);
 ok('serata chiusa: il telefono mostra Grazie', await ph4.isVisible('#end'));
 

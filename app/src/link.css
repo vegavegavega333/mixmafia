@@ -74,8 +74,8 @@ body.b2b-on .waves{height:116px}
 /* sezione */
 .bb-row{display:flex;gap:6px}
 .bb-row button{flex:1}
-.bb-code-in{flex:1;min-width:0;font:650 13px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:1.5px;text-transform:uppercase}
-.bb-code-in::placeholder{font:500 12px/1 inherit;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;letter-spacing:0;text-transform:none}
+.bb-code-in{flex:none;width:100%;font-weight:700;letter-spacing:1.5px;text-transform:uppercase}
+.bb-code-in::placeholder{font-weight:500;letter-spacing:0;text-transform:none}
 .bb-code{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:rgba(0,0,0,.22)}
 .bb-code span{font-size:11px;color:var(--dim)}
 .bb-code b{font:750 20px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:2px;cursor:copy;background:linear-gradient(90deg,#7cb8ff,#c4a6ff 50%,#ffa477);-webkit-background-clip:text;background-clip:text;color:transparent}

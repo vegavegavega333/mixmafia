@@ -30,7 +30,7 @@ const R = (rel) => path.join(U, String(rel || ''));
   await row('Serate').click(); await row('Estate / Beta').locator('[data-tw]').click(); await row('Notte').waitFor();
   await p.screenshot({ path: path.join(__dirname, 'tree1.png') });
   assert.equal(await p.locator('#libBody tr').count(), 3);
-  await p.locator('.subs button', { hasText: 'Alfa' }).click();
+  await p.click('[data-pla=subs]'); await p.locator('.am-menu button', { hasText: 'Alfa' }).click();
   const names = () => p.$$eval('#libBody tr', r => r.map(x => x.children[0].textContent + x.children[1].title));
   assert.deepEqual(await names(), ['1c.wav', '2a.wav']);
   assert.equal(await p.locator('[data-pla=del],[data-act=up]').count(), 0, 'chiavetta in sola lettura');

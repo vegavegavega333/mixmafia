@@ -192,9 +192,10 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
 .rq-intro{gap:4px}.rq-intro b{font-size:24px;font-weight:800;font-stretch:72%;line-height:1.1}
 .rq-input,.cn-sec input{height:42px;padding:0 13px;border-radius:12px;border:0;background:#0a0b0f;box-shadow:inset 0 0 0 1px var(--line2);font-size:14.5px;transition:box-shadow .2s}.rq-input:focus,.cn-sec input:focus{outline:0;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.55)}
 .rq-head{position:relative;gap:14px;align-items:stretch}.rq-qr{width:112px;height:112px;border-radius:12px;transition:transform .25s var(--ease)}.rq-qr:hover{transform:scale(1.03)}
-.rq-info{gap:2px;padding-top:2px}.rq-info b{font-size:19px;font-weight:750;font-stretch:78%;line-height:1.15;padding-right:30px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rq-url{font:inherit;color:var(--dim)}
+.rq-info{gap:2px;padding-top:2px}.rq-info b{font-size:19px;font-weight:750;font-stretch:78%;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rq-url{font:inherit;color:var(--dim)}
 .rq-btns{margin-top:auto;gap:6px}.rq-btns .qb{width:40px;height:36px;background:rgba(255,255,255,.07)}.rq-btns .qb:hover{background:rgba(255,255,255,.14)}
-.rq-head .xclose{position:absolute;right:0;top:0}
+.rq-btns .rq-end.sure{background:var(--text);color:#0b0c10}
+.rq-btns .rq-end{width:auto;display:flex;align-items:center;gap:7px;padding:0 14px 0 10px!important;font-family:var(--num);font-size:14px;font-weight:650}
 .rq-sec{gap:1px}.rq-h{font-size:14px;font-weight:600;letter-spacing:0;text-transform:none;margin:6px 0 3px}.rq-h span{color:var(--text)}
 .rq-item{align-items:center}.rq-acts{gap:2px;justify-content:flex-start;margin-top:-4px}.rq-acts .grow{flex:1}
 .rq-acts em{font-style:normal;font-weight:750;font-size:12.5px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 0 0 1.5px}.rq-acts .da{color:var(--a)}.rq-acts .db_{color:var(--b)}
@@ -217,3 +218,47 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
 .am-step .hprev svg,.am-step .hnext svg{width:15px;height:15px;flex:none}
 .am-step .hn{display:block}.am-step .hn.n{animation:amName .3s var(--ease)}.am-step .hn.p{animation:amNameP .3s var(--ease)}
 @keyframes amName{from{opacity:0;transform:translateX(16px)}}@keyframes amNameP{from{opacity:0;transform:translateX(-16px)}}
+
+/* ricerca e intestazione della playlist su una riga sola: il posto serve ai brani */
+.panel{container-type:inline-size}
+.panel .bar{padding:8px 12px;position:relative}
+.plbar:not([hidden]){display:contents}
+.panel .bar:has(.plbar:not([hidden])) input[type=search]{order:2;flex:1 1 0;min-width:112px;height:34px}
+.panel .bar:has(.plbar:not([hidden])) #libViewLabel{display:none}
+.crumbs{order:1;display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;max-width:42%}
+.crumbs .qb{flex:none;width:28px;margin-left:-6px}
+.crumbs .plname{min-width:48px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--num);font-stretch:80%;font-size:18px;font-weight:750;color:var(--text)}
+.crumbs .hint{flex:none;font-variant-numeric:tabular-nums}
+.crumbs .sub{display:flex;align-items:center;gap:6px;flex:0 1 auto;min-width:44px;max-width:130px;height:30px;padding:0 10px;border:0;border-radius:8px;background:rgba(255,255,255,.07);font-family:var(--num);font-size:13px;font-weight:650}
+.crumbs .sub:hover{background:rgba(255,255,255,.14)}
+.crumbs .sub span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crumbs .sub svg{width:15px;height:15px;flex:none;pointer-events:none}
+.plact{order:3;display:flex;align-items:center;gap:4px;flex:none}
+.plact .seg{margin-right:4px}.plact .seg button::first-letter{text-transform:uppercase}
+.plact [data-pla=play]{display:flex;align-items:center;gap:6px;height:32px;padding:0 14px 0 10px;margin-right:2px;white-space:pre;font-family:var(--num);font-stretch:90%;font-size:13.5px;font-weight:700}
+.plact [data-pla=play] svg{width:15px;height:15px}
+.plact .seg button,.crumbs .hint{white-space:pre}
+.plact .qb[data-sure]{width:auto;padding:0 10px!important;font-size:13px;font-weight:650;color:#fff;background:rgba(255,45,77,.22)}
+.crumbs .wait{color:var(--text)}.crumbs .wait[hidden]{display:none}
+.panel .bar input[type=search]{text-overflow:ellipsis}
+@container (max-width:1000px){.lg{display:none}}
+@container (max-width:800px){.rowact{right:282px;gap:2px}#lib th:nth-child(3){width:28%!important}#lib th:nth-child(6){width:64px!important}.en{grid-template-columns:auto}.en i{display:none}}
+/* la tabella ha colonne fisse: niente scorrimento di lato, durata sempre intera, e i tasti della riga compaiono al passaggio sopra l'artista, mai sopra BPM e tonalità */
+#lib table{table-layout:fixed}
+#lib td{max-width:none}
+#lib th{overflow:hidden}
+#lib td.num:nth-child(7){padding-right:14px}
+#libBody td.act{position:sticky;right:0;width:0;padding:0;overflow:visible}
+#libBody tr.trk td.act{display:table-cell}
+.rowact{position:absolute;right:306px;top:0;bottom:0;display:flex;align-items:center;gap:4px;padding:0 10px 0 34px;background:linear-gradient(90deg,transparent,#191b20 30px);opacity:0;pointer-events:none;transition:opacity .16s}
+#libBody tr.trk:hover .rowact,.rowact:focus-within{opacity:1;pointer-events:auto}
+#libBody tr.trk .rowact button{opacity:1;height:24px;min-width:26px;padding:0 7px;display:grid;place-items:center;font-size:12.5px}.rowact svg{width:16px;height:16px;pointer-events:none}
+@media (hover:none){#libBody tr.trk.sel .rowact{opacity:1;pointer-events:auto}}
+/* finestre basse (browser con schede e barra degli indirizzi): onde e righe un po' più strette, così restano più brani in vista */
+@media (max-height:780px){
+  body:not(.browse) .waves{height:96px}
+  .panel .bar{padding-top:5px;padding-bottom:5px}
+  #lib th{padding-top:5px;padding-bottom:5px}
+  #libBody td{height:30px;padding-top:1px;padding-bottom:1px}
+  #libBody .cov{width:24px;height:24px}
+}

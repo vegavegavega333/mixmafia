@@ -57,21 +57,25 @@ const AutomixUI = {
     });
   },
   menu(sel, anchor, name) {
+    this.pop(anchor, name, [...sel.options].filter((o) => !o.hidden).map((o) => [o.value, o.text]), sel.value, (v) => this.set(sel, v), anchor.parentNode);
+  },
+  // menu a comparsa: voci [valore, testo], quella scelta e cosa fare al clic. "box" è il riquadro a cui si allinea
+  pop(anchor, name, list, value, pick, box = anchor) {
     if (this.close) { const same = this.close.a === anchor; this.close(); if (same) return; }
     const m = document.createElement('div'); m.className = 'am-menu'; m.setAttribute('role', 'listbox'); m.setAttribute('aria-label', name); m.tabIndex = -1;
-    m.innerHTML = [...sel.options].filter((o) => !o.hidden).map((o) => `<button role="option" data-v="${o.value}" aria-selected="${o.value === sel.value}">${o.text}</button>`).join('');
+    m.innerHTML = list.map(([v, t]) => `<button role="option" data-v="${escapeHtml(v)}" aria-selected="${v === value}">${escapeHtml(t)}</button>`).join('');
     document.body.append(m);
-    const r = anchor.parentNode.getBoundingClientRect(), below = innerHeight - r.bottom - 14, above = r.top - 14, want = m.scrollHeight + 2, up = below < Math.min(want, 240) && above > below;
-    m.style.width = r.width + 'px'; m.style.left = r.left + 'px'; m.style.maxHeight = Math.min(want, 340, up ? above : below) + 'px';
+    const r = box.getBoundingClientRect(), below = innerHeight - r.bottom - 14, above = r.top - 14, want = m.scrollHeight + 2, up = below < Math.min(want, 240) && above > below;
+    m.style.width = Math.max(r.width, 210) + 'px'; m.style.left = Math.min(r.left, innerWidth - Math.max(r.width, 210) - 8) + 'px'; m.style.maxHeight = Math.min(want, 340, up ? above : below) + 'px';
     if (up) { m.style.bottom = innerHeight - r.top + 6 + 'px'; m.classList.add('up'); } else m.style.top = r.bottom + 6 + 'px';
     anchor.setAttribute('aria-expanded', 'true');
-    const items = [...m.children], cur = items.find((b) => b.dataset.v === sel.value) || items[0];
+    const items = [...m.children], cur = items.find((b) => b.dataset.v === value) || items[0];
     cur.scrollIntoView({ block: 'center' }); cur.focus({ preventScroll: true });
     const out = (e) => { if (!m.contains(e.target) && !anchor.contains(e.target)) close(); };
     const close = (back) => { removeEventListener('pointerdown', out, true); removeEventListener('resize', close); anchor.setAttribute('aria-expanded', 'false'); this.close = null; m.classList.add('bye'); setTimeout(() => m.remove(), 140); if (back === true) anchor.focus({ preventScroll: true }); };
     close.a = anchor; this.close = close;
     addEventListener('pointerdown', out, true); addEventListener('resize', close);
-    m.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; this.set(sel, b.dataset.v); close(true); };
+    m.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; close(true); pick(b.dataset.v); };
     m.onkeydown = (e) => { // i tasti del menu non devono arrivare ai deck
       e.stopPropagation(); const i = items.indexOf(document.activeElement);
       if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); close(true); }
