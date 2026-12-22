@@ -9,15 +9,18 @@ const MIDI_ACTIONS = [
   ['rollsel', 'Rotella: scegli roll'], ['roll', 'Roll (tieni premuto)'], ['loopoff', 'Esci dal loop'], ['brake', 'Stop vinile (tasto o manopola)'], ['bpmback', 'BPM originale piano piano'], ['keylock', 'Blocca la tonalità']
 ];
 const MIDI_GLOBAL = [['xf', 'Crossfader'], ['automix', 'Avvia/ferma Automix'], ['mixnow', 'Mixa ora'], ['fxswitch', 'Switch con effetto']];
+// la cuffia sta insieme: i tasti dei due deck e le due manopole (sulle console CUE/MIX e PHONES LEVEL)
+const MIDI_PHONES = [['pfl', 'Ascolta deck A', 'A'], ['pfl', 'Ascolta deck B', 'B'], ['hpvol', 'Volume cuffia'], ['hpmix', 'Bilanciamento deck / master']];
 // comandi che portano un valore assoluto (manopole e cursori)
-const MIDI_ABS = new Set(['fader', 'trim', 'hi', 'mid', 'low', 'filter', 'rate', 'xf', 'fxamt', 'brake']);
-const MIDI_PICK = { fader: 'Volume', trim: 'Gain', hi: 'Alti', mid: 'Medi', low: 'Bassi', filter: 'Filtro', rate: 'Pitch', xf: 'Crossfader' };
+const MIDI_ABS = new Set(['fader', 'trim', 'hi', 'mid', 'low', 'filter', 'rate', 'xf', 'fxamt', 'brake', 'hpvol', 'hpmix']);
+const MIDI_PICK = { fader: 'Volume', trim: 'Gain', hi: 'Alti', mid: 'Medi', low: 'Bassi', filter: 'Filtro', rate: 'Pitch', xf: 'Crossfader', hpvol: 'Volume cuffia', hpmix: 'Bilanciamento cuffia' };
+const MIDI_ONE = new Set(['xf', 'hpvol', 'hpmix']); // uno solo per tutta la console, non per deck
 // configurazione guidata: i comandi si chiedono in quest'ordine, prima per il deck A poi per il B
 const MIDI_GUIDE = [
   ['play', 'Premi PLAY'], ['cue', 'Premi CUE'], ['sync', 'Premi SYNC'], ['jog', 'Gira il piatto in avanti di un giro intero'],
   ['rate', 'Muovi il pitch da un estremo all\'altro'], ['fader', 'Muovi il volume del canale da un estremo all\'altro'],
   ['trim', 'Gira il gain (trim) da un estremo all\'altro'], ['hi', 'Gira gli alti da un estremo all\'altro'], ['mid', 'Gira i medi da un estremo all\'altro'], ['low', 'Gira i bassi da un estremo all\'altro'], ['filter', 'Gira il filtro da un estremo all\'altro'],
-  ['hot1', 'Premi il pad 1 (hot cue)'], ['hot2', 'Premi il pad 2'], ['hot3', 'Premi il pad 3'], ['hot4', 'Premi il pad 4'], ['loop', 'Premi il tasto del loop'], ['load', 'Premi il tasto che carica il brano']
+  ['hot1', 'Premi il pad 1 (hot cue)'], ['hot2', 'Premi il pad 2'], ['hot3', 'Premi il pad 3'], ['hot4', 'Premi il pad 4'], ['loop', 'Premi il tasto del loop'], ['load', 'Premi il tasto che carica il brano'], ['pfl', 'Premi il tasto della cuffia, vicino al volume del canale']
 ];
 const Midi = {
   guide: null, cap: null,
@@ -86,7 +89,7 @@ const Midi = {
       const info = { input: inp, name: inp.name, preset, out: null, led: new Map(), echo: new Map() };
       this.inputs.set(inp.id, info);
       inp.onmidimessage = (e) => this.onMsg(info, e.data);
-      if (announce !== false) toast(preset ? `Console collegata: ${preset.name}. Mappata in automatico.` : `Console collegata: ${inp.name}. Non la conosco ancora: apri la scheda Console e premi "Configura passo per passo".`, 5000);
+      if (announce !== false) toast(preset ? `Console collegata: ${preset.name}. Mappata in automatico.` : `Console collegata: ${inp.name}. Non la conosco ancora: apri Collega, poi Console MIDI, e premi "Configura passo per passo".`, 5000);
     }
     for (const id of [...this.inputs.keys()]) if (!seen.has(id)) { const i = this.inputs.get(id); this.inputs.delete(id); toast('Console scollegata: ' + i.name); }
     // uscita con lo stesso nome: serve per le luci
@@ -109,6 +112,7 @@ const Midi = {
       case 'sync': return !!d.syncOn;
       case 'keylock': return Keylock.on[d.id];
       case 'loop': return !!d.loop;
+      case 'pfl': return Phones.cue[d.id];
       case 'hot1': case 'hot2': case 'hot3': case 'hot4': return d.hot[+a.slice(3) - 1] != null;
       case 'automix': return !!Automix.on;
     }
@@ -194,6 +198,7 @@ const Midi = {
       case 'sync': d.syncBtn(); break;
       case 'hot1': case 'hot2': case 'hot3': case 'hot4': d.hotCue(+a.slice(3) - 1, false); break;
       case 'loop': d.loop ? d.exitLoop() : d.setLoop(4); updateDeckUI(d); break;
+      case 'pfl': Phones.toggle(d.id); break;
       case 'load': if (lib.sel) d.load(lib.sel); else toast('Seleziona un brano in libreria'); break;
       case 'automix': Automix.toggle(); break;
       case 'mixnow': Automix.mixNow(); break;
@@ -216,20 +221,21 @@ const Midi = {
   // valore attuale a schermo, 0-1 come lo manderebbe la console
   curVal(a, d, id) {
     if (a === 'xf') return +$('#xfader').value;
+    if (a === 'hpvol' || a === 'hpmix') return Phones.s[a.slice(2)];
     if (a === 'rate') { const r = d._jogBase || d.rateNow; return ((this.invertPitch ? -1 : 1) * (1 - r) / d.range + 1) / 2; }
     const v = mixerState[id || d.id][a]; return v == null ? null : a === 'fader' ? v : (v + 1) / 2;
   },
   // Aggancio morbido: se il valore a schermo è cambiato (SYNC, Automix, mouse, telefono) il cursore vero non lo
   // fa saltare: comanda di nuovo da quando ci passa sopra. A deck fermo prende subito la posizione vera.
   abs(info, a, d, id, x) {
-    const live = a === 'xf' ? decks.A.playing || decks.B.playing : d.playing;
+    const one = MIDI_ONE.has(a), hp = a === 'hpvol' || a === 'hpmix', live = hp ? Phones.live : one ? decks.A.playing || decks.B.playing : d.playing;
     if (this.soft && MIDI_PICK[a]) {
-      const key = info.name + '|' + a + '|' + (id || d.id), c = this.ctl.get(key) || {}, cur = this.curVal(a, d, id); this.ctl.set(key, c);
+      const key = info.name + '|' + a + '|' + (one ? '' : id || d.id), c = this.ctl.get(key) || {}, cur = this.curVal(a, d, id); this.ctl.set(key, c);
       const mine = c.set != null && cur != null && Math.abs(cur - c.set) < 0.004;
       const prev = c.x; c.x = x;
       if (live && cur != null && !mine && !(Math.abs(x - cur) < (a === 'rate' ? 0.004 : 0.02) || (prev != null && (prev - cur) * (x - cur) <= 0))) {
         const now = performance.now();
-        if (Math.abs(x - (c.say == null ? 9 : c.say)) > 0.08 && now - (this._pickT || -9e9) > 4000) { this._pickT = now; toast(`${MIDI_PICK[a]}${a === 'xf' ? '' : ' ' + (id || d.id)}: portalo sul valore a schermo (${x < cur ? 'alza' : 'abbassa'}) e si aggancia`, 2600); }
+        if (Math.abs(x - (c.say == null ? 9 : c.say)) > 0.08 && now - (this._pickT || -9e9) > 4000) { this._pickT = now; toast(hp ? `${MIDI_PICK[a]}: gira verso ${x < cur ? 'destra' : 'sinistra'} e si aggancia` : `${MIDI_PICK[a]}${one ? '' : ' ' + (id || d.id)}: portalo sul valore a schermo (${x < cur ? 'alza' : 'abbassa'}) e si aggancia`, 2600); }
         c.say = x; return;
       }
       this.cont(a, d, id, x); c.set = this.curVal(a, d, id); return;
@@ -240,6 +246,7 @@ const Midi = {
     x = clamp(x, 0, 1);
     switch (a) {
       case 'xf': setXfader(x); break;
+      case 'hpvol': case 'hpmix': Phones.knob(a.slice(2), x); break;
       case 'fxamt': Hands.setAmt(d, x); break;
       case 'brake': Hands.setBrake(d, x * x * 4); break;
       case 'fader': mixerSet(id || d.id, 'fader', x); break;
@@ -378,6 +385,7 @@ const Midi = {
   // ---------- configurazione guidata ----------
   startGuide() {
     const steps = []; for (const d of ['A', 'B']) for (const [a, t] of MIDI_GUIDE) steps.push({ a, d, t }); steps.push({ a: 'xf', d: null, t: 'Muovi il crossfader da un estremo all\'altro' });
+    steps.push({ a: 'hpmix', d: null, hp: 1, t: 'Gira la manopola CUE/MIX della cuffia da un estremo all\'altro' }, { a: 'hpvol', d: null, hp: 1, t: 'Gira il volume della cuffia da un estremo all\'altro' });
     this.guide = { steps, i: 0, done: {}, used: new Set(), wide: new Set() }; this.guideGo(0);
   },
   guideGo(k) {
@@ -394,7 +402,7 @@ const Midi = {
     let h = '';
     if (this.guide && this.access && !msg) {
       const G = this.guide, s = G.steps[G.i];
-      el.innerHTML = `<div class="mguide"><div class="mg-bar"><i style="width:${G.i / G.steps.length * 100}%"></i></div><div class="hint">${s.d ? 'Deck ' + s.d : 'Mixer'} · ${G.i + 1} di ${G.steps.length}</div><b>${escapeHtml(s.t)}</b><div class="hint" id="midiCapN">${devs.length ? 'Se la tua console non ha questo comando, premi Salta.' : 'Collega la console via USB.'}</div>
+      el.innerHTML = `<div class="mguide"><div class="mg-bar"><i style="width:${G.i / G.steps.length * 100}%"></i></div><div class="hint">${s.d ? 'Deck ' + s.d : s.hp ? 'Cuffia' : 'Mixer'} · ${G.i + 1} di ${G.steps.length}</div><b>${escapeHtml(s.t)}</b><div class="hint" id="midiCapN">${devs.length ? 'Se la tua console non ha questo comando, premi Salta.' : 'Collega la console via USB.'}</div>
         <div class="mg-btns"><button data-mg="-1" ${G.i ? '' : 'disabled'}>Indietro</button><button data-mg="1">Salta</button><button data-mg="0">Finisci qui</button></div></div>`;
       el.querySelectorAll('[data-mg]').forEach(b => b.onclick = () => +b.dataset.mg ? this.guideGo(+b.dataset.mg) : this.endGuide());
       return;
@@ -413,7 +421,8 @@ const Midi = {
       h += this.calib ? `<div class="hint"><b>Gira un piatto di un giro esatto, senza fermarti, poi premi Fatto.</b> Tacche: <span id="jogN">0</span></div><button id="jogCal" class="big">Fatto</button>` : '<button id="jogCal" title="Fa corrispondere un giro del piatto a un giro del disco: serve per uno scratch preciso">Calibra piatto per lo scratch</button>';
       h += `<div class="sideh">Impara (MIDI learn)</div><div class="hint">${this.learn ? `<b>${this.learn.a === 'jog' ? 'Gira il piatto in avanti di un giro' : MIDI_ABS.has(this.learn.a) && this.learn.a !== 'brake' ? 'Muovi da un estremo all\'altro' : 'Premi sulla console'}: ${escapeHtml(this.learn.label)}</b><span id="midiCapN"></span>` : 'Clicca un comando, poi muovi il controllo sulla console.'}</div>`;
       h += '<div class="mlearn">' + ['A', 'B'].map(id => `<div><div class="hint">Deck ${id}</div>` + MIDI_ACTIONS.map(([a, l]) => `<button data-ml="${a}" data-md="${id}" class="${this.learn && this.learn.a === a && this.learn.d === id ? 'on' : ''}">${l}</button>`).join('') + '</div>').join('') +
-        `<div><div class="hint">Generale</div>` + MIDI_GLOBAL.map(([a, l]) => `<button data-ml="${a}" class="${this.learn && this.learn.a === a ? 'on' : ''}">${l}</button>`).join('') + `<button id="midiClear">Cancella imparati</button></div></div>`;
+        `<div class="wide"><div class="hint">Cuffia</div>` + MIDI_PHONES.map(([a, l, d]) => `<button data-ml="${a}"${d ? ` data-md="${d}"` : ''} class="${this.learn && this.learn.a === a && (this.learn.d || '') === (d || '') ? 'on' : ''}">${l}</button>`).join('') + '</div>' +
+        `<div class="wide"><div class="hint">Generale</div>` + MIDI_GLOBAL.map(([a, l]) => `<button data-ml="${a}" class="${this.learn && this.learn.a === a ? 'on' : ''}">${l}</button>`).join('') + `<button id="midiClear">Cancella imparati</button></div></div>`;
     }
     h += '<div class="hint foot">Display e jog HD di alcuni modelli (HID) arrivano con l\'app desktop.</div>';
     el.innerHTML = h;
@@ -425,7 +434,7 @@ const Midi = {
     const sf = $('#midiSoft'); if (sf) sf.onchange = () => { this.soft = sf.checked; this.save(); };
     const ld = $('#midiLed'); if (ld) ld.onchange = () => { this.lights = ld.checked; this.save(); this.leds(); };
     const cl = $('#midiClear'); if (cl) cl.onclick = () => this.clearLearned();
-    el.querySelectorAll('[data-ml]').forEach(b => b.onclick = () => this.startLearn(b.dataset.ml, b.dataset.md || null, (b.dataset.md ? 'Deck ' + b.dataset.md + ' · ' : '') + b.textContent));
+    el.querySelectorAll('[data-ml]').forEach(b => b.onclick = () => this.startLearn(b.dataset.ml, b.dataset.md || null, (b.dataset.md && b.dataset.ml !== 'pfl' ? 'Deck ' + b.dataset.md + ' · ' : '') + b.textContent));
   }
 };
 // alla chiusura le luci si spengono

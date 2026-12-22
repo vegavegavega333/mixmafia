@@ -18,7 +18,6 @@ Nome provvisorio. Software DJ che gira nel browser (Chrome/Edge) e come app desk
 
 ## Limiti noti
 - Tonalità bloccata (`src/keylock.js`, clic sulla Key del deck): vale tra 0,6× e 1,6×; scratch, stop vinile e switch dell'Automix seguono la velocità.
-- Una sola uscita audio: niente preascolto in cuffia separato.
 - Niente controller MIDI per ora.
 - La beatgrid assume un tempo costante (ok per musica elettronica, meno per batterie suonate dal vivo).
 
