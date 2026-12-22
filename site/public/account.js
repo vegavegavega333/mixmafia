@@ -1,4 +1,4 @@
-import { sb, cfg, $, session, api, msg, askReset } from '/mm.js';
+import { sb, config, $, session, api, msg, askReset } from '/mm.js';
 
 const params = new URLSearchParams(location.search);
 let signup = params.has('signup');
@@ -406,7 +406,7 @@ async function show() {
   const g = s.user.app_metadata?.provider === 'google';
   mail = s.user.email; nick = s.user.user_metadata?.full_name || mail.split('@')[0];
   $('#how').textContent = g ? 'Google' : 'Email e password';
-  if (cfg.downloadWin) $('#dlWin').href = cfg.downloadWin; else { $('#dlWin').removeAttribute('href'); $('#dlWin').textContent = 'In arrivo'; }
+  config.then((c) => { if (c.downloadWin) $('#dlWin').href = c.downloadWin; else { $('#dlWin').removeAttribute('href'); $('#dlWin').textContent = 'In arrivo'; } });
   if (saved.avatar) $('#meMenu').classList.remove('hidden');
   paintMe(); paintDraft();
   if (params.has('pay') && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#fatturazione');

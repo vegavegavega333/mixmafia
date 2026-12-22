@@ -15,7 +15,7 @@ http.createServer(async(q,r)=>{let b='';for await(const c of q)b+=c;const u=new 
   return send({error:'no '+n},404)}
  let f=path.join(OUT,u.pathname==='/'?'index.html':u.pathname);if(!path.extname(f)&&fs.existsSync(f+'.html'))f+='.html';
  if(!fs.existsSync(f)||fs.statSync(f).isDirectory()){r.writeHead(404);return r.end()}
- let d=fs.readFileSync(f);if(f.endsWith('mm.js'))d=String(d).replace(/import .*esm';/,`const createClient=()=>({auth:{getSession:async()=>({data:{session:{access_token:'t',user:{id:'u',email:'vega@esempio.it',app_metadata:{provider:'google'},user_metadata:{full_name:'Vega Test'}}}}}),onAuthStateChange(f){setTimeout(()=>f('SIGNED_IN'),50)},signOut:async()=>{}}});`).replace(/https:\/\/tvq[^']*/,B+'/api');
+ let d=fs.readFileSync(f);if(f.endsWith('mm.js'))d=String(d).replace(/import .*supabase\.js[^']*';/,`const createClient=()=>({auth:{getSession:async()=>({data:{session:{access_token:'t',user:{id:'u',email:'vega@esempio.it',app_metadata:{provider:'google'},user_metadata:{full_name:'Vega Test'}}}}}),onAuthStateChange(f){setTimeout(()=>f('SIGNED_IN'),50)},signOut:async()=>{}}});`).replace(/https:\/\/tvq[^']*\/api/,B+'/api').replace(/https:\/\/tvq[^']*/,B);
  r.writeHead(200,{'content-type':T[path.extname(f)]||'application/octet-stream'});r.end(d)}).listen(P);
 const b=await chromium.launch();const errs=[];let bad=0;const ok=(c,m,x)=>{if(!c)bad++;console.log(c?'OK  ':'FAIL',m,x??'')};const W=ms=>new Promise(r=>setTimeout(r,ms));
 const p=await b.newPage({viewport:{width:1280,height:900}});p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>m.type()==='error'&&errs.push(m.text()));

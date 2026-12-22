@@ -668,7 +668,9 @@ async function addFiles(files, opt = {}) {
   if (!opt.restore && !opt.usb && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   renderLibrary();
   if (added.some(t => t.dirs.length)) Playlists.renderSide();
-  for (const t of added) if (!t.lazy) await prepTrack(t);
+  // a gruppi: uno alla volta la tabella si ridisegnava per ogni brano e con centinaia di brani l'apertura durava parecchi secondi
+  const prep = added.filter(t => !t.lazy);
+  for (let i = 0, n = 30; i < prep.length; i += n, n = 150) await Promise.all(prep.slice(i, i + n).map(prepTrack)); // prima quelli che si vedono
   updateCounts();
   if (!opt.restore && !opt.quiet) toast(added.length + ' brani aggiunti (restano in libreria anche dopo la chiusura)');
   return added;
@@ -1551,7 +1553,22 @@ function renderLibrary() {
   }
   body.appendChild(frag); renderLibraryMarks(); updateCounts();
 }
-function renderRow(t) { const tr = $(`#libBody tr[data-id="${t.id}"]`); if (tr) { tr.innerHTML = rowHtml(t); } if (lib.sel === t) Info.render(t); }
+// le righe cambiate si ridisegnano insieme: al fotogramma dopo, oppure ogni 250 ms quando ne arrivano tante (ogni volta il browser rimisura tutta la tabella)
+const dirtyRows = new Set(); let rowsTimer = 0, rowsFrame = 0, rowsBusy = 0;
+function renderRow(t) {
+  dirtyRows.add(t); if (lib.sel === t) Info.render(t);
+  if (rowsTimer) return;
+  const wait = rowsBusy - performance.now();
+  if (wait > 0) rowsTimer = setTimeout(flushRows, wait);
+  else { rowsTimer = setTimeout(flushRows, 120); rowsFrame = requestAnimationFrame(flushRows); } // il timer serve a finestra nascosta
+}
+function flushRows() {
+  clearTimeout(rowsTimer); cancelAnimationFrame(rowsFrame); rowsTimer = 0;
+  if (dirtyRows.size < 4) for (const t of dirtyRows) { const tr = $(`#libBody tr[data-id="${t.id}"]`); if (tr) tr.innerHTML = rowHtml(t); }
+  else { const rows = new Map([...$('#libBody').children].map(tr => [tr.dataset.id, tr])); for (const t of dirtyRows) { const tr = rows.get(String(t.id)); if (tr) tr.innerHTML = rowHtml(t); } }
+  if (dirtyRows.size > 8) rowsBusy = performance.now() + 250;
+  dirtyRows.clear();
+}
 function renderLibraryMarks() {
   $$('#libBody tr').forEach(tr => {
     const id = +tr.dataset.id;
