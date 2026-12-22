@@ -3,7 +3,7 @@
 const puppeteer = require('puppeteer-core'), path = require('path'), fs = require('fs'), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DIR = process.argv[2] || '/tmp/sim', SHOT = process.argv[3]; let bad = 0; const ok = (c, m, x) => { if (!c) bad++; console.log(c ? 'ok  ' : 'NO  ', m, x === undefined ? '' : JSON.stringify(x)); };
 (async () => {
-  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] }), errs = [];
+  const b = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] }), errs = [];
   const work = fs.mkdtempSync('/tmp/mmbk'), src = fs.readdirSync(DIR).filter((f) => /\.wav$/.test(f)).slice(0, 5).map((f) => path.join(DIR, f)), copy = (d, back) => { fs.mkdirSync(path.join(work, d)); return src.map((f) => { const o = path.join(work, d, path.basename(f)), t = new Date(Date.now() - back); fs.copyFileSync(f, o); fs.utimesSync(o, t, t); return o; }); };
   const A = copy('a', 1e6), B = copy('b', 9e8), URL_ = 'file://' + path.resolve(__dirname, '../dist/index.html');
   const open = async () => { const c = await b.createBrowserContext(), p = await c.newPage(); p.on('pageerror', (e) => errs.push(e.message)); await p.setViewport({ width: 1440, height: 900, deviceScaleFactor: SHOT ? 2 : 1 }); await p.evaluateOnNewDocument(() => { delete window.showSaveFilePicker; }); await p.goto(URL_); await up(p); return p; };
