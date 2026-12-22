@@ -114,16 +114,19 @@ const StemsDSP = (() => {
   const b64 = (t) => { const s = atob(t), a = new Uint8Array(s.length); for (let i = 0; i < a.length; i++) a[i] = s.charCodeAt(i); return a; };
   const NB = 1487, NO = 2049, HD = 512, Q = 256, T = 1024, PAD = 96;
   async function load(d) {
-    const { instance } = await WebAssembly.instantiate(b64(d.wasm), {}), X = instance.exports, raw = b64(d.w), p0 = X.heap();
-    const nw = HD * 2 * NB + HD + 6 * (4 * Q * HD + 4 * Q + 4 * Q * Q) + 2 * HD * HD + HD + 2 * NO * HD + 2 * NO, F4 = T * (2 * NB + 2 * NO + 6 * HD + 4 * Q) + 4096;
+    const { instance } = await WebAssembly.instantiate(d.wasmR && WebAssembly.validate(b64(d.wasmR)) ? b64(d.wasmR) : b64(d.wasm), {}), X = instance.exports, raw = b64(d.w), p0 = X.heap();
+    // matrici nella forma che vuole tools/voice-net.c: scale, bias, pesi interi a 16 bit con le righe allungate a multipli di 8
+    const pc = (c) => (c + 7) & ~7, sz = (r, c) => 2 * r + r * pc(c) / 2;
+    const nw = sz(HD, 2 * NB) + 6 * (sz(4 * Q, HD) + sz(4 * Q, Q)) + sz(HD, 2 * HD) + sz(2 * NO, HD), F4 = T * (2 * NB + 2 * NO + 5 * HD + 4 * Q) + 16 * pc(2 * NB) + 4096;
     X.memory.grow(Math.max(0, Math.ceil((p0 + 4 * (nw + F4) - X.memory.buffer.byteLength) / 65536)));
-    const f = new Float32Array(X.memory.buffer), wp = p0 >> 2; let o = 0, w = wp;
+    const f = new Float32Array(X.memory.buffer), f16 = new Int16Array(X.memory.buffer), wp = p0 >> 2; let o = 0, w = wp;
     const fl = (n) => { const a = new Float32Array(raw.buffer.slice(o, o + 4 * n)); o += 4 * n; return a; };
     const mean = fl(NB), scale = fl(NB);
     const mat = (rows, cols, bias) => {
       const s = fl(rows), b = fl(rows), q = new Int8Array(raw.buffer, o, rows * cols); o += Math.ceil(rows * cols / 4) * 4;
-      for (let r = 0, i = 0; r < rows; r++) { const k = s[r]; for (let c = 0; c < cols; c++) f[w++] = q[i++] * k; }
-      if (bias) { f.set(b, w); w += rows; }
+      f.set(s, w); if (bias) f.set(b, w + rows); const p = (w + 2 * rows) * 2;
+      for (let r = 0; r < rows; r++) f16.set(q.subarray(r * cols, (r + 1) * cols), p + r * pc(cols));
+      w += sz(rows, cols);
     };
     mat(HD, 2 * NB, true); for (let i = 0; i < 6; i++) { mat(4 * Q, HD, true); mat(4 * Q, Q, false); } mat(HD, 2 * HD, true); mat(2 * NO, HD, true);
     const x = (w + 3) & ~3, m = x + T * 2 * NB, sc = m + T * 2 * NO;
@@ -141,7 +144,13 @@ const StemsDSP = (() => {
   function separateNet(L0, R0, sr0, grid) {
     const n0 = L0.length, sr = 44100, L = resample(L0, sr0, sr), R = resample(R0, sr0, sr), n = L.length, F = Math.floor(n / H) + 5, at = (f) => f * H - N + H, { X, f, mean, scale } = net;
     let vL = new Float32Array(n), vR = new Float32Array(n); const re = new Float64Array(N), im = new Float64Array(N), sc = 1 / 1.5 / N;
-    const load2 = (k) => { const s = at(k); for (let i = 0; i < N; i++) { const p = s + i, w = win[i]; if (p >= 0 && p < n) { re[i] = L[p] * w; im[i] = R[p] * w; } else { re[i] = 0; im[i] = 0; } } fft(re, im); };
+    // spettri già calcolati: ogni finestra serve all'ingresso della rete, alla maschera e ai bordi del pezzo dopo
+    const cRe = new Float32Array(T * N), cIm = new Float32Array(T * N), cK = new Int32Array(T).fill(-1);
+    const load2 = (k) => {
+      const c = k % T, z = c * N; if (cK[c] === k) { for (let i = 0; i < N; i++) { re[i] = cRe[z + i]; im[i] = cIm[z + i]; } return; }
+      spec(k); cRe.set(re, z); cIm.set(im, z); cK[c] = k;
+    };
+    const spec = (k) => { const s = at(k); for (let i = 0; i < N; i++) { const p = s + i, w = win[i]; if (p >= 0 && p < n) { re[i] = L[p] * w; im[i] = R[p] * w; } else { re[i] = 0; im[i] = 0; } } fft(re, im); };
     const step = T - 2 * PAD;
     for (let c0 = 0; c0 < F; c0 += step) {
       const a = Math.max(0, c0 - PAD), t = Math.min(F, c0 + step + PAD) - a;
@@ -167,15 +176,32 @@ const StemsDSP = (() => {
     const ref = Float32Array.from(sm).sort()[Math.floor(E * 0.85)] || 1e-9, g = new Float32Array(E + 1), db = (e) => 10 * Math.log10(e / ref + 1e-12);
     for (let i = 0; i < E; i++) g[i] = Math.max(0, Math.min(1, (db(sm[i]) + 34) / 8)); g[E] = g[E - 1] || 0;
     for (let i = 0; i < n; i++) { const k = (i / hop) | 0, q = i / hop - k, y = g[k] + (g[k + 1] - g[k]) * q; vL[i] *= y; vR[i] *= y; }
-    let beats = null;
-    if (grid && grid.beatLen > 0) {
-      const nb = Math.max(0, Math.floor((n / sr - grid.firstBeat) / grid.beatLen)); beats = new Float32Array(nb);
-      for (let b = 0; b < nb; b++) { const a = Math.max(0, Math.floor((grid.firstBeat + b * grid.beatLen) * 100)), z = Math.min(E, Math.ceil((grid.firstBeat + (b + 1) * grid.beatLen) * 100)); let e = 0; for (let i = a; i < z; i++) e = Math.max(e, sm[i]); beats[b] = Math.max(0, Math.min(1, (db(e) + 16) / 8)); }
-    }
+    const lev = sm.map(db);
     if (sr0 !== sr) { const fit = (v) => { const y = resample(v, sr, sr0); if (y.length === n0) return y; const z = new Float32Array(n0); z.set(y.subarray(0, n0)); return z; }; vL = fit(vL); vR = fit(vR); }
-    return { voice: vL, voiceR: vR, beats };
+    return { voice: vL, voiceR: vR, lev, beats: beatsOf(lev, n0 / sr0, grid) };
   }
-  return { separate: (L, R, sr, grid) => net ? separateNet(L, R, sr, grid) : separate(L, R, sr, grid), dsp: separate, load, resample, shift };
+  // quanto si canta in ogni beat (0-1), dal livello della voce ogni 10 ms: si rifà in un attimo se la griglia cambia
+  function beatsOf(lev, dur, grid) {
+    if (!grid || !(grid.beatLen > 0)) return null;
+    const nb = Math.max(0, Math.floor((dur - grid.firstBeat) / grid.beatLen)), beats = new Float32Array(nb);
+    for (let b = 0; b < nb; b++) { const a = Math.max(0, Math.floor((grid.firstBeat + b * grid.beatLen) * 100)), z = Math.min(lev.length, Math.ceil((grid.firstBeat + (b + 1) * grid.beatLen) * 100)); let e = -120; for (let i = a; i < z; i++) e = Math.max(e, lev[i]); beats[b] = Math.max(0, Math.min(1, (e + 16) / 8)); }
+    return beats;
+  }
+  // ---- voce salvata su disco: 16 bit con un livello ogni 2048 campioni (errore sotto i -90 dB), i tratti muti non occupano posto ----
+  const BL = 2048;
+  function pack(L, R) {
+    const n = L.length, nb = Math.ceil(n / BL), pk = new Float32Array(2 * nb), ch = [L, R]; let tot = 0;
+    for (let c = 0; c < 2; c++) for (let b = 0; b < nb; b++) { const x = ch[c], e = Math.min(n, (b + 1) * BL); let m = 0; for (let i = b * BL; i < e; i++) { const v = x[i] < 0 ? -x[i] : x[i]; if (v > m) m = v; } if (m > 3e-5) { pk[c * nb + b] = m; tot += e - b * BL; } }
+    const d = new Int16Array(tot); let o = 0;
+    for (let c = 0; c < 2; c++) for (let b = 0; b < nb; b++) { const m = pk[c * nb + b]; if (!m) continue; const x = ch[c], e = Math.min(n, (b + 1) * BL), k = 32767 / m; for (let i = b * BL; i < e; i++) d[o++] = Math.round(x[i] * k); }
+    return { n, pk, d };
+  }
+  function unpack({ n, pk, d }) {
+    const nb = Math.ceil(n / BL), ch = [new Float32Array(n), new Float32Array(n)]; let o = 0;
+    for (let c = 0; c < 2; c++) for (let b = 0; b < nb; b++) { const m = pk[c * nb + b]; if (!m) continue; const x = ch[c], e = Math.min(n, (b + 1) * BL), k = m / 32767; for (let i = b * BL; i < e; i++) x[i] = d[o++] * k; }
+    return ch;
+  }
+  return { separate: (L, R, sr, grid) => net ? separateNet(L, R, sr, grid) : separate(L, R, sr, grid), dsp: separate, load, resample, shift, beatsOf, pack, unpack };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = StemsDSP;
 else if (typeof self !== 'undefined') self.onmessage = async (e) => {
@@ -183,6 +209,10 @@ else if (typeof self !== 'undefined') self.onmessage = async (e) => {
   try {
     if (d.op === 'net') { await StemsDSP.load(d); self.postMessage({ id: d.id }); return; }
     if (d.op === 'shift') { const voice = StemsDSP.shift(d.x, d.semis); self.postMessage({ id: d.id, voice }, [voice.buffer]); }
-    else { const r = StemsDSP.separate(d.L, d.R, d.sr, d.grid); self.postMessage({ id: d.id, voice: r.voice, voiceR: r.voiceR, beats: r.beats }, r.voiceR ? [r.voice.buffer, r.voiceR.buffer] : [r.voice.buffer]); }
+    else if (d.op === 'unpack') { const [voice, voiceR] = StemsDSP.unpack(d.pack); self.postMessage({ id: d.id, voice, voiceR, beats: StemsDSP.beatsOf(d.lev, d.dur, d.grid) }, [voice.buffer, voiceR.buffer]); }
+    else {
+      const r = StemsDSP.separate(d.L, d.R, d.sr, d.grid), pack = d.keep && r.lev ? StemsDSP.pack(r.voice, r.voiceR) : null;
+      self.postMessage({ id: d.id, voice: r.voice, voiceR: r.voiceR, beats: r.beats, lev: r.lev, pack }, [r.voice.buffer].concat(r.voiceR ? [r.voiceR.buffer] : [], pack ? [pack.pk.buffer, pack.d.buffer] : []));
+    }
   } catch (err) { self.postMessage({ id: d.id, error: String(err && err.stack || err) }); }
 };

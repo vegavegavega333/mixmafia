@@ -119,7 +119,7 @@ var PartsNet = (function () {
   const raw = (s) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
   const half = (h) => { const s = h & 0x8000 ? -1 : 1, e = h >> 10 & 31, m = h & 1023; return s * (e ? Math.pow(2, e - 15) * (1 + m / 1024) : Math.pow(2, -14) * m / 1024); };
   async function load(net) {
-    W = (await WebAssembly.instantiate(raw(net.wasm), {})).instance.exports; H = W.heap();
+    W = (await WebAssembly.instantiate(net.wasmR && WebAssembly.validate(raw(net.wasmR)) ? raw(net.wasmR) : raw(net.wasm), {})).instance.exports; H = W.heap();
     const w = new Uint16Array(raw(net.w).buffer), g = net.graph; for (const k in g.cons) { const c = g.cons[k]; g.cons[k] = T(c.o != null ? Float32Array.from(w.subarray(c.o, c.o + prod(c.s)), half) : c.i ? Float64Array.from(c.d) : Float32Array.from(c.d), c.s); }
     g.last = {}; g.nodes.forEach((n, i) => n[1].forEach(k => { g.last[k] = i; })); for (const o of g.out) g.last[o] = -1; G = g;
   }

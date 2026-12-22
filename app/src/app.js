@@ -136,6 +136,41 @@ function reverbIR() {
   for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2); }
   return b;
 }
+// Voce già separata, salvata su disco per brano: la rete è il calcolo più pesante dell'app e si fa una volta sola, non a ogni caricamento.
+// Database a parte con un limite di spazio: quando è pieno escono i brani usati meno di recente. Se qualcosa non va si ricalcola e basta.
+const VoiceDB = {
+  // V va alzato quando cambia la rete della voce: le voci salvate si rifanno
+  V: 1, MAX: 1.5e9, dbp: null, chain: Promise.resolve(),
+  open() {
+    return this.dbp || (this.dbp = new Promise((res) => {
+      try {
+        const r = indexedDB.open('mixmafia-voce', this.V);
+        r.onupgradeneeded = () => { const d = r.result; for (const s of [...d.objectStoreNames]) d.deleteObjectStore(s); d.createObjectStore('voce'); d.createObjectStore('uso'); };
+        r.onsuccess = () => res(r.result); r.onerror = () => res(null);
+      } catch (e) { res(null); }
+    }));
+  },
+  async tx(mode, fn) {
+    const d = await this.open(); if (!d) return null;
+    return new Promise((res) => { try { const t = d.transaction(['voce', 'uso'], mode); let q; t.oncomplete = () => res(q && q.result !== undefined ? q.result : true); t.onerror = t.onabort = () => res(null); q = fn(t.objectStore('voce'), t.objectStore('uso')); } catch (e) { res(null); } });
+  },
+  async get(key) {
+    const v = await this.tx('readonly', (a) => a.get(key)); if (!v || !v.pack) return null;
+    this.tx('readwrite', (a, u) => { u.put({ size: v.pack.d.byteLength, at: Date.now() }, key); }); return v;
+  },
+  del(k) { const r = IDBKeyRange.bound(k + '|', k + '|\uffff'); return this.tx('readwrite', (a, u) => { a.delete(r); u.delete(r); }); },
+  put(key, v) {
+    const size = v.pack.d.byteLength;
+    return (this.chain = this.chain.then(async () => {
+      let max = this.MAX; try { const e = await navigator.storage.estimate(); max = Math.min(max, e.quota * 0.2); } catch (e) { }
+      const all = []; await this.tx('readonly', (a, u) => { u.openCursor().onsuccess = (e) => { const c = e.target.result; if (c) { all.push([c.key, c.value]); c.continue(); } }; });
+      let tot = size; for (const [k, x] of all) if (k !== key) tot += x.size;
+      const out = []; for (const [k, x] of all.sort((x, y) => x[1].at - y[1].at)) { if (tot <= max) break; if (k !== key) { out.push(k); tot -= x.size; } }
+      if (tot > max) return;
+      await this.tx('readwrite', (a, u) => { for (const k of out) { a.delete(k); u.delete(k); } a.put(v, key); u.put({ size, at: Date.now() }, key); });
+    }).catch(() => {}));
+  }
+};
 // Stems: voce e base separate una volta per brano in un worker (src/stems-worker.js), poi il brano ha quattro canali:
 // sinistra, destra e voce (sinistra e destra). Il canale del mixer somma o toglie la voce con due guadagni: nessun calcolo durante il set,
 // nessun ritardo audio, e i cambi voce/base cadono sul beat esatto.
@@ -166,12 +201,16 @@ const Stems = {
     await this.init();
     const t = d.track, buf = d.buffer; if (!this.ok || !t || !t.a || !buf) return false;
     if (buf._voice) return true;
-    await this.net;
     if (!this.jobs.has(t.id)) this.jobs.set(t.id, (async () => {
       try {
-        const L = buf.getChannelData(0).slice(), R = buf.getChannelData(1).slice();
-        const r = await this.call({ op: 'separate', L, R, sr: buf.sampleRate, grid: { beatLen: t.a.beatLen, firstBeat: t.a.firstBeat } }, [L.buffer, R.buffer]);
-        const nb = this.withVoice(buf, r.voice, r.voiceR); nb._vb = r.beats; nb._vg = { beatLen: t.a.beatLen, firstBeat: t.a.firstBeat };
+        const grid = { beatLen: t.a.beatLen, firstBeat: t.a.firstBeat }, sr = buf.sampleRate, key = t.key + '|' + sr, old = await VoiceDB.get(key); let r = null;
+        if (old && old.pack.n === buf.length) r = await this.call({ op: 'unpack', pack: old.pack, lev: old.lev, dur: buf.length / sr, grid }, [old.pack.d.buffer]).catch(() => null);
+        if (!r) {
+          await this.net;
+          const L = buf.getChannelData(0).slice(), R = buf.getChannelData(1).slice();
+          r = await this.call({ op: 'separate', L, R, sr, grid, keep: true }, [L.buffer, R.buffer]); if (r.pack) VoiceDB.put(key, { pack: r.pack, lev: r.lev });
+        }
+        const nb = this.withVoice(buf, r.voice, r.voiceR); nb._vb = r.beats; nb._vg = grid;
         if (bufferCache.has(t.id)) cacheBuffer(t.id, nb);
         for (const x of [decks.A, decks.B]) if (x.track === t && x.buffer === buf) x.swapBuffer(nb);
         return true;
@@ -700,7 +739,7 @@ async function restoreLibrary() {
 }
 function removeTrack(t) {
   if (decks.A.track === t || decks.B.track === t) { toast('Il brano è su un deck: scaricalo prima'); return; }
-  lib.tracks = lib.tracks.filter(x => x !== t); DB.del('files', t.key);
+  lib.tracks = lib.tracks.filter(x => x !== t); DB.del('files', t.key); VoiceDB.del(t.key);
   Automix.queue = Automix.queue.filter(x => x !== t); Automix.renderQueue && Automix.renderQueue();
   if (lib.sel === t) lib.sel = null;
   Playlists.renderSide(); renderLibrary(); updateCounts(); toast('Brano tolto dalla libreria');
@@ -3736,7 +3775,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; for (const x of [decks.A, decks.B]) x.el.classList.toggle('focus', x === d); }
