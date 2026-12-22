@@ -277,3 +277,36 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
   #libBody td{height:30px;padding-top:1px;padding-bottom:1px}
   #libBody .cov{width:24px;height:24px}
 }
+
+/* ---------- meno tasti a vista (tidy.js) ----------
+   I comandi del deck stanno su due colonne uguali per tre righe: stessa altezza, stessi bordi, niente spazi casuali. */
+.deck .full .row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:14px}
+.deck .cl,.deck .cr{display:flex;align-items:center;gap:6px;min-width:0}
+.deck .full{gap:7px}
+.deck .full .sync{flex:1;height:44px;border-radius:22px;padding:0;font-size:13px}
+.deck .trio{gap:6px}.deck .trio .chipbtn{flex:1 1 0;min-width:0;height:36px;padding:0;border-radius:10px;font-size:13px;font-weight:600}
+.deck .hot{flex:1;gap:6px}.deck .hot .pad{flex:1 1 0;width:auto;min-width:0;height:32px;border-radius:10px}
+.deck .cues .seg{height:32px;box-sizing:border-box}.deck .cues .seg button{flex:1 1 0;min-width:0;padding:0;height:100%}
+.deck .jumps{flex:0 1 25%;min-width:52px}.deck .loops{flex:1 1 0;min-width:0}
+.deck .loopoff{height:32px;width:36px;padding:0;justify-content:center;border-radius:10px;flex:none}
+.deck .hcar{height:32px;box-sizing:border-box;flex:1 1 0;min-width:0}
+.deck .hcar .hprev,.deck .hcar .hnext{flex:1 1 0;width:0;min-width:0}.deck .fxcar .hsel,.deck .rollcar .hsel{flex:none;width:auto;min-width:72px;padding:0 8px;height:28px}
+.deck .hbeat{height:32px;min-width:34px;border-radius:10px;flex:none}
+.dmoreb{width:28px;height:28px;padding:0;border-radius:50%;display:grid;place-items:center;color:var(--dim);flex:none}.dmoreb svg{width:16px;height:16px}
+.dmoreb[aria-expanded=true]{color:#fff;background:#2a2e38}
+.dmore{position:fixed;z-index:60;width:290px;padding:6px 14px;border-radius:14px;background:#14171d;border:1px solid rgba(255,255,255,.1);box-shadow:0 16px 34px -10px #000;font-family:var(--num);font-size:13.5px}
+.dmore>div{display:flex;align-items:center;justify-content:space-between;gap:12px;height:44px}.dmore>div+div{border-top:1px solid var(--line)}
+.dmore>div>span:first-child{color:var(--dim)}
+.dmore .seg button{min-width:42px}.dmore .seg button.on{background:#2a2e38;color:#fff}
+.dmore .brk{flex-direction:row;height:32px;min-width:84px;gap:8px;border-radius:10px}.dmore .brk b{font-size:12.5px}
+.dmore .reset{width:32px;height:32px}
+body.browse .deck .full .row{grid-template-columns:auto}body.browse .deck .full .cr{display:none}body.browse .deck .full .sync{flex:none;width:92px}
+@media (max-width:1360px){.deck .full .row{gap:10px}.deck .cl,.deck .cr,.deck .hot,.deck .trio{gap:4px}.deck .hbeat{min-width:30px}}
+.st-foot{margin-top:auto;padding-top:10px;border-top:1px solid var(--line);display:grid;gap:2px}
+.st-x{display:flex;align-items:center;justify-content:space-between;padding:9px 11px;border-radius:9px;font-size:13px;color:var(--dim);cursor:pointer}.st-x:hover{color:var(--text);background:var(--glass2)}
+.tidy-more{flex:none;border-top:1px solid var(--line)}.tidy-more summary{padding:12px 0;cursor:pointer;font-weight:650;color:var(--dim);list-style:none;display:flex;justify-content:space-between;align-items:center}
+.tidy-more summary::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 1.8px 1.8px 0;transform:rotate(45deg);margin:0 6px 4px;transition:transform .2s}.tidy-more[open] summary::after{transform:rotate(-135deg)}
+.tidy-more summary:hover{color:var(--text)}.ab-info .tk.big{display:none}
+.cn-midi{padding:0 14px;max-height:60%;overflow:auto}
+header #libcount{display:none}
+header #quantize{padding:0;width:38px;justify-content:center}header #quantize span{display:none}
