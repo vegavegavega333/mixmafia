@@ -122,7 +122,7 @@ const Remote = {
   // nuovo QR: chi aveva il vecchio non comanda più
   rotate() { localStorage.removeItem(this.K.room); this.start(true); toast('Nuovo QR: il vecchio non funziona più'); },
   // ---------- stato verso il telefono ----------
-  audible(d) { return !!(d.playing && ((Automix.on && (Automix.lead === d || (Automix.trans && Automix.trans.I === d))) || (meterPk[d.id] && meterPk[d.id].v > 4))); },
+  audible(d) { return !!(d.playing && ((Automix.on && (Automix.lead === d || (Automix.trans && Automix.trans.I === d))) || Levels.S[d.id].v > 4)); },
   deck(d) {
     const t = linkTrack(d.track);
     return { id: d.id, t, pos: d.track ? +d.pos.toFixed(2) : 0, dur: d.buffer ? +d.buffer.duration.toFixed(2) : 0, rate: +d.rate.toFixed(4), bpm: d.a ? +d.effBpm().toFixed(1) : 0, play: d.playing && !Hold.on, air: this.audible(d) };
@@ -145,6 +145,7 @@ const Remote = {
       st.plan = { o: O.id, next: linkTrack(O.other.track), left: Math.max(0, Math.round(O.timeAtPos(O.posOfBeat(Automix.prepBeat(p))) - ctx.currentTime)), style: STYLE_NAMES[p.style] || '', now: p.mode === 'now' };
       if (st.plan.now) st.plan.go = this.goIn(O, p);
     } else if (Automix.on) { const m = $('#amState .am-msg'); st.msg = m ? m.textContent.slice(0, 140) : ''; }
+    st.vote = Votes.state();
     return st;
   },
   state() {
@@ -226,6 +227,7 @@ const Remote = {
           if (Automix.on && !Automix.trans && Automix.lead === d.other) await Automix.prepareNext(t);
           msg = `Caricato su ${d.id}: ${t.title}`; break;
         }
+        case 'vote': ok = Votes.answer(p.n, p.v); if (!ok) msg = 'Troppo tardi per questo switch: lo trovi nello storico sul computer'; break;
         case 'qadd': { const t = tr(p.id); if (!t) { ok = false; break; } Automix.add(t); msg = 'In coda: ' + t.title; break; }
         case 'qnext': {
           const t = tr(p.id); if (!t) { ok = false; break; }

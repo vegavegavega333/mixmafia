@@ -45,7 +45,7 @@ const SetPath = {
     let s = 0.3 * this.key(a, b, 1 / tr.r) + 0.12 * (x && y ? 1 - Math.min(1, Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) / 0.3) : 0.5);
     if (a.g !== b.g) s -= 0.12;
     if (a.art && a.art === b.art) s -= 0.2;
-    const v = this.vote(a.t, b.t); s += v > 0 ? 0.25 * v : 0.6 * v;
+    const v = this.vote(a.t, b.t); s += v > 0 ? 0.35 * v : 0.6 * v;
     // un filo di caso, diverso a ogni percorso: due serate con gli stessi brani non escono uguali
     let h = Math.imul(a.id * 73856093 ^ b.id * 19349663 ^ seed, 2654435761); h = Math.imul(h ^ (h >>> 15), 2246822519);
     return { f: b, s: s + ((h >>> 16) / 65536) * 0.06, step, mult: tr.mult };
