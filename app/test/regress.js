@@ -34,7 +34,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // 2. richieste: la risposta di una serata chiusa (o di quella prima) non conta più
   await p.click('[data-rq="open"]'); await p.waitForFunction(() => __dj.Requests.state.requests.length === 1);
   await p.evaluate(() => { __rq.hold = new Promise((r) => { __rq.go = r; }); __dj.Requests.poll(); });
-  await p.click('[data-rq="close"]'); await p.waitForFunction(() => !__dj.Requests.state.session);
+  await p.click('[data-rq="close"]'); await p.click('[data-rq="close"]'); await p.waitForFunction(() => !__dj.Requests.state.session); // il secondo clic conferma
   await p.evaluate(() => { __rq.go(); __rq.hold = null; }); await sleep(200);
   let r = await p.evaluate(() => ({ n: __dj.Requests.state.requests.length, warn: !!document.querySelector('#tab-requests .hint.warn') }));
   ok('serata chiusa: niente richieste vecchie né avvisi', r.n === 0 && !r.warn, r);

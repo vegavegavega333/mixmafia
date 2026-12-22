@@ -123,32 +123,43 @@ const AutomixUI = {
   // ---------- coda ----------
   queue(am) {
     const el = $('#queue'), at = new Map(), nodes = new Map(), seen = {}, vis = !!el.offsetParent;
+    const cut0 = el.querySelector('.am-cut'), still = matchMedia('(prefers-reduced-motion:reduce)').matches;
     for (const d of el.children) if (d.dataset.k) { nodes.set(d.dataset.k, d); if (vis && at.size < 40) at.set(d.dataset.k, d.offsetTop); }
     const first = !el._n && !nodes.size; el._n = am.queue.length;
     $('#amCount').textContent = am.queue.length;
     for (const h of el.querySelectorAll('.hint')) h.remove();
     const hint = (c, t) => { const h = document.createElement('div'); h.className = c; h.textContent = t; el.prepend(h); };
     if (!am.queue.length) hint('hint am-empty', 'Vuota: il prossimo brano lo scelgo dalla libreria.');
-    if (am.queueSource) hint('hint', am.queueSource);
+    const mine = SetPath.fixed(am.queue), some = mine < am.queue.length; // brani del DJ in testa, poi quelli del percorso
+    if (am.queueSource && mine) hint('hint', am.queueSource); else if (some && !mine) hint('hint', 'Il percorso che ho in mente. Sposta o togli quello che vuoi.');
     // i riquadri già presenti si tengono: a ogni passaggio esce solo il primo, rifarne centinaia ferma lo schermo
     const b = (a, tt, p) => `<button class="qb" data-qa="${a}" title="${tt}" aria-label="${tt}">${this.svg(p)}</button>`, list = [];
     am.queue.forEach((t, i) => {
-      const n = seen[t.id] = (seen[t.id] || 0) + 1, k = t.id + '.' + n, h = `<span class="n"></span>${covHtml(t)}<span class="t"><b>${escapeHtml(t.title)}</b><span>${t.a ? trackBpm(t).toFixed(1) : '--'}</span></span>${t.a ? keyChip(t.a.key.camelotNum, t.a.key.camelotLetter) : ''}<button class="entry" data-qe="" title="Ingresso del brano">${ENTRY_NAMES[t.entry || 'auto']}</button><span class="qbs">${b('up', 'Sposta su', 'M6 15l6-6 6 6')}${b('down', 'Sposta giù', 'M6 9l6 6 6-6')}${b('rm', 'Togli dalla coda', 'M7 7l10 10M17 7L7 17')}</span>`;
+      const n = seen[t.id] = (seen[t.id] || 0) + 1, k = t.id + '.' + n, h = `<span class="n"></span>${covHtml(t)}<span class="t"><b>${escapeHtml(t.title)}</b><span>${t.a ? +trackBpm(t).toFixed(1) : '--'}${SetPath.auto(t) && SetPath.roles.get(t.id) ? ` · <i class="am-role ${SetPath.roles.get(t.id)}">${SetPath.ROLE[SetPath.roles.get(t.id)]}</i>` : ''}</span></span>${t.a ? keyChip(t.a.key.camelotNum, t.a.key.camelotLetter) : ''}<button class="entry" data-qe="" title="Ingresso del brano">${ENTRY_NAMES[t.entry || 'auto']}</button><span class="qbs">${b('up', 'Sposta su', 'M6 15l6-6 6 6')}${b('down', 'Sposta giù', 'M6 9l6 6 6-6')}${b('rm', 'Togli dalla coda', 'M7 7l10 10M17 7L7 17')}</span>`;
       let d = nodes.get(k); nodes.delete(k);
       if (!d) { d = document.createElement('div'); d.className = 'qitem'; d.dataset.k = k; d.dataset.cov = t.id; }
       if (d._h !== h) { d._h = h; d.innerHTML = h; d._i = -1; }
       if (d._i !== i) { d._i = i; d.firstChild.textContent = i + 1; for (const e of d.querySelectorAll('[data-qa]')) e.dataset.i = i; d.querySelector('.entry').dataset.qe = i; }
       list.push(d);
     });
-    for (const d of nodes.values()) d.remove();
-    let cur = el.querySelector('.qitem'); for (const d of list) { if (d === cur) cur = cur.nextElementSibling; else el.insertBefore(d, cur); }
+    // chi esce scivola via: verso l'alto se va sul deck, di lato se è stato tolto
+    let gone = 0;
+    for (const d of nodes.values()) {
+      const y = at.get(d.dataset.k); if (y == null || still) { d.remove(); continue; }
+      const id = +d.dataset.cov, up = [decks.A, decks.B].some((x) => x.track && x.track.id === id) || (SetPath.next && SetPath.next.id === id) || (y < 60 && am._loading);
+      delete d.dataset.k; d.classList.add('bye'); d.style.top = y + 'px';
+      d.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: up ? 'translateY(-26px) scale(.96)' : 'translateX(34px) scale(.97)' }], { duration: 240, delay: Math.min(gone++, 8) * 18, easing: 'cubic-bezier(.4,0,.8,.4)', fill: 'both' }).onfinish = () => d.remove();
+    }
+    if (cut0) cut0.remove();
+    let cur = el.querySelector('.qitem:not(.bye)'); for (const d of list) { if (d === cur) cur = cur.nextElementSibling; else el.insertBefore(d, cur); }
+    if (mine && some) { const c = cut0 || document.createElement('div'); c.className = 'am-cut'; c.textContent = 'Poi il percorso'; el.insertBefore(c, list[mine]); if (!cut0 && vis && !still) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); }
     this.covers(el);
-    if (!vis || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
-    const ease = 'cubic-bezier(.2,.8,.2,1)', top = list.slice(0, 40).map((d) => d.offsetTop);
+    if (!vis || still) return;
+    const spring = 'cubic-bezier(.34,1.45,.5,1)', ease = 'cubic-bezier(.2,.8,.2,1)', top = list.slice(0, 40).map((d) => d.offsetTop);
     top.forEach((y1, i) => {
       const d = list[i], y = at.get(d.dataset.k);
       if (y == null) d.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: first ? Math.min(i, 8) * 25 : 0, easing: ease, fill: 'backwards' });
-      else if (y !== y1) d.animate([{ transform: `translateY(${y - y1}px)` }, { transform: 'none' }], { duration: 300, easing: ease });
+      else if (y !== y1) d.animate([{ transform: `translateY(${y - y1}px)` }, { transform: 'none' }], { duration: 380, easing: spring });
     });
   },
   // copertine non ancora lette: solo le prime della lista

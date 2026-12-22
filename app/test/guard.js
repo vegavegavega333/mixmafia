@@ -37,7 +37,7 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log((c ? 'OK   ' :
   ok('in ordine: prossimo = house2', /house2/.test(s.Bt), s.Bt + ' | ' + s.q.join(','));
   console.log('--- in ordine -> per compatibilità');
   s0 = s; await pl(false); await sleep(3000); s = await S(); ok('continua lo stesso brano', s.on && s.A && s.At === s0.At && s.pa - s0.pa > 2.5, [s0.pa, s.pa]); ok('nessun silenzio', await gap(3) < 0.1, await gap(3)); ok('prossimo pronto e ordine nuovo', !!s.Bt && s.q.join() !== s0.q.join(), s.Bt + ' | ' + s.q.join(','));
-  await pl(true); await pl(false); await pl(true); await sleep(3000); s = await S(); ok('cambi rapidi: vince l\'ultimo', /house2/.test(s.Bt) && s.q.length === 4 && s.A, s.Bt + ' | ' + s.q.join(','));
+  await pl(true); await pl(false); await pl(true); await sleep(3000); s = await S(); ok('cambi rapidi: vince l\'ultimo', /house2/.test(s.Bt) && s.q.slice(0, 4).join() === s0.q.slice(0, 4).join() && s.A, s.Bt + ' | ' + s.q.join(','));
 
   console.log('--- pausa in Automix');
   const space = () => p.keyboard.press('Space');

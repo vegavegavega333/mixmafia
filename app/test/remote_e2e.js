@@ -69,7 +69,8 @@ const DIR = process.argv[2] || '/tmp/sim', PORT = 8790 + Math.floor(Math.random(
   ok(qAfter[qAfter.length - 1] === qBefore[0], 'ordine uguale sul PC');
   if (process.env.DBG) console.log('PCmaster?', await pc.evaluate(() => document.querySelector('#master').value), JSON.stringify(qBefore), JSON.stringify(qAfter));
   // togli
-  await ph.tap('#q [data-rm]'); ok(await waitSt(() => __remote.S.q.length === 2), 'brano tolto dalla coda');
+  const rm = await ph.evaluate(() => __remote.S.q[0].id); await ph.tap('#q [data-rm]'); await sleep(1500); // il percorso riempie il posto lasciato, ma non con lo stesso brano
+  ok(await ph.evaluate((id) => __remote.S.q.length && !__remote.S.q.some((t) => t.id === id), rm), 'brano tolto dalla coda');
   // volume
   await ph.evaluate(() => { const v = document.querySelector('#vol'); v.value = 0.5; v.dispatchEvent(new Event('input')); });
   ok(await pc.waitForFunction(() => Math.abs(+document.querySelector('#master').value - 0.5) < 0.01, { timeout: 3000, polling: 100 }).then(() => true).catch(() => false), 'volume master dal telefono');

@@ -221,7 +221,7 @@ const Remote = {
         case 'qadd': { const t = tr(p.id); if (!t) { ok = false; break; } Automix.add(t); msg = 'In coda: ' + t.title; break; }
         case 'qnext': {
           const t = tr(p.id); if (!t) { ok = false; break; }
-          Automix.queue = Automix.queue.filter((x) => x !== t); Automix.queue.unshift(t); Analyzer.bump(t); Automix.renderQueue();
+          SetPath.own([t]); Automix.queue = Automix.queue.filter((x) => x !== t); Automix.queue.unshift(t); Analyzer.bump(t); Automix.renderQueue();
           // se l'Automix ha già preparato un altro brano sul deck libero, lo sostituisce (se non sta già mixando)
           if (Automix.on && !Automix.trans && Automix.lead && Automix.lead.other.track !== t && !Automix.lead.other.playing) { Automix.queue.shift(); await Automix.prepareNext(t); }
           msg = 'Prossimo: ' + t.title; break;
@@ -229,7 +229,7 @@ const Remote = {
         case 'qrm': { const i = Automix.queue.findIndex((x) => x.id === p.id); if (i >= 0) Automix.remove(i); break; }
         case 'qmove': {
           const i = Automix.queue.findIndex((x) => x.id === p.id); if (i < 0) { ok = false; break; }
-          const [t] = Automix.queue.splice(i, 1); Automix.queue.splice(clamp(p.to | 0, 0, Automix.queue.length), 0, t); Automix.renderQueue(); break;
+          Automix.moveTo(i, clamp(p.to | 0, 0, Automix.queue.length - 1)); break;
         }
         case 'master': { const v = clamp(+p.v || 0, 0, 1); const el = $('#master'); el.value = v; el.oninput({ target: el }); rangeFills(); break; }
         default: ok = false; msg = 'Comando sconosciuto';
