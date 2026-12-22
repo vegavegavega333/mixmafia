@@ -357,7 +357,8 @@ class Channel {
     this.cutFb.gain.cancelScheduledValues(now); this.cutFb.gain.setValueAtTime(0, now);
     this.cutIn.gain.cancelScheduledValues(now); this.cutIn.gain.setValueAtTime(1, now);
   }
-  level() { this.an.getFloatTimeDomainData(this.vuBuf); let m = 0; for (let i = 0; i < this.vuBuf.length; i++) m = Math.max(m, Math.abs(this.vuBuf[i])); return m; }
+  // picco adesso; in .rms resta il volume medio dello stesso pezzetto
+  level() { this.an.getFloatTimeDomainData(this.vuBuf); let m = 0, q = 0; for (let i = 0; i < this.vuBuf.length; i++) { const v = Math.abs(this.vuBuf[i]); if (v > m) m = v; q += v * v; } this.rms = Math.sqrt(q / this.vuBuf.length); return m; }
 }
 
 // ======================= Protezioni durante il set =======================
@@ -467,7 +468,7 @@ class Deck {
     if (this.playing && !opts.force && Automix.on && Automix.lead === this) { toast('Questo deck è in onda in Automix'); return false; }
     if (!opts.force && Guard.on && Guard.onAir(this)) { toast(`Il deck ${this.id} è in onda: mettilo in pausa per caricare un altro brano`); return false; }
     const token = ++this.loadToken; this.failed = null;
-    this.stop();
+    this.stop(); this.loading = true; this.wantPlay = false;
     // titolo e waveform vecchi sfumano, quelli nuovi entrano quando il brano è pronto; la scritta compare solo se ci mette un po'
     const fade = (on) => { for (const e of [this.el, $('#wave' + this.id)]) if (e) e.classList.toggle('loading', on); }; fade(true);
     setTimeout(() => { if (token === this.loadToken && this.el.classList.contains('loading')) { this.el.querySelector('.title').textContent = 'Caricamento…'; this.el.classList.add('slow'); } }, 350);
@@ -476,7 +477,7 @@ class Deck {
     try {
       const buf = await decodeTrack(t);
       if (token !== this.loadToken) return false;
-      this.buffer = buf; this.track = t;
+      this.buffer = buf; this.track = t; this.loading = false; this.playedAt = 0;
       this.a = t.a ? gridView(t) : null;
       this.pausedPos = this.a ? Math.max(0, this.posOfBeat(this.a.mixIn)) : 0;
       if (this.pausedPos > 2) this.pausedPos = 0;
@@ -488,6 +489,7 @@ class Deck {
       this.prep();
       this.renderOverview(); updateDeckUI(this); this.el.classList.remove('slow'); requestAnimationFrame(() => { if (token === this.loadToken) fade(false); }); renderLibraryMarks(); Mashup.refreshIfFollowing();
       t.wasPlayed = true; if (lib.view === this.id) renderLibrary();
+      if (this.wantPlay) { this.wantPlay = false; this.toggle(); }
       // brano caricato a mano sul deck libero mentre l'Automix è attivo: diventa il prossimo (in entrambe le modalità)
       if (Automix.on && !Automix.trans && !Automix._loading && Automix.lead && Automix.lead.other === this && Automix.lead.playing) setTimeout(() => { if (Automix.on && !Automix.trans && this.track === t) Automix.prepareNext(t); }, 0);
       // cambiato il brano in onda mentre l'Automix era in pausa: il piano di prima non vale più
@@ -496,12 +498,12 @@ class Deck {
     } catch (e) {
       console.error(e); toast('Impossibile leggere ' + t.name + ' (formato non supportato?)');
       if (token !== this.loadToken) return false;
-      fade(false); this.el.classList.remove('slow'); this.failed = t; updateDeckUI(this); // resta il brano di prima: il deck deve dire quello che suona davvero
+      this.loading = this.wantPlay = false; fade(false); this.el.classList.remove('slow'); this.failed = t; updateDeckUI(this); // resta il brano di prima: il deck deve dire quello che suona davvero
       if (Automix.on && !Automix.trans && !Automix._loading && !Automix.plan && Automix.lead && Automix.lead.other === this) Automix.prepareNext();
       return false;
     }
   }
-  eject() { this.stop(); this.track = null; this.a = null; this.buffer = null; this.overviewImg = null; updateDeckUI(this); renderLibraryMarks(); }
+  eject() { this.stop(); this.loadToken++; this.loading = this.wantPlay = false; this.track = null; this.a = null; this.buffer = null; this.overviewImg = null; updateDeckUI(this); renderLibraryMarks(); }
   // ---- trasporto ----
   play(when, pos) {
     if (!this.buffer) return;
@@ -518,7 +520,7 @@ class Deck {
     s.connect(this.ch.gate);
     s.start(when, pos);
     s.onended = () => { if (this.src === s) { this.playing = false; this.pausedPos = this.buffer.duration; this.src = null; updateDeckUI(this); } };
-    this.src = s; this.playing = true;
+    this.src = s; this.playing = true; this.playedAt = performance.now();
     this.segs = [{ t: when, pos, rate: this.rateNow }];
     updateDeckUI(this);
   }
@@ -541,8 +543,12 @@ class Deck {
   toggle() {
     if (Hold.on) return Hold.set(false);
     if (Guard.mixing(this)) return Hold.set(true);
-    this.playing ? this.pause() : this.play();
+    // premuto mentre il brano si sta ancora caricando: parte appena è pronto (secondo tocco: ci ripensa)
+    if (this.loading && !this.playing) { this.wantPlay = !this.wantPlay; return; }
+    if (this.playing) return this.pause();
+    Automix.takeOver(this); this.play();
   }
+  get ended() { return !!this.buffer && !this.playing && this.pausedPos >= this.buffer.duration - 0.05; }
   // SYNC: si spegne solo se è davvero agganciato, altrimenti si aggancia al primo clic
   syncBtn() {
     const o = this.other, locked = this.syncOn && (this._b2b || (this.a && o.a && Math.abs(bestTempoRatio(o.effBpm(), this.a.bpm).r - this.rate) < 0.002));
@@ -811,7 +817,7 @@ const Playlists = {
   byId(id) { return this.list.find(p => p.id === +id); },
   folderById(id) { return this.folders.find(p => p.id === +id); },
   node(id) { return id == null ? null : this.byId(id) || this.folderById(id); },
-  viewOf(n) { return n.path != null ? 'dir:' + n.dev + '|' + n.path : (n.folder ? 'fd:' : 'pl:') + n.id; },
+  viewOf(n) { return n.all ? 'all' : n.path != null ? 'dir:' + n.dev + '|' + n.path : (n.folder ? 'fd:' : 'pl:') + n.id; },
   atView(v) {
     if (!v) return null;
     if (v.startsWith('pl:')) return this.byId(v.slice(3)) || null;
@@ -819,6 +825,9 @@ const Playlists = {
     if (v.startsWith('dir:')) return this._dirs.get(v) || null;
     return null;
   },
+  // "Tutti i brani" si usa come una playlist: stesse scelte di ordine e stesso Automix, ma non si modifica
+  ALL: { id: 'all', name: 'Tutti i brani', all: true },
+  viewNode(v) { return !v || v === 'all' ? this.ALL : this.atView(v); },
   // tre gruppi di origine: '' = create qui (anche m3u, VirtualDJ, storico), altrimenti "engine|CHIAVETTA"
   group(p) { return this.SRC[p.src] ? p.src + '|' + (p.dev || '') : ''; },
   own(p) { return !!p && p.path == null && !this.group(p); },
@@ -922,35 +931,52 @@ const Playlists = {
   },
   tracks(p) {
     if (p.fixed) return p.fixed;
+    if (p.all) return lib.tracks.slice();
     if (p.path != null) { const out = new Set(), walk = (n) => { n.items.forEach(t => out.add(t)); n.sub.forEach(walk); }; walk(p); return [...out]; }
     const m = new Map(lib.tracks.map(t => [t.key, t])); return this.keysOf(p).map(k => m.get(k)).filter(Boolean);
   },
-  missing(p) { if (p.path != null) return 0; const s = new Set(lib.tracks.map(t => t.key)); return this.keysOf(p).filter(k => !s.has(k)).length; },
+  missing(p) { if (p.all || p.path != null) return 0; const s = new Set(lib.tracks.map(t => t.key)); return this.keysOf(p).filter(k => !s.has(k)).length; },
   // brani nell'ordine mostrato in tabella (playlist, compatibilità o colonna cliccata): è lo stesso ordine in cui parte l'Automix
   shown(p) {
     let arr = this.tracks(p);
     if (lib.order === 'compat') arr = this.compat(p, arr);
     else if (lib.sort.k !== 'idx') arr = sortTracks(arr, lib.sort.k, lib.sort.dir);
-    lib.pos = new Map(arr.map((t, i) => [t.id, i + 1])); return arr;
+    lib.pos = this.free(p) ? null : new Map(arr.map((t, i) => [t.id, i + 1])); return arr;
   },
   // l'ordine per compatibilità resta fermo finché la vista è aperta: si calcola quando lo si sceglie, quando cambiano i brani
   // della playlist e una volta sola quando finiscono le loro analisi. Così la lista non si muove mentre la si legge.
+  // Con tanti brani il conto si fa a pezzi, per non bloccare lo schermo: intanto resta l'ordine di prima.
   compat(p, arr) {
-    const f = this._fix, sig = this.viewOf(p) + '|' + arr.map(t => t.id).join();
-    if (f && f.sig === sig && !(f.dirty && !this.waiting(arr))) return f.arr.slice();
-    const cur = Automix.on && Automix.lead && Automix.lead.track, rest = arr.filter(t => t !== cur && t.status !== 'errore');
-    this._fix = { sig, dirty: false, arr: Automix.orderByCompat(rest, cur && cur.a ? cur : null) };
+    const f = this._fix, sig = this.viewOf(p) + '|' + arr.map(t => t.id).join(), same = f && f.sig === sig;
+    if (same && !(f.dirty && !this.waiting(arr, p))) return f.arr.slice();
+    const cur = Automix.on && Automix.lead && Automix.lead.track, rest = arr.filter(t => t !== cur && t.status !== 'errore'), start = cur && cur.a ? cur : null;
+    if (rest.length > 400) { if (!this._job || this._job.sig !== sig) this.compatJob(sig, rest, start); return same ? f.arr.slice() : arr; }
+    this._job = null; this._fix = { sig, dirty: false, arr: Automix.orderByCompat(rest, start) };
     return this._fix.arr.slice();
   },
-  waiting(arr) { return arr.filter(t => !t.a && t.status !== 'errore').length; },
+  compatJob(sig, list, start) {
+    const job = this._job = { sig, dirty: false }, view = lib.view;
+    job.done = (async () => {
+      await new Promise(r => setTimeout(r, 0));
+      const it = Automix.compatSteps(list, start); let x;
+      do { const t0 = performance.now(); do x = it.next(); while (!x.done && performance.now() - t0 < 10); await new Promise(r => setTimeout(r, 0)); }
+      while (!x.done && this._job === job && lib.view === view && lib.order === 'compat');
+      if (this._job !== job) return;
+      this._job = null; if (!x.done || lib.view !== view || lib.order !== 'compat') return;
+      this._fix = { sig, dirty: job.dirty, arr: x.value }; updateLibHeader(); renderLibrary(true);
+    })();
+  },
+  waiting(arr, p) { return arr.filter(t => !t.a && t.status !== 'errore' && !(p && p.all && t.lazy)).length; }, // in "Tutti i brani" quelli della chiavetta mai aperti non si aspettano
+  // "Tutti i brani" senza un ordine scelto: l'Automix sceglie da solo ogni brano dopo
+  free(p) { return !!p.all && lib.order !== 'compat' && lib.sort.k === 'idx'; },
   // analisi di un brano finita: cambia solo il contatore; la tabella si riordina una volta, quando non ne manca nessuno.
   // Vale per la compatibilità e per le colonne che dipendono dall'analisi (BPM, tonalità, energia, durata).
   analyzed(t) {
-    const cp = lib.order === 'compat', p = this.atView(lib.view);
-    if (!(cp ? p && this._fix : ANA_SORT.has(lib.sort.k))) return;
+    const cp = lib.order === 'compat', p = this.viewNode(lib.view);
+    if (!(cp ? p && (this._fix || this._job) : ANA_SORT.has(lib.sort.k))) return;
     const tr = p ? this.tracks(p) : lib.tracks; if (!tr.includes(t)) return;
-    if (cp) this._fix.dirty = true;
-    const n = p ? this.waiting(tr) : tr.filter(x => !x.a && !x.lazy && x.status !== 'errore').length, h = p && $('#plBar .wait'); if (h) { h.textContent = this.waitText(n); h.title = this.waitTip(n); h.hidden = !n; }
+    if (cp) for (const x of [this._fix, this._job]) if (x) x.dirty = true;
+    const n = this.waiting(tr, p || this.ALL), h = p && $('#plBar .wait'); if (h) { h.textContent = this.waitText(n); h.title = this.waitTip(n); h.hidden = !n; }
     if (n) return;
     const old = LibRows.arr.map(x => x.id), now = libFiltered();
     if (now.length !== old.length || now.some((x, i) => x.id !== old[i])) renderLibrary(true);
@@ -1061,12 +1087,13 @@ const Playlists = {
     const bar = $('#plBar');
     bar.addEventListener('click', (e) => {
       const go = e.target.closest('[data-go]'); if (go) { this.goTo(go.dataset.go); return; }
-      const b = e.target.closest('[data-pla]'), a = b && b.dataset.pla, p = this.atView(lib.view); if (!a || !p) return;
+      const b = e.target.closest('[data-pla]'), a = b && b.dataset.pla, p = this.viewNode(lib.view); if (!a || !p) return;
       if (a === 'subs') { AutomixUI.pop(b, 'Cartelle e playlist qui dentro', this.kids(p).map(k => [this.viewOf(k), k.name]), null, (v) => this.goTo(v)); return; }
-      if (a === 'pl' || a === 'compat') { lib.order = a; lib.sort = { k: 'idx', dir: 1 }; this._fix = null; updateLibHeader(); renderLibrary(); if (a === 'compat') this.wakeView(p); }
+      if (a === 'pl' || a === 'compat') { lib.order = a; lib.sort = { k: 'idx', dir: 1 }; this._fix = this._job = null; renderLibrary(); updateLibHeader(); if (a === 'compat') this.wakeView(p); }
       else if (a === 'bpm') { sortLib('bpm'); this.wakeView(p); }
-      else if (a === 'play') this.play({ name: p.name + (lib.order === 'compat' ? ' (per compatibilità)' : lib.sort.k === 'bpm' ? ` (per BPM ${lib.sort.dir > 0 ? 'crescente' : 'decrescente'})` : ''), fixed: this.shown(p) }, true);
-      else if (a === 'queue') { const tr = this.shown(p); wake(tr); Automix.addMany(tr); toast(tr.length + ' brani in coda Automix'); }
+      else if (a === 'play' && this.free(p)) this.playFree();
+      else if (a === 'play') this.whenOrdered(() => this.play({ name: p.name + (lib.order === 'compat' ? ' (per compatibilità)' : lib.sort.k === 'bpm' ? ` (per BPM ${lib.sort.dir > 0 ? 'crescente' : 'decrescente'})` : ''), all: p.all, fixed: this.shown(p).filter(t => !p.all || !t.lazy) }, true));
+      else if (a === 'queue') this.whenOrdered(() => { const tr = this.shown(p); wake(tr); Automix.addMany(tr); toast(tr.length + ' brani in coda Automix'); });
       else if (a === 'copy') { const n = this.copyToOwn(p); this.reveal(n); setLibView(this.viewOf(n)); this.renderSide(); toast('Copiata tra le tue playlist: ora puoi modificarla'); }
       else if (a === 'del') { if (b.dataset.sure) this.remove(p); else { b.dataset.sure = 1; b.textContent = 'Conferma'; } }
     });
@@ -1079,18 +1106,33 @@ const Playlists = {
   },
   goTo(v) { const n = this.atView(v); if (n) { this.reveal(n); this.setOpen(v, true); setLibView(v); this.renderSide(); } },
   // analizza i brani della vista aperta non ancora analizzati (quelli delle cartelle della chiavetta)
-  async wakeView(p) { const v = lib.view; for (const t of this.tracks(p)) { if (lib.view !== v) return; if (t.lazy) await prepTrack(t); } },
+  async wakeView(p) { if (p.all) return; const v = lib.view; for (const t of this.tracks(p)) { if (lib.view !== v) return; if (t.lazy) await prepTrack(t); } },
+  // se l'ordine per compatibilità si sta ancora calcolando si aspetta quello, se intanto non si è cambiata vista
+  async whenOrdered(f) { const v = lib.view; while (this._job && lib.view === v) await this._job.done; if (lib.view === v) f(); },
+  // "Tutti i brani" in automatico: niente scaletta, i brani messi in coda a mano restano
+  async playFree() {
+    const AM = Automix, old = AM.fromList || new Set(), had = AM.queue.length; AM.fromList = null; AM.queueSource = '';
+    AM.queue = AM.queue.filter(t => !old.has(t)); AM.renderQueue();
+    showTab('automix');
+    if (!AM.on) return AM.start();
+    if (AM.oneShot) { AM.oneShot = false; AM.ui(true); }
+    toast('Automix automatico: sceglie da solo i prossimi brani'); AM.resume();
+    SetPath.sync();
+    if (had === AM.queue.length || AM.trans) return;
+    const O = AM.lead, left = AM.plan ? O.timeAtPos(O.posOfBeat(AM.prepBeat(AM.plan))) - ctx.currentTime : Infinity;
+    if (left >= 12) await AM.prepareNext();
+  },
   // Automix sulla playlist: in ordine oppure riordinata per BPM/tonalità
   async play(p, ordered) {
     const tr = this.tracks(p).filter(t => t.status !== 'errore');
     if (tr.length < 2) { toast('Servono almeno 2 brani nella playlist'); return; }
     // musica in onda: non si ferma niente, la playlist parte dal prossimo brano
     const air = Automix.on ? (Automix.trans ? Automix.trans.I : Automix.lead) : [decks.A, decks.B].filter(d => Guard.onAir(d)).sort((a, b) => Guard.level(b) - Guard.level(a))[0];
-    if (air && air.track && (air.playing || Automix.on)) return this.playLive(p, ordered, tr, air);
+    if (air && air.track && (air.playing || Automix.on)) { await this.playLive(p, ordered, tr, air); Automix.resume(); return; }
     const list = ordered ? tr : Automix.orderByCompat(tr, null);
     if (Automix.on) Automix.stop();
     for (const d of [decks.A, decks.B]) d.stop();
-    SetPath.reset(); Automix.queue = list.slice(2); Automix.queueSource = `Playlist "${p.name}" · ${ordered ? 'in ordine' : 'ordinata per BPM e tonalità'}`;
+    SetPath.reset(); Automix.fromList = new Set(list); Automix.queue = list.slice(2); Automix.queueSource = `${p.all ? p.name : `Playlist "${p.name}"`} · ${ordered ? 'in ordine' : 'ordinata per BPM e tonalità'}`;
     Automix.renderQueue();
     await decks.A.load(list[0], { force: true }); await decks.B.load(list[1], { force: true });
     showTab('automix');
@@ -1102,8 +1144,8 @@ const Playlists = {
     const rot = (i >= 0 ? [...tr.slice(i + 1), ...tr.slice(0, i)] : tr).filter(t => t !== cur);
     let rest = rot.filter(t => !AM.played.has(t.id)); if (!rest.length) rest = rot; // niente brani già suonati, se si può
     if (!ordered) rest = AM.orderByCompat(rest, cur.a ? cur : null);
-    AM.queueSource = `Playlist "${p.name}" · ${ordered ? 'in ordine' : 'ordinata per BPM e tonalità'}`;
-    SetPath.reset(); AM.queue = rest; AM.renderQueue(); showTab('automix');
+    AM.queueSource = `${p.all ? p.name : `Playlist "${p.name}"`} · ${ordered ? 'in ordine' : 'ordinata per BPM e tonalità'}`;
+    SetPath.reset(); AM.fromList = new Set(rest); AM.queue = rest; AM.renderQueue(); showTab('automix');
     const how = ordered && !/per compatibilità/.test(p.name) ? 'in ordine' : 'per compatibilità';
     if (!AM.on) {
       const first = AM.queue.shift(); AM.renderQueue();
@@ -1123,35 +1165,39 @@ const Playlists = {
 };
 // barra sopra la tabella: percorso, sottocartelle, ordine e Automix
 function updateLibHeader() {
-  const bar = $('#plBar'), p = Playlists.atView(lib.view);
-  if (!p) { bar.hidden = true; return; }
+  const bar = $('#plBar'), p = Playlists.viewNode(lib.view); bar.dataset.n = lib.tracks.length;
+  if (!p || (p.all && !lib.tracks.length)) { bar.hidden = true; return; }
   const trail = Playlists.trail(p), kids = Playlists.kids(p), miss = Playlists.missing(p), tr = Playlists.tracks(p), compat = lib.order === 'compat';
   const grp = p.path != null ? (p.dev || 'PC') + ' › Cartelle' : Playlists.group(p) ? (p.dev ? p.dev + ' › ' : '') + Playlists.SRC[p.src] : '';
-  const can = p.path == null && !p.dev, bpm = !compat && lib.sort.k === 'bpm', wait = compat || ANA_SORT.has(lib.sort.k) ? Playlists.waiting(tr) : 0;
+  const can = !p.all && p.path == null && !p.dev, auto = Playlists.free(p), bpm = !compat && lib.sort.k === 'bpm', wait = compat || ANA_SORT.has(lib.sort.k) ? Playlists.waiting(tr, p) : 0, busy = compat && !!Playlists._job;
   const sorted = !compat && lib.sort.k !== 'idx';
   // tutto su una riga insieme alla ricerca: il posto serve ai brani. Il percorso completo sta nel titolo e la freccia torna alla cartella sopra
   const up = trail[trail.length - 2], svg = AutomixUI.svg, path = [grp, ...trail.map(n => n.name)].filter(Boolean).join(' › ');
   const ib = (a, tip, d) => `<button class="qb" data-pla="${a}" title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}">${svg(d)}</button>`;
   bar.hidden = false;
   bar.innerHTML = `<div class="crumbs">${up ? `<button class="qb" data-go="${escapeHtml(Playlists.viewOf(up))}" title="Torna a ${escapeHtml(up.name)}" aria-label="Torna a ${escapeHtml(up.name)}">${svg('M14.5 6l-6 6 6 6')}</button>` : ''}` +
-    `<b class="plname" title="${escapeHtml(path)}${can ? '. Doppio clic per rinominare' : ''}">${escapeHtml(p.name)}</b><span class="hint" title="${tr.length} brani${miss ? `, ${miss} non trovati` : ''}">${tr.length}<span class="lg"> brani</span></span>${wait ? `<span class="hint wait" title="${escapeHtml(Playlists.waitTip(wait))}">${Playlists.waitText(wait)}</span>` : ''}` +
+    `<b class="plname" title="${escapeHtml(path)}${can ? '. Doppio clic per rinominare' : ''}">${escapeHtml(p.name)}</b><span class="hint" title="${tr.length} brani${miss ? `, ${miss} non trovati` : ''}">${tr.length}<span class="lg"> brani</span></span>${wait ? `<span class="hint wait" title="${escapeHtml(Playlists.waitTip(wait))}">${Playlists.waitText(wait)}</span>` : busy ? '<span class="hint wait" title="Calcolo l\'ordine per compatibilità">Ordino…</span>' : ''}` +
     (kids.length === 1 ? `<button class="sub" data-go="${escapeHtml(Playlists.viewOf(kids[0]))}" title="Apri ${escapeHtml(kids[0].name)}">${Playlists.IC.fd}<span>${escapeHtml(kids[0].name)}</span></button>`
       : kids.length ? `<button class="sub" data-pla="subs" aria-haspopup="listbox" aria-expanded="false" title="Cartelle e playlist qui dentro">${Playlists.IC.fd}<span>${kids.length}</span>${svg('M7 10l5 5 5-5')}</button>` : '') + '</div>' +
     '<div class="plact">' +
-    (tr.length > 1 ? `<div class="seg mini" title="La tabella mostra i brani nell'ordine in cui li suona l'Automix"><button data-pla="pl" class="${!compat && !sorted ? 'on' : ''}">Ordine<span class="lg"> ${p.folder ? 'originale' : 'playlist'}</span></button><button data-pla="compat" class="${compat ? 'on' : ''}"><span class="lg">Per </span>compatibilità</button><button data-pla="bpm" class="${bpm ? 'on' : ''}" title="Dal più lento al più veloce, per aprire la pista e salire. Ripremi per invertire"><span class="lg">Per </span>BPM ${bpm && lib.sort.dir < 0 ? '↓' : '↑'}</button></div><button data-pla="play" title="Avvia Automix: suona i brani dall'1 in poi, nell'ordine che vedi qui sotto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg><span><span class="lg">Avvia </span>Automix</span></button>` : '') +
-    (tr.length ? ib('queue', 'Metti tutti in coda all\'Automix', 'M4 7h16M4 12h9M4 17h9M18 12v8M14 16h8') : '') +
+    (tr.length > 1 ? `<div class="seg mini"${p.all ? '' : ' title="La tabella mostra i brani nell\'ordine in cui li suona l\'Automix"'}><button data-pla="pl" class="${!compat && !sorted ? 'on' : ''}"${p.all ? ' title="L\'Automix sceglie da solo ogni brano: BPM vicino e tonalità adatta. L\'ordine della tabella non conta">Automatico' : `>Ordine<span class="lg"> ${p.folder ? 'originale' : 'playlist'}</span>`}</button><button data-pla="compat" class="${compat ? 'on' : ''}"><span class="lg">Per </span>compatibilità</button><button data-pla="bpm" class="${bpm ? 'on' : ''}" title="Dal più lento al più veloce, per aprire la pista e salire. Ripremi per invertire"><span class="lg">Per </span>BPM ${bpm && lib.sort.dir < 0 ? '↓' : '↑'}</button></div><button data-pla="play" title="Avvia Automix: ${auto ? 'sceglie da solo i brani in tutta la libreria' : 'suona i brani dall\'1 in poi, nell\'ordine che vedi qui sotto'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg><span><span class="lg">Avvia </span>Automix</span></button>` : '') +
+    (tr.length && !p.all ? ib('queue', 'Metti tutti in coda all\'Automix', 'M4 7h16M4 12h9M4 17h9M18 12v8M14 16h8') : '') +
     (p.dev || p.path != null ? ib('copy', 'Copia tra le mie playlist, per poterla modificare', 'M9 9h11v11H9zM5 15H4V4h11v1') : '') +
     (can ? ib('del', p.folder && Playlists.own(p) ? 'Elimina la cartella: le playlist dentro restano' : 'Elimina la playlist: i brani restano in libreria', 'M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13') : '') + '</div>';
 }
 function setLibView(v) {
-  if (v !== lib.view && Playlists.atView(v)) { lib.order = 'pl'; lib.sort = { k: 'idx', dir: 1 }; } // ogni playlist si apre nel suo ordine
+  // ogni vista si apre nel suo ordine; "Tutti i brani" ricorda l'ultimo scelto
+  if (v !== (lib.view || 'all')) {
+    if (!lib.view || lib.view === 'all') lib.allOrder = { order: lib.order, sort: lib.sort };
+    const o = v === 'all' && lib.allOrder; lib.order = o ? o.order : 'pl'; lib.sort = o ? o.sort : { k: 'idx', dir: 1 };
+  }
   lib.view = v;
   const p = Playlists.atView(v);
   if (p) { if (Playlists.editable(p)) Playlists.active = p.id; Analyzer.bump(Playlists.tracks(p)); Playlists.wakeView(p); }
   let b = null; $$('#sideNav [data-lv]').forEach(x => { const on = x.dataset.lv === v; x.classList.toggle('on', on); if (on) b = x; });
   if (b && b.hasAttribute('aria-expanded')) Playlists.renderSide();
   $('#libViewLabel').textContent = p ? '' : b ? b.textContent : '';
-  updateLibHeader(); renderLibrary();
+  renderLibrary(); updateLibHeader();
 }
 
 // ======================= Import rekordbox (XML) =======================
@@ -1572,7 +1618,7 @@ function libFiltered() {
   const q = lib.q.trim().toLowerCase();
   let arr = lib.tracks.slice();
   const view = lib.view || 'all';
-  const plv = Playlists.atView(view); lib.pos = null;
+  const plv = Playlists.viewNode(view); lib.pos = null;
   if (plv) arr = Playlists.shown(plv);
   if (view === 'played') arr = arr.filter(t => Automix.played.has(t.id) || t.wasPlayed);
   if (view === 'usb') arr = arr.filter(t => t.usb);
@@ -1611,7 +1657,7 @@ function sortTracks(arr, k, dir) {
 // clic su una colonna o su "Per BPM": primo clic crescente (A-Z), secondo decrescente (Z-A)
 function sortLib(k) {
   lib.sort = { k, dir: lib.order !== 'compat' && lib.sort.k === k ? -lib.sort.dir : 1 }; lib.order = 'pl';
-  updateLibHeader(); renderLibrary();
+  renderLibrary(); updateLibHeader();
 }
 function markSort() {
   $$('th[data-sort]').forEach(th => { const on = lib.order !== 'compat' && lib.sort.k === th.dataset.sort; if (on) th.setAttribute('aria-sort', lib.sort.dir > 0 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort'); });
@@ -1681,7 +1727,7 @@ const LibRows = {
   }
 };
 // quiet: ridisegna senza animazione d'ingresso e senza perdere il punto in cui si era arrivati
-function renderLibrary(quiet) { LibCovers.reset(); LibRows.set(libFiltered(), quiet); markSort(); updateCounts(); }
+function renderLibrary(quiet) { LibCovers.reset(); LibRows.set(libFiltered(), quiet); markSort(); updateCounts(); if ($('#plBar').dataset.n !== '' + lib.tracks.length) updateLibHeader(); }
 // le righe cambiate si ridisegnano insieme: al fotogramma dopo, oppure ogni 250 ms quando ne arrivano tante (ogni volta il browser rimisura tutta la tabella)
 const dirtyRows = new Set(); let rowsTimer = 0, rowsFrame = 0, rowsBusy = 0;
 function renderRow(t) {
@@ -1951,15 +1997,17 @@ const Automix = {
     return sc[0].t;
   },
   // ordina una lista di brani per compatibilità a partire da "start"
-  orderByCompat(list, start) {
+  orderByCompat(list, start) { const it = this.compatSteps(list, start); let x; do x = it.next(); while (!x.done); return x.value; },
+  // un brano per volta, così con librerie grandi il conto si può fare a pezzi (Playlists.compatJob)
+  *compatSteps(list, start) {
     const rest = list.filter(t => t.a), out = [];
     const mode = ($('#amEnergy') || { value: 'keep' }).value; // letto una volta sola: i confronti sono decine di migliaia
     let cur = start && start.a ? start : rest.shift();
     if (cur && !start) out.push(cur);
     while (rest.length) {
       let bi = 0, bs = -1;
-      rest.forEach((t, i) => { const s = this.pairScore(cur, t, out.length, mode); if (s > bs) { bs = s; bi = i; } });
-      cur = rest.splice(bi, 1)[0]; out.push(cur);
+      for (let i = 0; i < rest.length; i++) { const s = this.pairScore(cur, rest[i], out.length, mode); if (s > bs) { bs = s; bi = i; } }
+      cur = rest.splice(bi, 1)[0]; out.push(cur); yield;
     }
     return out.concat(list.filter(t => !t.a));
   },
@@ -1969,10 +2017,28 @@ const Automix = {
     toast(n ? `Percorso nuovo: ${n} brani` : this.queue.length >= SetPath.SIZE ? 'La coda è già piena' : 'Nessun altro brano analizzato in libreria');
   },
   renderQueue() { AutomixUI.queue(this); },
-  ui(on, label) { const b = $('#amToggle'); b.querySelector('.am-golbl').textContent = label || (on ? 'Ferma Automix' : 'Avvia Automix'); b.classList.toggle('on', on); },
-  // tasto Automix (schermo, tastiera, console): accende e spegne senza toccare il brano in onda
+  ui(on, label) { this._lbl = label; this.label(); $('#amToggle').classList.toggle('on', on); },
+  label() {
+    const l = $('#amToggle .am-golbl'), t = this.paused ? 'Riprendi Automix' : this._lbl || (this.on ? 'Ferma Automix' : 'Avvia Automix');
+    if (l.textContent !== t) l.textContent = t;
+  },
+  // acceso ma fermo: il DJ ha messo in pausa (anche a metà transizione, o durante la frenata del vinile)
+  get paused() {
+    if (!this.on) return false;
+    const O = this.lead; return Hold.on || !!(O && O.buffer && !this.trans && ((!O.playing && !O.ended) || O._brk));
+  },
+  resume() { if (this.paused) Hold.on ? Hold.set(false) : this.lead.toggle(); },
+  // Play a mano sull'altro deck mentre quello in onda è in pausa: da qui l'Automix segue questo.
+  // Prima il deck restava muto, perché per l'Automix era ancora il brano in attesa
+  takeOver(d) {
+    const O = this.lead; if (!this.on || this.trans || !O || O === d || O.playing || !d.buffer) return;
+    this.lead = d; this.lastOut = O.track; this.played.add(d.track.id); this.firstMix = false; this.plan = null;
+    this._loading = false; d.ch.resetAuto(); d._amFrom = d.a ? d.beatOf(d.pausedPos) : null; setFocusDeck(d); this.prepareNext();
+  },
+  // tasto Automix (schermo, tastiera, console): accende e spegne senza toccare il brano in onda. Se la musica è ferma la fa partire
   toggle() {
     if (!this.on) return this.start();
+    if (this.paused) return this.resume();
     if (this.oneShot) { // sta finendo un singolo switch (o si stava per spegnere): resta acceso
       if (!requirePro('automix')) return;
       this.oneShot = false; this.ui(true); toast('Automix acceso'); if (!this.trans && !this.plan) this.prepareNext(); return;
@@ -1997,8 +2063,11 @@ const Automix = {
       lead = A_.playing && B_.playing ? (Guard.level(A_) >= Guard.level(B_) ? A_ : B_) : (A_.playing ? A_ : B_);
       if (lead.other.track && !lead.other.playing) next = lead.other.track;
     } else if (A_.track || B_.track) {
-      lead = A_.track ? A_ : B_;
-      if (lead.other.track) next = lead.other.track;
+      // tutto fermo: riparte l'ultimo che suonava, dal punto in cui era; un brano già finito lascia il posto all'altro
+      const u = [A_, B_].filter(d => d.track && d.buffer && !d.loading).sort((a, b) => a.ended - b.ended || (b.playedAt || 0) - (a.playedAt || 0));
+      lead = u[0]; if (!lead) { toast('Il brano si sta ancora caricando'); return; }
+      if (lead.ended) lead.pausedPos = 0;
+      const o = lead.other; if (o.ended) { this.played.add(o.track.id); this.lastOut = o.track; } else if (o.track) next = o.track;
     } else {
       const t = this.queue.shift() || this.pickNext(null, new Set());
       if (!t) { toast('Carica dei brani nella libreria prima di avviare l\'Automix'); return; }
@@ -2006,14 +2075,14 @@ const Automix = {
       await A_.load(t, { force: true }); lead = A_;
     }
     if (nextTrack) next = nextTrack;
-    if (!lead.a) { toast('Il brano non è ancora analizzato, riprova tra qualche secondo'); return; }
+    if (!lead.a) Analyzer.bump(lead.track); // non ancora analizzato: la musica parte lo stesso, il prossimo si prepara appena finisce l'analisi
     this.on = true; this.oneShot = false; this.firstMix = true; this.broken.clear(); this.ui(true);
     for (const id of ['A', 'B']) { mixerSet(id, 'low', 0); mixerSet(id, 'filter', 0); mixerSet(id, 'fader', 0.85); }
     setXfader(0.5);
     lead.syncOn = false; lead.ch.resetAuto(); lead.other.ch.resetAuto();
-    if (!lead.playing) { if (lead.pausedPos < 0.05) lead.pausedPos = Math.max(0, lead.posOfBeat(lead.a.mixIn)); lead.play(ctx.currentTime + 0.05); }
+    if (!lead.playing) { if (lead.pausedPos < 0.05 && lead.a) lead.pausedPos = Math.max(0, lead.posOfBeat(lead.a.mixIn)); lead.play(ctx.currentTime + 0.05); }
     lead.other.stop();
-    this.lead = lead; this.played.add(lead.track.id); lead._amFrom = lead.beatOf(lead.playing ? lead.pos : lead.pausedPos);
+    this.lead = lead; this.played.add(lead.track.id); lead._amFrom = lead.a ? lead.beatOf(lead.playing ? lead.pos : lead.pausedPos) : null;
     await this.prepareNext(next);
     clearInterval(this.timer); this.timer = setInterval(() => this.tick(), 50);
   },
@@ -2699,6 +2768,7 @@ function updateDeckUI(d) {
     if (ti.textContent !== tt) { ti.textContent = tt; if (t) { ti.classList.remove('swap'); ar.classList.remove('swap'); void ti.offsetWidth; ti.classList.add('swap'); ar.classList.add('swap'); } }
     if (ar.textContent !== at) ar.textContent = at; }
   const on = d.playing && !Hold.on;
+  Automix.label();
   el.classList.toggle('playing', on);
   if (d.a && d.a.bpm) { const bt = (60 / d.effBpm()).toFixed(2) + 's'; if (el._bt !== bt) { el._bt = bt; el.style.setProperty('--beat', bt); } }
   el.querySelector('.play').classList.toggle('on', on);
@@ -3360,7 +3430,6 @@ function setXfader(v) {
   const gA = v <= 0.5 ? 1 : Math.cos((v - 0.5) * Math.PI), gB = v >= 0.5 ? 1 : Math.cos((0.5 - v) * Math.PI);
   if (ctx) { decks.A.ch.xf.gain.setTargetAtTime(gA, ctx.currentTime, 0.01); decks.B.ch.xf.gain.setTargetAtTime(gB, ctx.currentTime, 0.01); CutWatch.note('A'); CutWatch.note('B'); }
 }
-const meterPk = { A: { v: 0 }, B: { v: 0 } };
 // colora la parte "piena" dei cursori (pitch dal centro, fader e master dal basso)
 function rangeFills() {
   for (const r of $$('input[type=range]')) {
@@ -3868,7 +3937,7 @@ function init() {
   window.addEventListener('resize', () => { decks.A.renderOverview(); decks.B.renderOverview(); });
   window.addEventListener('beforeunload', (e) => { if (decks.A.playing || decks.B.playing) { e.preventDefault(); e.returnValue = ''; } });
 
-  const LE = { waveA: $('#waveA'), waveB: $('#waveB'), vuA: $('#vuA'), vuB: $('#vuB'), pkA: $('#pkA'), pkB: $('#pkB') };
+  const LE = { waveA: $('#waveA'), waveB: $('#waveB') };
   let frame = 0, lastT = 0, lastErr = '';
   // la prossima chiamata si prenota subito: un errore in un disegno non deve fermare per sempre tutta l'interfaccia
   const loop = (t) => {
@@ -3885,21 +3954,14 @@ function init() {
       const key = d.buffer ? `${d.pos.toFixed(4)}|${d.rate}|${zoomSec}|${d.loop ? d.loop.start : ''}|${d.cue}|${d.hot.join()}|${cv.clientWidth}|${cv.clientHeight}|${d.a ? 1 : 0}|${d.track && d.track.bpmMult}|${Automix.on ? 1 : 0}|${Automix.plan ? Automix.plan.m + ':' + Automix.plan.L : ''}` : 'e' + cv.clientWidth;
       if (cv._k !== key) { cv._k = key; drawZoom(d, cv); }
     }
-    if (ctx) for (const id of ['A', 'B']) {
-      const lv = decks[id].ch.level(), db = lv > 0 ? 20 * Math.log10(lv) : -99;
-      const h = clamp((db + 48) / 48, 0, 1) * 100, pk = meterPk[id];
-      pk.v = h >= pk.v ? h : Math.max(0, pk.v - 0.6);
-      const tf = `scaleY(${(h / 100).toFixed(2)})`, vu = LE['vu' + id], pe = LE['pk' + id];
-      if (vu._t !== tf) { vu._t = tf; vu.style.transform = tf; }
-      const pb = pk.v.toFixed(0); if (pe._b !== pb) { pe._b = pb; pe.style.transform = `translateY(calc(${100 - pb}% - 2px))`; pe.classList.toggle('hot', pk.v > 87.5); }
-    }
+    Levels.tick();
     if (frame % 3 === 0) rangeFills();
     if (frame % 6 === 0) SegInd.tick();
     markLiveDeck(); Coach.tick(); SetMemory.tick(); TempoHome.tick(); MixHud.tick(); SetHistory.tick(); Hands.tick();
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { SetPath, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, LiveMash, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; for (const x of [decks.A, decks.B]) x.el.classList.toggle('focus', x === d); }

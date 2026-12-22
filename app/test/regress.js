@@ -34,7 +34,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // 2. richieste: la risposta di una serata chiusa (o di quella prima) non conta più
   await p.click('[data-rq="open"]'); await p.waitForFunction(() => __dj.Requests.state.requests.length === 1);
   await p.evaluate(() => { __rq.hold = new Promise((r) => { __rq.go = r; }); __dj.Requests.poll(); });
-  await p.click('[data-rq="close"]'); await p.click('[data-rq="close"]'); await p.waitForFunction(() => !__dj.Requests.state.session); // il secondo clic conferma
+  await p.click('[data-rq="close"]'); await p.click('[data-rq="close"]'); await p.waitForFunction(() => !__dj.Requests.state.session); // "Termina" chiede conferma
   await p.evaluate(() => { __rq.go(); __rq.hold = null; }); await sleep(200);
   let r = await p.evaluate(() => ({ n: __dj.Requests.state.requests.length, warn: !!document.querySelector('#tab-requests .hint.warn') }));
   ok('serata chiusa: niente richieste vecchie né avvisi', r.n === 0 && !r.warn, r);
@@ -43,7 +43,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // 3. richiesta caricata su un deck che rifiuta il brano: il pubblico non deve leggere "In scaletta"
   r = await p.evaluate(async () => { const d = __dj.decks.B, old = d.load; d.load = async () => false; __rq.log.length = 0; document.querySelector('#tab-requests [data-rq="B"]').click(); await new Promise((r) => setTimeout(r, 200)); d.load = old; return __rq.log.filter((q) => q.action === 'mark').length; });
   ok('caricamento non riuscito: la richiesta resta in attesa', r === 0, r);
-  await p.evaluate(() => document.querySelector('[data-rq="close"]').click()); await sleep(100);
+  await p.evaluate(() => { for (let i = 0; i < 2; i++) document.querySelector('[data-rq="close"]').click(); }); await sleep(100);
 
   // 4. file illeggibile su un deck che ha già un brano: il deck torna a mostrare quello che suona davvero
   r = await p.evaluate(async () => { const d = __dj.decks.A, t = d.track, res = await d.load({ id: 9999, name: 'rotto.mp3', title: 'Rotto', artist: '', key: 'rotto', a: {}, file: new File([new Uint8Array(50)], 'rotto.mp3') }); return { res, title: d.el.querySelector('.title').textContent, want: t.title, same: d.track === t }; });

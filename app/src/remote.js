@@ -127,6 +127,13 @@ const Remote = {
     const t = linkTrack(d.track);
     return { id: d.id, t, pos: d.track ? +d.pos.toFixed(2) : 0, dur: d.buffer ? +d.buffer.duration.toFixed(2) : 0, rate: +d.rate.toFixed(4), bpm: d.a ? +d.effBpm().toFixed(1) : 0, play: d.playing && !Hold.on, air: this.audible(d) };
   },
+  // secondi alla partenza vera dello switch: fino alla preparazione, più i beat in cui il vecchio raggiunge il BPM del nuovo (come rampOut)
+  goIn(O, p) {
+    const at = (b) => O.timeAtPos(O.posOfBeat(b)) - ctx.currentTime, r0 = O.rate;
+    if (p.far || p.R <= 0 || Math.abs(p.rO - r0) < 1e-4) return +Math.max(0, at(p.m)).toFixed(1);
+    let t = at(Automix.prepBeat(p)); for (let k = 1; k <= p.R; k++) t += O.a.beatLen / (r0 + (p.rO - r0) * k / p.R);
+    return +Math.max(0, t).toFixed(1);
+  },
   amState() {
     const st = { on: Automix.on, full: $('#amAuto').checked, pace: $('#amPace').value, sw: $('#amSwitch').value, len: $('#amLen').value };
     if (Automix.trans) {
@@ -135,7 +142,8 @@ const Remote = {
       st.tr = { o: tr.O.id, i: tr.I.id, style: STYLE_NAMES[tr.style] || '', prog: now < tr.tStart ? 0 : +(tr.L ? k / tr.L : 1).toFixed(3), wait: now < tr.tStart ? +(tr.tStart - now).toFixed(1) : 0 };
     } else if (Automix.on && Automix.plan && Automix.lead && Automix.lead.a) {
       const O = Automix.lead, p = Automix.plan;
-      st.plan = { o: O.id, next: linkTrack(O.other.track), left: Math.max(0, Math.round(O.timeAtPos(O.posOfBeat(Automix.prepBeat(p))) - ctx.currentTime)), style: STYLE_NAMES[p.style] || '' };
+      st.plan = { o: O.id, next: linkTrack(O.other.track), left: Math.max(0, Math.round(O.timeAtPos(O.posOfBeat(Automix.prepBeat(p))) - ctx.currentTime)), style: STYLE_NAMES[p.style] || '', now: p.mode === 'now' };
+      if (st.plan.now) st.plan.go = this.goIn(O, p);
     } else if (Automix.on) { const m = $('#amState .am-msg'); st.msg = m ? m.textContent.slice(0, 140) : ''; }
     return st;
   },
@@ -174,7 +182,7 @@ const Remote = {
   },
   hello(to) {
     const sw = $$('#amSwitch option').filter((o) => !o.hidden).map((o) => [o.value, o.textContent]);
-    this.C.send('hello', { sw, colors: Settings.colors(), name: Profile.get().name, art: 1 }, to);
+    this.C.send('hello', { sw, colors: Settings.colors(), name: Profile.get().name, art: 1, now: 1 }, to);
     if (ctx) this.C.send('state', this.state(), to);   // a lui comunque, anche se l'elenco dei telefoni non è ancora aggiornato
   },
   // ---------- comandi dal telefono ----------
@@ -205,7 +213,7 @@ const Remote = {
         case 'pace': ok = selSet('#amPace', String(p.v)); break;
         case 'sw': ok = selSet('#amSwitch', String(p.v)); break;
         case 'now':
-          if (Automix.on) { if (Automix.trans) { ok = false; msg = 'Transizione già in corso'; } else { Automix.mixNow(); msg = 'Switch in arrivo'; } }
+          if (Automix.on) { if (Automix.trans) { ok = false; msg = 'Transizione già in corso'; } else if (!Automix.plan) { ok = false; msg = 'Sto ancora preparando il prossimo brano'; } else { Automix.mixNow(); msg = 'Switch in arrivo'; } }
           else { ok = false; msg = 'Accendi prima l\'Automix'; }
           break;
         case 'play': { const d = decks[p.d]; if (!d || !d.track) { ok = false; msg = 'Deck vuoto'; break; } resumeAudio(); d.toggle(); msg = `Deck ${d.id}: ${d.playing && !Hold.on ? 'play' : 'pausa'}`; break; }

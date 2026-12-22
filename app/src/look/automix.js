@@ -106,7 +106,7 @@ const AutomixUI = {
         h += this.bar(O.id) + this.card(O.other.id, nt, `${p.iBpm.toFixed(0)} BPM · ${p.keyLabel}`, 'next') +
           `<div class="am-chips"><span class="chip strong">${STYLE_NAMES[p.style]}</span><span class="chip" title="${p.where}">${p.where.split(' (')[0].split(' · ')[0]}</span></div>` +
           `<div class="am-entry"><span class="am-k">Ingresso</span><div class="seg mini am-seg">${Object.entries(ENTRY_NAMES).map(([k, v]) => `<button data-ent="${k}" class="${k === ent ? 'on' : ''}">${v}</button>`).join('')}</div></div>`;
-      } else h += `<div class="am-msg">${$('#amAuto').checked ? 'Nessun altro brano: resta questo fino alla fine.' : 'Automix parziale: carica tu il prossimo brano.'}</div>`;
+      } else h += `<div class="am-msg">${!O.a ? 'Sto analizzando questo brano, poi preparo il prossimo.' : $('#amAuto').checked ? 'Nessun altro brano: resta questo fino alla fine.' : 'Automix parziale: carica tu il prossimo brano.'}</div>`;
     }
     // si riscrive solo quando cambia qualcosa di vero; tempo e barra si aggiornano a parte
     if (el._h !== h) {
@@ -134,7 +134,7 @@ const AutomixUI = {
     if (am.queueSource && mine) hint('hint', am.queueSource); else if (some && !mine) hint('hint', 'Il percorso che ho in mente. Sposta o togli quello che vuoi.');
     // i riquadri già presenti si tengono: a ogni passaggio esce solo il primo, rifarne centinaia ferma lo schermo
     const b = (a, tt, p) => `<button class="qb" data-qa="${a}" title="${tt}" aria-label="${tt}">${this.svg(p)}</button>`, list = [];
-    am.queue.forEach((t, i) => {
+    am.queue.slice(0, 150).forEach((t, i) => { // con tutta la libreria in coda bastano i primi
       const n = seen[t.id] = (seen[t.id] || 0) + 1, k = t.id + '.' + n, h = `<span class="n"></span>${covHtml(t)}<span class="t"><b>${escapeHtml(t.title)}</b><span>${t.a ? +trackBpm(t).toFixed(1) : '--'}${SetPath.auto(t) && SetPath.roles.get(t.id) ? ` · <i class="am-role ${SetPath.roles.get(t.id)}">${SetPath.ROLE[SetPath.roles.get(t.id)]}</i>` : ''}</span></span>${t.a ? keyChip(t.a.key.camelotNum, t.a.key.camelotLetter) : ''}<button class="entry" data-qe="" title="Ingresso del brano">${ENTRY_NAMES[t.entry || 'auto']}</button><span class="qbs">${b('up', 'Sposta su', 'M6 15l6-6 6 6')}${b('down', 'Sposta giù', 'M6 9l6 6 6-6')}${b('rm', 'Togli dalla coda', 'M7 7l10 10M17 7L7 17')}</span>`;
       let d = nodes.get(k); nodes.delete(k);
       if (!d) { d = document.createElement('div'); d.className = 'qitem'; d.dataset.k = k; d.dataset.cov = t.id; }
@@ -152,7 +152,8 @@ const AutomixUI = {
     }
     if (cut0) cut0.remove();
     let cur = el.querySelector('.qitem:not(.bye)'); for (const d of list) { if (d === cur) cur = cur.nextElementSibling; else el.insertBefore(d, cur); }
-    if (mine && some) { const c = cut0 || document.createElement('div'); c.className = 'am-cut'; c.textContent = 'Poi il percorso'; el.insertBefore(c, list[mine]); if (!cut0 && vis && !still) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); }
+    if (mine && some && mine < list.length) { const c = cut0 || document.createElement('div'); c.className = 'am-cut'; c.textContent = 'Poi il percorso'; el.insertBefore(c, list[mine]); if (!cut0 && vis && !still) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); }
+    if (am.queue.length > list.length) { const h = document.createElement('div'); h.className = 'hint'; h.textContent = `e altri ${am.queue.length - list.length} brani`; el.append(h); }
     this.covers(el);
     if (!vis || still) return;
     const spring = 'cubic-bezier(.34,1.45,.5,1)', ease = 'cubic-bezier(.2,.8,.2,1)', top = list.slice(0, 40).map((d) => d.offsetTop);

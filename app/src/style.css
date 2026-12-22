@@ -178,11 +178,11 @@ header .spacer{flex:1}
 .fader::-webkit-slider-thumb{width:24px!important;height:12px!important;border-radius:4px!important;margin-left:-9.5px!important;margin-top:0!important;background:linear-gradient(180deg,#f7f7f8,#c9cbd1)!important;box-shadow:0 2px 6px rgba(0,0,0,.6),inset 0 -1px 0 rgba(0,0,0,.2)!important}
 .ch[data-ch=A] .fader{--c:var(--a)} .ch[data-ch=B] .fader{--c:var(--b)}
 .meters{display:flex;align-items:stretch;justify-content:center;gap:4px;height:126px;padding-top:2px}
-.meter{width:6px;height:100%;border-radius:3px;position:relative;overflow:hidden;background:
-  repeating-linear-gradient(0deg,transparent 0 3px,rgba(0,0,0,.55) 3px 4px),rgba(255,255,255,.06)}
-.meter i{position:absolute;inset:0;transform-origin:bottom;transform:scaleY(0);background:linear-gradient(0deg,#34d399 0%,#34d399 62%,#ffc94d 75%,#ff5c72 88%);
-  -webkit-mask:repeating-linear-gradient(0deg,#000 0 3px,transparent 3px 4px);mask:repeating-linear-gradient(0deg,#000 0 3px,transparent 3px 4px)}
-.meter b{position:absolute;inset:0;background:linear-gradient(#fff,#fff) top/100% 2px no-repeat;opacity:.8;transform:translateY(calc(100% - 2px))}
+.meter{width:6px;height:100%;border-radius:3px;position:relative;overflow:hidden;background:linear-gradient(0deg,#34d399 0 72%,#ffc94d 80% 90%,#ff5c72 96%)}
+/* i colori stanno fermi sulla scala dei dB e una tendina scura copre la parte non raggiunta: prima si schiacciavano con la barra e in cima c'era sempre il rosso */
+.meter i{position:absolute;inset:0;transform-origin:top;background:#1b1d24}
+.meter::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent 0 3px,rgba(9,10,13,.9) 3px 4px)}
+.meter b{position:absolute;inset:0;z-index:1;background:linear-gradient(#fff,#fff) top/100% 2px no-repeat;opacity:.8;transform:translateY(calc(100% - 2px))}
 .meter b.hot{background-image:linear-gradient(var(--bad),var(--bad))}
 .dbscale{position:relative;font-size:8.5px;color:var(--faint);font-variant-numeric:tabular-nums;width:20px}
 .dbscale span{position:absolute;left:0;right:0;text-align:center;transform:translateY(-50%)}
@@ -363,6 +363,11 @@ body.browse .waves{height:112px}
 body.browse .console{grid-template-columns:minmax(0,1fr) 200px minmax(0,1fr)}
 body.browse .mixer{grid-template-columns:minmax(0,1fr);align-content:space-between;padding:10px 12px}
 body.browse .meters{height:74px}
+.mwave{grid-column:1/-1;display:flex;align-items:center;gap:8px;height:43px;margin:-3px 0 -6px}
+.mwave canvas{display:block;flex:1;min-width:0;width:0;height:100%}
+.mwave .db{min-width:50px;text-align:right;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--dim)}
+.mwave .db.over{color:#ff2d4d}
+body.browse .mwave{display:none}
 body.browse .master .mlbl{width:auto}
 body.browse .master input{min-width:0;width:0}
 @media (max-width:1280px){.bottom{grid-template-columns:210px minmax(0,1fr) 320px}.console{grid-template-columns:minmax(0,1fr) 300px minmax(0,1fr)}.fxgrid{grid-template-columns:1fr 1fr}}
