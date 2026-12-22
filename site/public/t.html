@@ -79,7 +79,7 @@ body[data-air=AB] .lux{opacity:.8}
    ingranaggio fuori giri e fuma. Il colore non torna mai indietro da solo: resta finché parte il mix, poi diventa la barra.
    Il giro dell'asterisco e il fumo li disegna Gear (nel codice): qui non ci sono rotazioni. */
 .gow{position:relative;margin-top:20px}
-.smoke{position:absolute;left:-20px;top:-150px;width:calc(100% + 40px);height:calc(100% + 170px);pointer-events:none;z-index:3}
+.smoke{position:absolute;left:-20px;top:-130px;width:calc(100% + 40px);height:calc(100% + 200px);pointer-events:none;z-index:3}
 .go{--p:0;position:relative;display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;height:116px;padding:0 26px;border-radius:22px;overflow:hidden;isolation:isolate;background:#eef0f6;color:#0b0d12;text-align:left;transition:background .45s ease,color .45s ease}
 .go i{position:absolute;z-index:-1;top:0;bottom:0;width:62%;transform:scaleX(var(--p))}
 .go .l{left:0;transform-origin:left;background:linear-gradient(90deg,var(--from),var(--mid) 81%,transparent)}
@@ -510,79 +510,154 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
   addEventListener('resize', () => { if (S && $('#air')) { setSeg('full', S.am.full ? '1' : '0'); setSeg('pace', S.am.pace); wave(true); } });
   if (document.fonts) document.fonts.ready.then(() => { if (S && $('#air')) { setSeg('full', S.am.full ? '1' : '0'); setSeg('pace', S.am.pace); } });
 
-  // ---------- l'asterisco come ingranaggio, con il fumo ----------
-  // Gira solo dopo un gesto o mentre lo switch sta arrivando, poi si ferma da solo e il disegno si spegne (niente consumo a vuoto).
+  // ---------- l'asterisco come ingranaggio in cortocircuito: vapore, scintille, fulmini ----------
+  // Tutto dipende da quanto gira forte (k). Vive durante il gesto, l'attesa e il mix, poi si ferma da solo e il disegno si spegne
+  // (niente consumo a vuoto). Resta attorno al tasto: il disegno esce 130 px sopra e 70 px sotto, e sfuma prima dei bordi.
   const Gear = (() => {
     const calm = matchMedia('(prefers-reduced-motion:reduce)');
     // oltre 20 gradi a fotogramma un asterisco a 6 punte sembra girare al contrario: il limite sta sotto
-    const MAX = 1150;
-    let raf = 0, t0 = 0, ang = 0, vel = 0, hot = 0, crazy = 0, due = 0, puffs = [], sprites = null, cv = null, g = null, box = null;
+    const MAX = 1150, TOP = 130, SIDE = 20;
+    const rnd = (a = 1, b) => b == null ? Math.random() * a : a + Math.random() * (b - a), lim = (x, a, b) => Math.min(b, Math.max(a, x));
+    let raf = 0, t0 = 0, ang = 0, vel = 0, hot = 0, crazy = 0, fitIn = 1, surge = 0, flash = 0, valve = 0, lit = 0, due = { p: 0, s: 0, b: 0, j: 0 }, bolts = 0;
+    let puffs = [], jets = [], sparks = [], arcs = [], sprites = null, cv = null, g = null, box = null, edge = [];
     function sprite(rgb) {
       const c = document.createElement('canvas'); c.width = c.height = 96; const x = c.getContext('2d');
-      // un ciuffo = più macchie morbide sovrapposte, così non sembra un cerchio
-      for (let i = 0; i < 9; i++) {
-        const a = Math.random() * 6.28, d = i ? 10 + Math.random() * 14 : 0, r = 16 + Math.random() * 10, px = 48 + Math.cos(a) * d, py = 48 + Math.sin(a) * d, q = x.createRadialGradient(px, py, 0, px, py, r);
-        q.addColorStop(0, `rgba(${rgb},.34)`); q.addColorStop(1, `rgba(${rgb},0)`); x.fillStyle = q; x.fillRect(0, 0, 96, 96);
+      // un ciuffo = tante macchie morbide sovrapposte, con i bordi a riccioli: così non sembra un cerchio
+      for (let i = 0; i < 16; i++) {
+        const a = rnd(6.28), d = i ? rnd(12, 28) : 0, R = i ? rnd(9, 17) : 24, px = 48 + Math.cos(a) * d, py = 48 + Math.sin(a) * d, q = x.createRadialGradient(px, py, 0, px, py, R);
+        q.addColorStop(0, `rgba(${rgb},.42)`); q.addColorStop(.55, `rgba(${rgb},.2)`); q.addColorStop(1, `rgba(${rgb},0)`); x.fillStyle = q; x.fillRect(0, 0, 96, 96);
       }
       return c;
     }
     function fit() {
       cv = $('#smoke'); const a = $('#now .ast'); if (!cv || !a) return false;
       const d = Math.min(2, devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight, W = Math.round(w * d), H = Math.round(h * d);
-      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; edge = []; }
       g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0);
-      box = { w, h, x: w - 20 - 26 - 34, y: 150 + 58 };   // centro dell'asterisco dentro il disegno
-      if (!sprites) sprites = ['196,200,212', '168,173,188', '222,224,232', '186,176,214'].map(sprite);
+      box = { w, h, x: w - SIDE - 26 - 34, y: TOP + 58, l: SIDE, r: w - SIDE, t: TOP, b: TOP + 116 };   // centro dell'asterisco e tasto, dentro il disegno
+      if (!edge.length) {
+        // il bordo del tasto a passi di circa 6 px, con la direzione verso l'esterno: ci corrono sopra scariche e scintille
+        const R = 22, side = (x0, y0, x1, y1, nx, ny) => { const n = Math.round(Math.hypot(x1 - x0, y1 - y0) / 6); for (let i = 0; i < n; i++) edge.push([x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, nx, ny]); };
+        const turn = (cx, cy, a0) => { for (let i = 0; i < 6; i++) { const a = a0 + Math.PI / 2 * i / 6; edge.push([cx + Math.cos(a) * R, cy + Math.sin(a) * R, Math.cos(a), Math.sin(a)]); } };
+        side(box.l + R, box.t, box.r - R, box.t, 0, -1); turn(box.r - R, box.t + R, -Math.PI / 2); side(box.r, box.t + R, box.r, box.b - R, 1, 0); turn(box.r - R, box.b - R, 0);
+        side(box.r - R, box.b, box.l + R, box.b, 0, 1); turn(box.l + R, box.b - R, Math.PI / 2); side(box.l, box.b - R, box.l, box.t + R, -1, 0); turn(box.l + R, box.t + R, Math.PI);
+      }
+      // vapore chiaro, qualche ciuffo di fuliggine e uno scaldato dall'arancio
+      if (!sprites) sprites = ['226,226,232', '204,203,210', '176,172,178', '98,92,100', '232,206,188'].map(sprite);
       return true;
     }
-    function puff(k) {
-      if (puffs.length > 90) return;
-      // esce dalle punte: un po' lanciato dal giro, poi sale
-      const a = Math.random() * 6.28, r = 22 + Math.random() * 14, f = 20 + 70 * k * Math.random();
-      puffs.push({ x: box.x + Math.cos(a) * r, y: box.y - 8 + Math.sin(a) * r * .8, vx: -Math.sin(a) * f + (Math.random() - .6) * 22, vy: Math.cos(a) * f * .4 - 74 - 60 * k * Math.random(), s: 20 + Math.random() * 16, grow: 46 + 60 * Math.random(), life: 0, end: .75 + Math.random() * .75, o: .5 + .4 * k, i: sprites[Math.random() * sprites.length | 0], rot: Math.random() * 6.28, w: (Math.random() - .5) * 1.6 });
+    function puff(x, y, vx, vy, s, grow, end, o, i, dr = 3.4) { if (puffs.length < 260) puffs.push({ x, y, vx, vy, s, grow, end, o, dr, life: 0, i: sprites[i == null ? rnd() < .16 ? 3 : rnd(3) | 0 : i], rot: rnd(6.28), w: rnd(-1.4, 1.4) }); }
+    // fumo che esce dalle punte, lanciato dal giro in tutte le direzioni
+    function wisp(k) { const a = rnd(6.28), R = rnd(20, 36), f = 40 + 130 * k * rnd(); puff(box.x + Math.cos(a) * R, box.y + Math.sin(a) * R, -Math.sin(a) * f + Math.cos(a) * f * .7, Math.cos(a) * f + Math.sin(a) * f * .7 - 26, rnd(9, 17), rnd(34, 74), rnd(.6, 1.25), .4 + .35 * k); }
+    // sfiato: per un attimo una valvola sul bordo spara un getto stretto, che poi frena e si gonfia
+    function jet(k) {
+      // vicino all'ingranaggio, sopra, a destra e sotto; mai dalla parte del testo
+      let e; do e = edge[rnd(edge.length) | 0]; while (e[0] < box.x - 95 || e[3] === 0 && e[2] < 0);
+      const a = Math.atan2(e[3], e[2]) + rnd(-.5, .5), up = e[3] < -.3; jets.push({ x: e[0] - e[2] * 5, y: e[1] - e[3] * 5, a, left: rnd(.22, .42) + .2 * k, f: (up ? rnd(300, 440) : rnd(190, 280)) * (.65 + .35 * k), n: 0, w: rnd(-.9, .9) });
+      if (jets.length > 5) jets.shift();
     }
-    // più leggero davanti all'asterisco (deve vedersi girare), pieno sopra; sfuma prima dei bordi del disegno
-    const lim = (x, a, b) => Math.min(b, Math.max(a, x));
-    function veil(p) { return lim((box.y - p.y - 8) / 52, .24, 1) * lim((p.y - p.s / 3) / 30, 0, 1) * lim((box.h + 20 - p.y - p.s * .6) / 24, 0, 1); }
+    function spark(x, y, a, f) { if (sparks.length < 90) sparks.push({ x, y, vx: Math.cos(a) * f, vy: Math.sin(a) * f, life: 0, end: rnd(.22, .6), w: rnd(1, 2.1) }); }
+    function sparkGear(k) { const a = rnd(6.28), R = rnd(26, 36); spark(box.x + Math.cos(a) * R, box.y + Math.sin(a) * R, a + Math.PI / 2 + rnd(-.45, .25), rnd(150, 300) + 190 * k); }
+    function sparkEdge(k, e = edge[rnd(edge.length) | 0]) { spark(e[0], e[1], Math.atan2(e[3], e[2]) + rnd(-1, 1), rnd(70, 170) + 110 * k); }
+    // una scarica = linea spezzata, ridisegnata un paio di volte nella sua breve vita
+    function zig(x0, y0, x1, y1, amp) { let P = [[x0, y0], [x1, y1]]; for (; amp > 1.6; amp *= .52) { const Q = [P[0]]; for (let i = 1; i < P.length; i++) { const [ax, ay] = P[i - 1], [bx, by] = P[i], L = Math.hypot(bx - ax, by - ay) || 1, o = rnd(-amp, amp); Q.push([(ax + bx) / 2 - (by - ay) / L * o, (ay + by) / 2 + (bx - ax) / L * o], P[i]); } P = Q; } return P; }
+    function bolt(k) {
+      bolts++; const kind = rnd(), n = edge.length, near = edge.filter((e) => e[0] > box.x - 130 && !(e[3] === 0 && e[2] < 0)), e = near[rnd(near.length) | 0];
+      let make;
+      if (kind < .5) {
+        // dall'ingranaggio al bordo, con un ramo
+        const a = Math.atan2(e[1] - box.y, e[0] - box.x), x0 = box.x + Math.cos(a) * 26, y0 = box.y + Math.sin(a) * 26, d = rnd(10, 26) * (e[3] ? 1 : .4), x1 = e[0] + e[2] * d, y1 = e[1] + e[3] * d, ba = a + rnd(-1, 1), bl = rnd(14, 34);
+        make = () => { const P = zig(x0, y0, x1, y1, 13), m = P[P.length >> 1]; return [P, zig(m[0], m[1], m[0] + Math.cos(ba) * bl, m[1] + Math.sin(ba) * bl, 6)]; };
+        const now = performance.now(); if (now - lit > 300) { lit = now; flash = 1; }   // mai più di tre lampi al secondo
+        for (let i = 0; i < 4; i++) sparkEdge(k, e);
+      } else {
+        // corre lungo il bordo del tasto
+        const i0 = rnd(n) | 0, len = rnd(9, 15 + 20 * k) | 0;
+        make = () => { const P = []; for (let i = 0; i <= len; i++) { const q = edge[(i0 + i) % n], o = i && i < len ? rnd(-3, 7) : 0; P.push([q[0] + q[2] * o + rnd(-2, 2), q[1] + q[3] * o + rnd(-2, 2)]); } return [P]; };
+        for (let i = 0; i < 3; i++) sparkEdge(k, edge[(i0 + len) % n]);
+      }
+      arcs.push({ make, P: make(), life: 0, end: rnd(.09, .2), re: .035, c: rnd() < .6 ? '#3fa2ff' : '#a78bfa' });
+    }
+    // più leggero davanti all'asterisco (deve vedersi girare) e sul testo; sfuma prima dei bordi del disegno
+    function veil(p) {
+      const d = Math.hypot(p.x - box.x, p.y - box.y), text = p.y > box.t - 6 && p.y < box.b + 6 ? lim((p.x - (box.x - 100)) / 60, .12, 1) : 1;
+      return lim((d - 14) / 50, .22, 1) * text * lim((p.y - p.s * .5) / 34, 0, 1) * lim((box.h - p.y - p.s * .8) / 26, 0, 1);
+    }
+    function draw(dt, k, on) {
+      // quanta roba nasce adesso
+      if (on) {
+        due.p += dt * (k > .1 ? 7 + 46 * k : 0); due.s += dt * (k > .22 ? 120 * (k - .16) * k : 0); due.b += dt * (k > .28 ? 1 + 15 * k * k : 0); due.j += dt * (k > .3 ? .6 + 5 * k * k : 0);
+        while (due.p > 1) { due.p--; wisp(k); }
+        while (due.s > 1) { due.s--; rnd() < .6 ? sparkGear(k) : sparkEdge(k); }
+        while (due.b > 1) { due.b -= rnd(.6, 1.4); bolt(k); }
+        while (due.j > 1) { due.j -= rnd(.6, 1.4); jet(k); }
+      }
+      jets = jets.filter((j) => (j.left -= dt) > 0);
+      for (const j of jets) { j.n += dt * 150; j.a += j.w * dt; while (j.n > 1) { j.n--; const a = j.a + rnd(-.1, .1), f = j.f * rnd(.75, 1.1), q = rnd(.016); puff(j.x + Math.cos(a) * f * q, j.y + Math.sin(a) * f * q, Math.cos(a) * f, Math.sin(a) * f, rnd(5, 9), rnd(70, 118), rnd(.5, 1.05), .66, rnd() < .15 ? 4 : rnd(3) | 0, 1.9); } }
+      g.clearRect(0, 0, box.w, box.h);
+      puffs = puffs.filter((p) => (p.life += dt) < p.end);
+      for (const p of puffs) {
+        const q = p.life / p.end, dr = Math.exp(-p.dr * dt); p.vx *= dr; p.vy = p.vy * dr - 95 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.s += p.grow * dt * (1.3 - q); p.rot += p.w * dt;
+        g.globalAlpha = p.o * Math.min(1, q * 9) * Math.pow(1 - q, 1.3) * veil(p); g.save(); g.translate(p.x, p.y); g.rotate(p.rot); g.drawImage(p.i, -p.s, -p.s, p.s * 2, p.s * 2); g.restore();
+      }
+      g.lineCap = g.lineJoin = 'round';
+      const path = (P) => { g.beginPath(); P.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.stroke(); };
+      arcs = arcs.filter((a) => (a.life += dt) < a.end);
+      for (const a of arcs) {
+        if ((a.re -= dt) < 0) { a.re = .035; a.P = a.make(); }
+        const f = 1 - .6 * a.life / a.end; g.strokeStyle = a.c;
+        for (const [w, o] of [[9, .16], [4.5, .5]]) { g.lineWidth = w; g.globalAlpha = o * f; a.P.forEach(path); }
+        g.strokeStyle = '#fff'; g.globalAlpha = f; a.P.forEach((P, i) => { g.lineWidth = i ? 1.1 : 1.9; path(P); });
+      }
+      sparks = sparks.filter((p) => (p.life += dt) < p.end);
+      for (const p of sparks) {
+        const q = p.life / p.end; p.vy += 620 * dt; p.vx *= 1 - 1.2 * dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.y > box.h - 6) p.life = p.end;
+        const x = p.x - p.vx * .03, y = p.y - p.vy * .03; g.globalAlpha = 1 - q * q;
+        g.strokeStyle = '#ff7a3d'; g.lineWidth = p.w + 1.6; g.beginPath(); g.moveTo(x, y); g.lineTo(p.x, p.y); g.stroke();
+        g.strokeStyle = q < .5 ? '#fff' : '#ffd9b4'; g.lineWidth = p.w; g.beginPath(); g.moveTo((x + p.x) / 2, (y + p.y) / 2); g.lineTo(p.x, p.y); g.stroke();
+      }
+      g.globalAlpha = 1;
+    }
     function frame(t) {
       raf = 0; const el = $('#now .ast'), b = $('#now'); if (!el || !S) return;
       const dt = Math.min(.05, (t - t0) / 1000 || .016); t0 = t;
       const h = hold && hold.b.id === 'now' ? hold.x : 0, arm = armed(), mix = b.classList.contains('mix');
-      crazy = Math.max(0, crazy - dt / .9);
+      crazy = Math.max(0, crazy - dt / 1.3); surge = Math.max(0, surge - dt / .7); flash = Math.max(0, flash - dt / .09);
+      // aspettando e durante il mix il motore tossisce: ogni tanto uno strappo, poi si calma
+      if ((arm || mix) && (fitIn -= dt) < 0) { fitIn = rnd(1.1, 2.6); surge = 1; }
       let want = 0;
-      if (h) want = 180 + (MAX - 180) * Math.pow(h, 1.5);
-      if (arm) { const n = toGo(), near = n == null ? .3 : Math.max(0, 1 - n / 3); want = Math.max(want, 260 + (MAX - 260) * near * near); }
-      if (crazy) want = Math.max(want, 260 + (MAX - 260) * Math.min(1, crazy * 1.8));
+      if (h) want = 180 + (MAX - 180) * Math.pow(h, 1.3);
+      if (arm) { const n = toGo(), near = n == null ? .3 : Math.max(0, 1 - n / 3); want = Math.max(want, 300 + (MAX - 300) * near * near); }
+      if (mix) want = 420;
+      if (surge && (arm || mix)) want = Math.max(want, 420 + 520 * surge);
+      if (crazy) want = Math.max(want, 300 + (MAX - 300) * Math.min(1, crazy * 1.8));
+      if (calm.matches) want = vel = 0;
       // sale in fretta, scende con inerzia
       vel += (want - vel) * (1 - Math.exp(-dt / (want > vel ? .07 : .32)));
-      if (calm.matches) vel = 0;
       if (want || vel > 70) ang += vel * dt;
-      else {
-        // da fermo si appoggia su una posizione dritta; durante il mix fa un giro intero insieme alla barra
-        vel = 0; const m = mix ? S.am.tr.prog * 360 : 0, to = Math.ceil((ang - m - 1) / 60) * 60 + m, d = to - ang; ang += d * (1 - Math.exp(-dt / .14)); if (Math.abs(d) < .2) ang = to;
-      }
-      const k = Math.min(1, vel / MAX); hot += ((mix ? 1 : 0) - hot) * (1 - Math.exp(-dt / .12));
-      const j = k > .55 ? (k - .55) * 5 : 0, J = () => (Math.random() - .5) * 2 * j;
+      else { vel = 0; const to = Math.ceil((ang - 1) / 60) * 60, d = to - ang; ang += d * (1 - Math.exp(-dt / .14)); if (Math.abs(d) < .2) ang = to; }   // da fermo si appoggia dritto
+      const k = Math.min(1, vel / MAX), end = mix ? 1 : 0; hot += (end - hot) * (1 - Math.exp(-dt / .12));
+      const j = k > .55 ? (k - .55) * 6 : 0, J = () => rnd(-j, j);
       el.style.transform = `translate(${J().toFixed(1)}px,${J().toFixed(1)}px) rotate(${(ang % 360).toFixed(1)}deg) scale(${(1 + k * .14).toFixed(3)})`;
-      el.style.color = b.classList.contains('off') ? '' : `color-mix(in srgb,#fff ${(hot * 100).toFixed(0)}%,#0b0d12)`;
+      // a ogni scarica l'asterisco si accende per un attimo
+      el.style.color = b.classList.contains('off') ? '' : `color-mix(in srgb,#fff ${(Math.max(hot, flash > .25 ? 1 : 0) * 100).toFixed(0)}%,#0b0d12)`;
       el.querySelector('.g1').style.cssText = `transform:rotate(${(-k * 13).toFixed(1)}deg);opacity:${(k * .5).toFixed(2)}`;
       el.querySelector('.g2').style.cssText = `transform:rotate(${(-k * 25).toFixed(1)}deg);opacity:${(k * .25).toFixed(2)}`;
       b.style.transform = h || j ? `translate(${(J() * .5).toFixed(1)}px,${(J() * .5).toFixed(1)}px) scale(${(1 - h * .025).toFixed(4)})` : '';
       if (!calm.matches && fit()) {
-        if (k > .12) { due += dt * (6 + 64 * k * (h ? 1 : k)); while (due > 1) { due--; puff(k); } }
-        g.clearRect(0, 0, box.w, box.h);
-        puffs = puffs.filter((p) => (p.life += dt) < p.end);
-        for (const p of puffs) {
-          const q = p.life / p.end; p.vx *= 1 - 1.4 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.s += p.grow * dt; p.rot += p.w * dt;
-          g.globalAlpha = p.o * Math.min(1, q * 6) * (1 - q) * (1 - q * .3) * veil(p); g.save(); g.translate(p.x, p.y); g.rotate(p.rot); g.drawImage(p.i, -p.s, -p.s, p.s * 2, p.s * 2); g.restore();
-        }
-        g.globalAlpha = 1;
+        // mentre tieni premuto le valvole cedono una dopo l'altra
+        const v = h > .78 ? 3 : h > .5 ? 2 : h > .22 ? 1 : 0; if (v > valve) { jet(.5 + h / 2); if (v > 1) bolt(h); } valve = v;
+        draw(dt, k, !!want);
       }
-      const m = mix ? S.am.tr.prog * 360 : 0, still = !want && !vel && Math.abs((((ang - m) % 60) + 60.2) % 60 - .2) < .3 && hot < .01 + (mix ? 1 : 0) && Math.abs(hot - (mix ? 1 : 0)) < .02;
-      if (!still || puffs.length || crazy) raf = requestAnimationFrame(frame);
-      else ang %= 360;
+      const still = !want && !vel && ang % 60 === 0 && Math.abs(hot - end) < .02;
+      if (!still || puffs.length || sparks.length || arcs.length || flash) raf = requestAnimationFrame(frame);
     }
-    return { go() { if (!raf) { t0 = performance.now(); raf = requestAnimationFrame(frame); } }, burst() { crazy = 1; this.go(); if (!calm.matches && fit()) for (let i = 0; i < 16; i++) puff(1); }, get v() { return { ang, vel, n: puffs.length, on: !!raf }; } };
+    return {
+      go() { if (!raf) { t0 = performance.now(); raf = requestAnimationFrame(frame); } },
+      // il momento in cui parte: sfiata da più valvole insieme e va in corto
+      burst() { crazy = 1; this.go(); if (calm.matches || !fit()) return; for (let i = 0; i < 12; i++) wisp(1); for (let i = 0; i < 5; i++) jet(1); for (let i = 0; i < 3; i++) bolt(1); for (let i = 0; i < 26; i++) i % 2 ? sparkGear(1) : sparkEdge(1); },
+      get v() { return { ang, vel, n: puffs.length, sp: sparks.length, bolts, on: !!raf }; },
+    };
   })();
 
   // ---------- tieni premuto (0,55 s) per i comandi che si sentono subito ----------

@@ -82,7 +82,7 @@ const DIR = process.argv[2] || '/tmp/sim', PORT = 8790 + Math.floor(Math.random(
   ok(await waitSt(() => __remote.S.am.plan && !__remote.S.am.tr, 8000), 'piano pronto per lo switch');
   await ph.evaluate(() => document.querySelector('#now').scrollIntoView({ block: 'center' })); await sleep(100); const nowBtn = await ph.$('#now'); const nb = await nowBtn.boundingBox();
   // registro, fotogramma per fotogramma, di quello che mostra il pulsante
-  const rec = () => ph.evaluate(() => { const L = window.__log = []; const f = () => { if (window.__log !== L) return; const g = __remote.gear || {}, b = document.querySelector('#now'); L.push({ col: +b.style.getPropertyValue('--p') > .98 || /armed|mix/.test(b.className), t: document.querySelector('#nowT').textContent, s: document.querySelector('#nowSub').textContent, mix: document.querySelector('#now').classList.contains('mix'), v: g.vel || 0, a: g.ang || 0, n: g.n || 0 }); requestAnimationFrame(f); }; f(); });
+  const rec = () => ph.evaluate(() => { const L = window.__log = []; const f = () => { if (window.__log !== L) return; const g = __remote.gear || {}, b = document.querySelector('#now'); L.push({ col: +b.style.getPropertyValue('--p') > .98 || /armed|mix/.test(b.className), t: document.querySelector('#nowT').textContent, s: document.querySelector('#nowSub').textContent, mix: document.querySelector('#now').classList.contains('mix'), v: g.vel || 0, a: g.ang || 0, n: g.n || 0, sp: g.sp || 0, b: g.bolts || 0 }); requestAnimationFrame(f); }; f(); });
   const log = () => ph.evaluate(() => { const l = window.__log; window.__log = null; return l; });
   // il computer dice di no: il pulsante torna com'era
   await pc.evaluate(() => { window.__p = __dj.Automix.plan; __dj.Automix.plan = null; });
@@ -101,6 +101,8 @@ const DIR = process.argv[2] || '/tmp/sim', PORT = 8790 + Math.floor(Math.random(
     const l = await log(), i = l.findIndex((x) => x.col), after = l.slice(i), secs = after.map((x) => /tra (\d+) s/.exec(x.s)).filter(Boolean).map((m) => +m[1]);
     ok(i > 0 && after.every((x) => x.col) && after[after.length - 1].mix, `dal gesto al mix il pulsante resta colorato, non torna mai indietro (${after.filter((x) => !x.col).length} fotogrammi bianchi su ${after.length})`);
     ok(l.every((x, k) => !k || x.a >= l[k - 1].a - .01) && Math.max(...l.map((x) => x.v)) > 900 && Math.max(...l.slice(0, i).map((x) => x.n)) > 0, `asterisco: gira solo in avanti, accelera (max ${Math.round(Math.max(...l.map((x) => x.v)))} gradi/s) e fuma già mentre si tiene`);
+    const wait = after.filter((x) => !x.mix), inMix = after.filter((x) => x.mix), arcs = (a) => a[a.length - 1].b - a[0].b;
+    ok(arcs(l.slice(0, i + 1)) > 0 && arcs(wait) > 0 && arcs(inMix) > 0 && inMix.some((x) => x.sp) && inMix.every((x) => x.n), `scariche mentre si tiene (${arcs(l.slice(0, i + 1))}), in attesa (${arcs(wait)}) e nel mix (${arcs(inMix)}), dove il fumo resta`);
     ok(secs.length && secs.every((x, k) => !k || x <= secs[k - 1]), 'conto alla rovescia: scende sempre, da ' + secs[0] + ' s');
   }
   // deck in onda non si sostituisce
