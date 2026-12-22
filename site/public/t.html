@@ -84,20 +84,25 @@ body[data-air=AB] .lux{opacity:.8}
 .go i{position:absolute;z-index:-1;top:0;bottom:0;width:62%;transform:scaleX(var(--p))}
 .go .l{left:0;transform-origin:left;background:linear-gradient(90deg,var(--from),var(--mid) 81%,transparent)}
 .go .r{right:0;transform-origin:right;background:linear-gradient(270deg,var(--to),var(--mid) 81%,transparent)}
-.go .full,.go .fill{left:0;width:100%;background:linear-gradient(90deg,var(--from),var(--mid) 50%,var(--to));opacity:0}
-.go .full{transform:none;transition:opacity .45s ease}
-/* la barra scopre il colore pieno da sinistra (scalarla schiaccerebbe la sfumatura) */
-.go .fill{transform:none;clip-path:inset(0 calc(100% - var(--m,0) * 100%) 0 0);transition:clip-path .3s linear,opacity .45s}
+.go .full{left:0;width:100%;background:linear-gradient(90deg,var(--from),var(--mid) 50%,var(--to));opacity:0;transform:none;transition:opacity .45s ease}
+/* quando il mix parte il buio si apre dall'asterisco come un'onda; sotto resta il colore, che poi la barra riscopre */
+.go .dark{left:calc(100% - 560px);right:auto;top:-442px;bottom:auto;width:1000px;height:1000px;border-radius:50%;background:var(--panel2);opacity:0;transform:scale(0);transition:opacity .45s ease,transform 0s .45s}
+/* la barra: una finestra che scorre, con dentro la sfumatura ferma. Le posizioni le scrive Gear a ogni fotogramma */
+.go .fill{left:0;width:100%;overflow:hidden;opacity:0;transform:translateX(-101%);transition:opacity .45s ease}
+.go .fill b{position:absolute;inset:0;background:linear-gradient(90deg,var(--from),var(--mid) 50%,var(--to));transform:translateX(101%)}
 .go strong{display:block;font-size:clamp(36px,10.6vw,46px);font-stretch:66%;font-weight:880;line-height:.95;letter-spacing:-.005em}
 .go .sub{display:block;margin-top:7px;font-size:15px;font-weight:550;opacity:.8;font-variant-numeric:tabular-nums}
+.go>span{position:relative}
+.go .ghost{position:absolute;left:0;top:0;white-space:nowrap}
 .go .ast{width:68px;height:68px;flex:none;overflow:visible;will-change:transform}
 .go.back i.l,.go.back i.r{transition:transform .45s var(--ease)}
 .go.nudge .sub{animation:nudge .4s ease}
 @keyframes nudge{25%{transform:translateX(-5px)}60%{transform:translateX(4px)}}
 .go.armed .full{opacity:1}
 .go.armed.snap .full{transition:none}
-.go.mix{background:var(--panel2);color:#fff;cursor:default}
-.go.mix .full{opacity:.22}
+.go.mix{color:#fff;cursor:default;transition:background .45s ease,color .16s ease .06s}
+.go.mix .full{opacity:1}
+.go.mix .dark{opacity:.8;transform:scale(1);transition:opacity .12s ease,transform .7s cubic-bezier(.3,.7,.3,1)}
 .go.mix .fill{opacity:.8}
 .go.mix .sub{opacity:.95}
 .go.off{background:var(--panel);color:var(--faint);cursor:default}
@@ -343,6 +348,13 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
   // ---------- interfaccia ----------
   // si tocca solo quello che cambia davvero: riscrivere tutto a ogni messaggio faceva lampeggiare il minuto a 0:00
   function put(sel, v, html) { const e = typeof sel === 'string' ? $(sel) : sel; if (e && e._v !== v) { e._v = v; if (html) e.innerHTML = v; else e.textContent = v; } return e; }
+  // scritta che cambia: la vecchia esce verso l'alto, la nuova arriva da sotto
+  function say(sel, v) {
+    const e = $(sel), old = e._v; if (old === v) return; put(e, v); if (old == null || VoteUI.still) return;
+    const g = e.cloneNode(); g.removeAttribute('id'); g.className = 'ghost'; g.setAttribute('aria-hidden', 'true'); g.textContent = old; e.after(g);
+    g.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-55%) scale(.94)' }], { duration: 200, easing: 'cubic-bezier(.5,0,.8,.5)', fill: 'both' }).onfinish = () => g.remove();
+    e.animate([{ opacity: 0, transform: 'translateY(55%) scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 480, delay: 70, easing: VoteUI.SPRING, fill: 'backwards' });
+  }
   const kc = (t) => t && t.key ? `<span class="key" style="--k:${esc(t.kc)}">${esc(t.key)}</span>` : '';
   const meta = (t, extra) => `<span class="cut">${esc(t.artist || (t.bpm ? '' : extra || ''))}</span>${t.bpm ? `<span>${t.bpm.toFixed(0)}</span>` : ''}${kc(t)}`;
   const age = () => (Date.now() - recv) / 1000;
@@ -383,13 +395,15 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
     put('#amMsg', nt || !am.on ? '' : am.msg || 'Scelgo il prossimo brano');
     // switch
     const go = $('#now'), from = tr ? tr.o : L ? L.id : 'A', to = from === 'A' ? 'B' : 'A';
-    go.style.setProperty('--from', `var(--${from.toLowerCase()})`); go.style.setProperty('--to', `var(--${to.toLowerCase()})`);
     const arm = armed(), mix = !!tr && !arm;
+    // a mix finito i due colori si scambiano: si aspetta che quelli vecchi siano sfumati
+    if (go.classList.contains('mix') && !mix) { go._keep = Date.now() + 550; setTimeout(render, 600); }
+    if (mix || arm || Date.now() > (go._keep || 0)) { go.style.setProperty('--from', `var(--${from.toLowerCase()})`); go.style.setProperty('--to', `var(--${to.toLowerCase()})`); }
     // quando il mix parte il colore pieno si abbassa e sopra cresce la barra: niente torna indietro
     go.classList.toggle('armed', arm); go.classList.toggle('mix', mix); go.classList.toggle('off', !am.on && !tr); if (!arm) go.classList.remove('snap');
     go.setAttribute('aria-disabled', !am.on || tr ? 'true' : 'false');
-    go.style.setProperty('--m', mix ? tr.prog : 0); if (!hold && (arm || mix)) go.style.setProperty('--p', 0);
-    put('#nowT', arm ? 'Ci siamo' : mix ? 'In mix' : 'Switch ora');
+    Gear.prog(mix ? tr.prog : null); if (!hold && (arm || mix)) go.style.setProperty('--p', 0);
+    say('#nowT', arm ? 'Ci siamo' : mix ? 'In mix' : 'Switch ora');
     if (!arm) put('#nowSub', mix ? tr.style || 'Cambio in corso' : am.on ? 'Tieni premuto' : 'Prima accendi l\'Automix');
     Gear.go();
     // automix
@@ -482,7 +496,7 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
       <canvas class="wave" id="wave" aria-hidden="true"></canvas></div>
     <div class="air none-air" id="noair"><h1>Niente in onda</h1><p>Accendi l'Automix oppure fai partire un deck.</p></div>
     <div class="nxt no" id="nxt"><i class="cov none" id="nxC"></i><div class="tx"><b class="cut" id="nxT"></b><span id="nxS"></span></div><span class="left" id="left"></span><p id="amMsg"></p></div>
-    <div class="gow"><button class="go" id="now" data-hold="now"><i class="full"></i><i class="fill"></i><i class="l"></i><i class="r"></i><span><strong id="nowT">Switch ora</strong><span class="sub" id="nowSub">Tieni premuto</span></span>${I.gear}</button><canvas class="smoke" id="smoke" aria-hidden="true"></canvas></div>
+    <div class="gow"><button class="go" id="now" data-hold="now"><i class="full"></i><i class="dark"></i><i class="fill"><b></b></i><i class="l"></i><i class="r"></i><span><strong id="nowT">Switch ora</strong><span class="sub" id="nowSub">Tieni premuto</span></span>${I.gear}</button><canvas class="smoke" id="smoke" aria-hidden="true"></canvas></div>
     <section><div class="hd"><h2>Automix</h2><button class="sw" id="amSw" role="switch" aria-label="Automix"></button></div>
       ${seg('full', 'Modalità', [['1', 'Completo'], ['0', 'Parziale']])}${seg('pace', 'Ritmo', [['auto', 'Auto'], ['fast', 'Veloce'], ['club', 'Club']])}
       <label class="pick"><span>Tipo di switch</span><select id="swSel"></select>${I.down}</label></section>
@@ -519,6 +533,7 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
     const MAX = 1150, TOP = 130, SIDE = 20;
     const rnd = (a = 1, b) => b == null ? Math.random() * a : a + Math.random() * (b - a), lim = (x, a, b) => Math.min(b, Math.max(a, x));
     let raf = 0, t0 = 0, ang = 0, vel = 0, hot = 0, crazy = 0, fitIn = 1, surge = 0, flash = 0, valve = 0, lit = 0, due = { p: 0, s: 0, b: 0, j: 0 }, bolts = 0;
+    let was = false, lod = 1, slow = 16, bar = 0, pr = null, sq = 1, sqv = 0, gz = 1, gzv = 0, heat = 0, rings = [], glow = null;
     let puffs = [], jets = [], sparks = [], arcs = [], sprites = null, cv = null, g = null, box = null, edge = [];
     function sprite(rgb) {
       const c = document.createElement('canvas'); c.width = c.height = 96; const x = c.getContext('2d');
@@ -543,10 +558,14 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
         side(box.r - R, box.b, box.l + R, box.b, 0, 1); turn(box.l + R, box.b - R, Math.PI / 2); side(box.l, box.b - R, box.l, box.t + R, -1, 0); turn(box.l + R, box.t + R, Math.PI);
       }
       // vapore chiaro, qualche ciuffo di fuliggine e uno scaldato dall'arancio
+      if (!glow) {
+        // luce: un anello caldo attorno all'asterisco (metallo che scotta) e uno freddo (scarica), da sommare a quello che c'è sotto
+        glow = [['255,170,110', [[0, 0], [.3, 0], [.46, .55], [.68, .16], [1, 0]]], ['150,190,255', [[0, .9], [.18, .5], [.45, .16], [1, 0]]]].map(([c, st]) => { const k = document.createElement('canvas'); k.width = k.height = 128; const x = k.getContext('2d'), q = x.createRadialGradient(64, 64, 0, 64, 64, 64); st.forEach(([o, a]) => q.addColorStop(o, `rgba(${c},${a})`)); x.fillStyle = q; x.fillRect(0, 0, 128, 128); return k; });
+      }
       if (!sprites) sprites = ['226,226,232', '204,203,210', '176,172,178', '98,92,100', '232,206,188'].map(sprite);
       return true;
     }
-    function puff(x, y, vx, vy, s, grow, end, o, i, dr = 3.4) { if (puffs.length < 260) puffs.push({ x, y, vx, vy, s, grow, end, o, dr, life: 0, i: sprites[i == null ? rnd() < .16 ? 3 : rnd(3) | 0 : i], rot: rnd(6.28), w: rnd(-1.4, 1.4) }); }
+    function puff(x, y, vx, vy, s, grow, end, o, i, dr = 3.4) { if (puffs.length < 260 * lod) puffs.push({ x, y, vx, vy, s, grow, end, o, dr, life: 0, i: sprites[i == null ? rnd() < .16 ? 3 : rnd(3) | 0 : i], rot: rnd(6.28), w: rnd(-1.4, 1.4) }); }
     // fumo che esce dalle punte, lanciato dal giro in tutte le direzioni
     function wisp(k) { const a = rnd(6.28), R = rnd(20, 36), f = 40 + 130 * k * rnd(); puff(box.x + Math.cos(a) * R, box.y + Math.sin(a) * R, -Math.sin(a) * f + Math.cos(a) * f * .7, Math.cos(a) * f + Math.sin(a) * f * .7 - 26, rnd(9, 17), rnd(34, 74), rnd(.6, 1.25), .4 + .35 * k); }
     // sfiato: per un attimo una valvola sul bordo spara un getto stretto, che poi frena e si gonfia
@@ -556,7 +575,10 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
       const a = Math.atan2(e[3], e[2]) + rnd(-.5, .5), up = e[3] < -.3; jets.push({ x: e[0] - e[2] * 5, y: e[1] - e[3] * 5, a, left: rnd(.22, .42) + .2 * k, f: (up ? rnd(300, 440) : rnd(190, 280)) * (.65 + .35 * k), n: 0, w: rnd(-.9, .9) });
       if (jets.length > 5) jets.shift();
     }
-    function spark(x, y, a, f) { if (sparks.length < 90) sparks.push({ x, y, vx: Math.cos(a) * f, vy: Math.sin(a) * f, life: 0, end: rnd(.22, .6), w: rnd(1, 2.1) }); }
+    // onda d'urto che parte dall'asterisco
+    function ring(R, c) { rings.push({ life: 0, R, c }); }
+    function light(i, x, y, R, o) { if (o < .01) return; g.globalAlpha = Math.min(1, o); g.drawImage(glow[i], x - R, y - R, R * 2, R * 2); }
+    function spark(x, y, a, f) { if (sparks.length < 110) sparks.push({ x, y, vx: Math.cos(a) * f, vy: Math.sin(a) * f, life: 0, end: rnd(.22, .6), w: rnd(1, 2.1) }); }
     function sparkGear(k) { const a = rnd(6.28), R = rnd(26, 36); spark(box.x + Math.cos(a) * R, box.y + Math.sin(a) * R, a + Math.PI / 2 + rnd(-.45, .25), rnd(150, 300) + 190 * k); }
     function sparkEdge(k, e = edge[rnd(edge.length) | 0]) { spark(e[0], e[1], Math.atan2(e[3], e[2]) + rnd(-1, 1), rnd(70, 170) + 110 * k); }
     // una scarica = linea spezzata, ridisegnata un paio di volte nella sua breve vita
@@ -583,21 +605,34 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
       const d = Math.hypot(p.x - box.x, p.y - box.y), text = p.y > box.t - 6 && p.y < box.b + 6 ? lim((p.x - (box.x - 100)) / 60, .12, 1) : 1;
       return lim((d - 14) / 50, .22, 1) * text * lim((p.y - p.s * .5) / 34, 0, 1) * lim((box.h - p.y - p.s * .8) / 26, 0, 1);
     }
-    function draw(dt, k, on) {
+    function draw(dt, k, on, t, mix) {
       // quanta roba nasce adesso
       if (on) {
-        due.p += dt * (k > .1 ? 7 + 46 * k : 0); due.s += dt * (k > .22 ? 120 * (k - .16) * k : 0); due.b += dt * (k > .28 ? 1 + 15 * k * k : 0); due.j += dt * (k > .3 ? .6 + 5 * k * k : 0);
+        due.p += dt * lod * (k > .1 ? 7 + 46 * k : 0); due.s += dt * (k > .22 ? 120 * (k - .16) * k : 0); due.b += dt * (k > .28 ? 1 + 15 * k * k : 0); due.j += dt * (k > .3 ? .6 + 5 * k * k : 0);
         while (due.p > 1) { due.p--; wisp(k); }
         while (due.s > 1) { due.s--; rnd() < .6 ? sparkGear(k) : sparkEdge(k); }
         while (due.b > 1) { due.b -= rnd(.6, 1.4); bolt(k); }
         while (due.j > 1) { due.j -= rnd(.6, 1.4); jet(k); }
       }
       jets = jets.filter((j) => (j.left -= dt) > 0);
-      for (const j of jets) { j.n += dt * 150; j.a += j.w * dt; while (j.n > 1) { j.n--; const a = j.a + rnd(-.1, .1), f = j.f * rnd(.75, 1.1), q = rnd(.016); puff(j.x + Math.cos(a) * f * q, j.y + Math.sin(a) * f * q, Math.cos(a) * f, Math.sin(a) * f, rnd(5, 9), rnd(70, 118), rnd(.5, 1.05), .66, rnd() < .15 ? 4 : rnd(3) | 0, 1.9); } }
+      for (const j of jets) { j.n += dt * 150 * lod; j.a += j.w * dt; while (j.n > 1) { j.n--; const a = j.a + rnd(-.1, .1), f = j.f * rnd(.75, 1.1), q = rnd(.016); puff(j.x + Math.cos(a) * f * q, j.y + Math.sin(a) * f * q, Math.cos(a) * f, Math.sin(a) * f, rnd(5, 9), rnd(70, 118), rnd(.5, 1.05), .66, rnd() < .15 ? 4 : rnd(3) | 0, 1.9); } }
       g.clearRect(0, 0, box.w, box.h);
+      g.globalCompositeOperation = 'lighter';
+      light(0, box.x, box.y, 74 + 26 * k, heat * .75); light(1, box.x, box.y, 120, flash * .55);
+      rings = rings.filter((r) => (r.life += dt / .62) < 1);
+      for (const r of rings) { const q = 1 - Math.pow(1 - r.life, 3); g.strokeStyle = r.c; for (const [w, o] of [[14, .12], [5, .3], [1.6, .8]]) { g.globalAlpha = o * (1 - r.life) * (1 - r.life); g.lineWidth = w * (1.3 - q); g.beginPath(); g.arc(box.x, box.y, 30 + (r.R - 30) * q, 0, 6.29); g.stroke(); } }
+      // la testa della barra salda: una riga di luce che sputa scintille
+      if (mix && bar > .015 && bar < .995) {
+        const x = box.l + (box.r - box.l) * bar, c = Math.max(0, 22 - Math.min(x - box.l, box.r - x)), in_ = 22 - Math.sqrt(Math.max(0, 484 - c * c));
+        light(1, x, box.y, 46, .3 + .08 * Math.sin(t * .021) + .06 * Math.sin(t * .057)); g.globalAlpha = .85; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, box.t + in_); g.lineTo(x, box.b - in_); g.stroke();
+        due.w = (due.w || 0) + dt * (9 + 26 * surge); while (due.w > 1) { due.w--; const up = rnd() < .5; spark(x, up ? box.t + in_ : box.b - in_, (up ? -1 : 1) * rnd(.5, 1.5) + (up ? -1 : 1) * .9, rnd(70, 210)); }
+      }
+      g.globalCompositeOperation = 'source-over';
       puffs = puffs.filter((p) => (p.life += dt) < p.end);
       for (const p of puffs) {
         const q = p.life / p.end, dr = Math.exp(-p.dr * dt); p.vx *= dr; p.vy = p.vy * dr - 95 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.s += p.grow * dt * (1.3 - q); p.rot += p.w * dt;
+        // un filo di vento che gira: il vapore serpeggia invece di salire dritto
+        p.x += Math.sin(p.y * .035 + t * .0023 + p.w * 2) * 20 * q * dt;
         g.globalAlpha = p.o * Math.min(1, q * 9) * Math.pow(1 - q, 1.3) * veil(p); g.save(); g.translate(p.x, p.y); g.rotate(p.rot); g.drawImage(p.i, -p.s, -p.s, p.s * 2, p.s * 2); g.restore();
       }
       g.lineCap = g.lineJoin = 'round';
@@ -618,45 +653,64 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
       }
       g.globalAlpha = 1;
     }
+    // vibrazione continua (due onde veloci) invece di salti a caso: si sente il motore, non lo scatto
+    const hum = (t, s) => (Math.sin(t * .083 + s) + Math.sin(t * .131 + s * 2.7)) / 2;
     function frame(t) {
       raf = 0; const el = $('#now .ast'), b = $('#now'); if (!el || !S) return;
-      const dt = Math.min(.05, (t - t0) / 1000 || .016); t0 = t;
-      const h = hold && hold.b.id === 'now' ? hold.x : 0, arm = armed(), mix = b.classList.contains('mix');
-      crazy = Math.max(0, crazy - dt / 1.3); surge = Math.max(0, surge - dt / .7); flash = Math.max(0, flash - dt / .09);
+      const raw = t - t0, dt = Math.min(.05, raw / 1000 || .016); t0 = t;
+      // se il telefono fatica si fa meno vapore, prima che si vedano scatti
+      if (raw > 0 && raw < 200) { slow += (raw - slow) * .05; lod = lim(lod + (slow > 21 ? -.6 : slow < 18.5 ? .25 : 0) * dt, .35, 1); }
+      const h = hold && hold.b.id === 'now' ? hold.x : 0, arm = armed(), mix = b.classList.contains('mix'), quiet = calm.matches, can = fit() && !quiet;
+      crazy = Math.max(0, crazy - dt / 1.3); surge = Math.max(0, surge - dt / .7); flash = Math.max(0, flash - dt / .16);
       // aspettando e durante il mix il motore tossisce: ogni tanto uno strappo, poi si calma
       if ((arm || mix) && (fitIn -= dt) < 0) { fitIn = rnd(1.1, 2.6); surge = 1; }
+      // la barra scorre continua: tra un dato e l'altro del computer va avanti da sola alla stessa velocità, e non torna mai indietro
+      if (mix && pr) { const to = Math.min(1, pr.p + pr.v * Math.min(1500, t - pr.t)); if (!was) bar = pr.p; bar = Math.max(bar, bar + (to - bar) * (1 - Math.exp(-dt / .12))); const f = b.querySelector('.fill'); f.style.transform = `translateX(${((bar - 1) * 100).toFixed(3)}%)`; f.firstChild.style.transform = `translateX(${((1 - bar) * 100).toFixed(3)}%)`; }
+      // i due momenti forti: il mix parte, il mix è chiuso
+      if (mix !== was) {
+        was = mix; gzv += mix ? 7 : 5; if (mix) crazy = Math.max(crazy, .75);
+        if (can) { ring(mix ? 126 : 112, mix ? '#fff' : '#a78bfa'); for (let i = 0; i < (mix ? 4 : 3); i++) jet(mix ? 1 : .6); if (mix) { bolt(1); bolt(1); for (let i = 0; i < 18; i++) sparkGear(1); } else for (let i = 0; i < 10; i++) wisp(.5); }
+      }
       let want = 0;
       if (h) want = 180 + (MAX - 180) * Math.pow(h, 1.3);
       if (arm) { const n = toGo(), near = n == null ? .3 : Math.max(0, 1 - n / 3); want = Math.max(want, 300 + (MAX - 300) * near * near); }
-      if (mix) want = 420;
-      if (surge && (arm || mix)) want = Math.max(want, 420 + 520 * surge);
+      if (mix) want = 420 + 480 * Math.pow(lim((bar - .86) / .14, 0, 1), 2);   // verso la fine riprende giri
+      if (surge && (arm || mix)) want = Math.max(want, 420 + 520 * Math.sin(Math.PI * Math.pow(1 - surge, .6)));
       if (crazy) want = Math.max(want, 300 + (MAX - 300) * Math.min(1, crazy * 1.8));
-      if (calm.matches) want = vel = 0;
+      if (quiet) want = vel = 0;
       // sale in fretta, scende con inerzia
-      vel += (want - vel) * (1 - Math.exp(-dt / (want > vel ? .07 : .32)));
+      vel += (want - vel) * (1 - Math.exp(-dt / (want > vel ? h ? .07 : .13 : .38)));
       if (want || vel > 70) ang += vel * dt;
       else { vel = 0; const to = Math.ceil((ang - 1) / 60) * 60, d = to - ang; ang += d * (1 - Math.exp(-dt / .14)); if (Math.abs(d) < .2) ang = to; }   // da fermo si appoggia dritto
-      const k = Math.min(1, vel / MAX), end = mix ? 1 : 0; hot += (end - hot) * (1 - Math.exp(-dt / .12));
-      const j = k > .55 ? (k - .55) * 6 : 0, J = () => rnd(-j, j);
-      el.style.transform = `translate(${J().toFixed(1)}px,${J().toFixed(1)}px) rotate(${(ang % 360).toFixed(1)}deg) scale(${(1 + k * .14).toFixed(3)})`;
+      const k = Math.min(1, vel / MAX), end = mix ? 1 : 0; hot += (end - hot) * (1 - Math.exp(-dt / .07)); heat += ((want ? k * k : 0) - heat) * (1 - Math.exp(-dt / (k * k > heat ? .18 : .5)));
+      // tasto e asterisco stanno su due molle: si schiacciano sotto il dito e rimbalzano quando parte
+      for (let i = 0; i < 2; i++) { const d = dt / 2; sqv += ((1 - h * .035 - sq) * 420 - sqv * 22) * d; sq += sqv * d; gzv += ((1 + k * .14 - gz) * 380 - gzv * 17) * d; gz += gzv * d; }
+      const j = quiet ? 0 : k > .5 ? (k - .5) * 4.4 : 0;
+      el.style.transform = `translate(${(hum(t, 0) * j).toFixed(2)}px,${(hum(t, 2) * j).toFixed(2)}px) rotate(${(ang % 360).toFixed(2)}deg) scale(${(quiet ? 1 : gz).toFixed(3)})`;
       // a ogni scarica l'asterisco si accende per un attimo
-      el.style.color = b.classList.contains('off') ? '' : `color-mix(in srgb,#fff ${(Math.max(hot, flash > .25 ? 1 : 0) * 100).toFixed(0)}%,#0b0d12)`;
+      const col = b.classList.contains('off') ? '' : `color-mix(in srgb,#fff ${(Math.max(hot, flash > .4 ? 1 : 0) * 100).toFixed(0)}%,#0b0d12)`; if (el._c !== col) el.style.color = el._c = col;
       el.querySelector('.g1').style.cssText = `transform:rotate(${(-k * 13).toFixed(1)}deg);opacity:${(k * .5).toFixed(2)}`;
       el.querySelector('.g2').style.cssText = `transform:rotate(${(-k * 25).toFixed(1)}deg);opacity:${(k * .25).toFixed(2)}`;
-      b.style.transform = h || j ? `translate(${(J() * .5).toFixed(1)}px,${(J() * .5).toFixed(1)}px) scale(${(1 - h * .025).toFixed(4)})` : '';
-      if (!calm.matches && fit()) {
+      const rest = Math.abs(sq - 1) < .0006 && Math.abs(sqv) < .01 && Math.abs(gz - 1 - k * .14) < .002 && Math.abs(gzv) < .02;
+      b.style.transform = quiet || rest && !j && !h ? '' : `translate(${(hum(t, 4) * j * .4).toFixed(2)}px,${(hum(t, 6) * j * .4).toFixed(2)}px) scale(${sq.toFixed(4)})`;
+      if (can) {
         // mentre tieni premuto le valvole cedono una dopo l'altra
         const v = h > .78 ? 3 : h > .5 ? 2 : h > .22 ? 1 : 0; if (v > valve) { jet(.5 + h / 2); if (v > 1) bolt(h); } valve = v;
-        draw(dt, k, !!want);
+        draw(dt, k, !!want, t, mix);
       }
-      const still = !want && !vel && ang % 60 === 0 && Math.abs(hot - end) < .02;
-      if (!still || puffs.length || sparks.length || arcs.length || flash) raf = requestAnimationFrame(frame);
+      const still = !mix && !want && !vel && ang % 60 === 0 && Math.abs(hot - end) < .02 && heat < .01 && (quiet || rest);
+      if (!still || puffs.length || sparks.length || arcs.length || rings.length || flash) raf = requestAnimationFrame(frame);
     }
     return {
       go() { if (!raf) { t0 = performance.now(); raf = requestAnimationFrame(frame); } },
-      // il momento in cui parte: sfiata da più valvole insieme e va in corto
-      burst() { crazy = 1; this.go(); if (calm.matches || !fit()) return; for (let i = 0; i < 12; i++) wisp(1); for (let i = 0; i < 5; i++) jet(1); for (let i = 0; i < 3; i++) bolt(1); for (let i = 0; i < 26; i++) i % 2 ? sparkGear(1) : sparkEdge(1); },
-      get v() { return { ang, vel, n: puffs.length, sp: sparks.length, bolts, on: !!raf }; },
+      // avanzamento del mix: dal computer arriva qualche volta al secondo, da qui si ricava la velocità
+      prog(p) {
+        if (p == null) { pr = null; return; } const t = performance.now();
+        if (!pr) pr = { p, t, v: 0 }; else if (p !== pr.p) { const v = Math.max(0, (p - pr.p) / Math.max(60, t - pr.t)); pr = { p, t, v: pr.v ? pr.v * .6 + v * .4 : v }; }
+      },
+      // il momento in cui parte: rincula, sfiata da più valvole insieme e va in corto
+      burst() { crazy = 1; sqv += 1.5; gzv += 8; this.go(); if (calm.matches || !fit()) return; ring(126, '#fff'); for (let i = 0; i < 12; i++) wisp(1); for (let i = 0; i < 5; i++) jet(1); for (let i = 0; i < 3; i++) bolt(1); for (let i = 0; i < 26; i++) i % 2 ? sparkGear(1) : sparkEdge(1); },
+      get v() { return { ang, vel, n: puffs.length, sp: sparks.length, bolts, bar, lod, on: !!raf }; },
     };
   })();
 
