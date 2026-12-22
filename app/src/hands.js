@@ -27,16 +27,18 @@ const Cover = {
     }
     return null;
   },
-  async flac(f) {
+  // blocco dei metadati FLAC: 6 = immagine, gli altri tornano interi (4 = scritte come titolo e genere)
+  async flac(f, want = 6) {
     let p = 4;
     for (let k = 0; k < 64 && p < f.size; k++) {
       const h = await this.bytes(f, p, p + 4), n = (h[1] << 16) | (h[2] << 8) | h[3];
-      if ((h[0] & 127) === 6) { const b = await this.bytes(f, p + 4, p + 4 + n); let o = 4; o += 4 + this.u32(b, o); o += 4 + this.u32(b, o); o += 16; return b.subarray(o + 4, o + 4 + this.u32(b, o)); }
+      if (want !== 6 && (h[0] & 127) === want) return this.bytes(f, p + 4, p + 4 + n);
+      if (want === 6 && (h[0] & 127) === 6) { const b = await this.bytes(f, p + 4, p + 4 + n); let o = 4; o += 4 + this.u32(b, o); o += 4 + this.u32(b, o); o += 16; return b.subarray(o + 4, o + 4 + this.u32(b, o)); }
       if (h[0] & 128) break; p += 4 + n;
     }
     return null;
   },
-  async mp4(f) {
+  async mp4(f, atom = 'covr') {
     const find = async (s, e, path) => {
       while (s + 8 <= e) {
         const h = await this.bytes(f, s, s + 16); let n = this.u32(h, 0), hl = 8; if (n === 1) { n = this.u32(h, 8) * 4294967296 + this.u32(h, 12); hl = 16; } if (!n) n = e - s; if (n < 8) return null;
@@ -45,14 +47,14 @@ const Cover = {
       }
       return null;
     };
-    const r = await find(0, f.size, ['moov', 'udta', 'meta', 'ilst', 'covr', 'data']);
+    const r = await find(0, f.size, ['moov', 'udta', 'meta', 'ilst', atom, 'data']);
     return r ? this.bytes(f, r[0] + 8, r[1]) : null;
   },
-  async chunks(f, le) {
+  async chunks(f, le, use = (p) => this.id3(f, p)) {
     let p = 12;
     for (let k = 0; k < 64 && p + 8 < f.size; k++) {
       const h = await this.bytes(f, p, p + 8), n = le ? (h[4] | (h[5] << 8) | (h[6] << 16) | (h[7] << 24)) >>> 0 : this.u32(h, 4);
-      if (/^id3 $/i.test(this.str(h, 0, 4))) return this.id3(f, p + 8);
+      if (/^id3 $/i.test(this.str(h, 0, 4))) return use(p + 8);
       p += 8 + n + (n & 1);
     }
     return null;
@@ -123,6 +125,7 @@ registerProcessor('mm-scratch', MMScratch);`;
 
 const HAND_FX = [['echo', 'Echo'], ['reverb', 'Riverbero'], ['flanger', 'Flanger'], ['phaser', 'Phaser'], ['gate', 'Gate'], ['wah', 'Wah'], ['crush', 'Crush']];
 const HAND_BEATS = [[0.25, '¼'], [0.5, '½'], [0.75, '¾'], [1, '1'], [2, '2'], [4, '4']];
+const HAND_LOOPS = [[0.5, '1/2'], [1, '1'], [2, '2'], [4, '4'], [8, '8'], [16, '16'], [32, '32']];
 const HAND_ROLLS = [[0.0625, '1/16'], [0.125, '1/8'], [0.25, '1/4'], [0.5, '1/2'], [1, '1'], [2, '2']];
 const BRAKE_STEPS = [0, 0.5, 1, 2, 4];
 const TURN = 1.8; // secondi di musica per giro, come un 33 giri
@@ -221,7 +224,7 @@ class HandFx {
 
 const Hands = {
   ready: null, S: {}, K: 'mmHands', auto: true, safe: true, // auto = effetti su misura del brano, safe = roll protetti
-  save() { const o = { auto: this.auto, safe: this.safe }; for (const id of ['A', 'B']) { const h = this.S[id]; o[id] = { fx: h.fx.sel, beat: h.man.beat, amt: h.man.amt, roll: h.roll, brake: h.brake }; } try { localStorage.setItem(this.K, JSON.stringify(o)); } catch (e) { } },
+  save() { const o = { auto: this.auto, safe: this.safe }; for (const id of ['A', 'B']) { const h = this.S[id]; o[id] = { fx: h.fx.sel, beat: h.man.beat, amt: h.man.amt, roll: h.roll, loop: h.loop, brake: h.brake }; } try { localStorage.setItem(this.K, JSON.stringify(o)); } catch (e) { } },
   busy(d) { const tr = Automix.trans; if (tr && (tr.O === d || tr.I === d)) { toast('Aspetta la fine dello switch'); return true; } return false; },
   loadWorklet() {
     if (this.ready) return this.ready;
@@ -325,6 +328,19 @@ const Hands = {
   },
   loopOff(d) { if (d._roll) { d._roll.prev = null; this.rollEnd(d); } else if (d.loop) { d.exitLoop(); } updateDeckUI(d); },
 
+  // ---- loop: una misura scelta con le frecce, al centro acceso/spento; le frecce con il loop acceso lo stringono o allargano a tempo ----
+  loopBtn(d) { if (d._roll || d.loop) return this.loopOff(d); if (!d.buffer || !d.a) return; SetMemory.note(d.id, 'loop'); d.setLoop(HAND_LOOPS[this.S[d.id].loop][0]); },
+  setLoopLen(d, i) {
+    const h = this.S[d.id], v = clamp(i, 0, HAND_LOOPS.length - 1), dir = v > h.loop ? 1 : -1; if (v === h.loop) return; h.loop = v;
+    if (d.loop && !d._roll) this.loopSize(d, HAND_LOOPS[v][0]); this.uiDeck(d, dir, 'loop'); this.save();
+  },
+  loopSize(d, beats) {
+    const L = d.loop, len = beats * d.a.beatLen, now = ctx.currentTime + 0.012, p = d.posAt(now);
+    // più corto e la testina è già oltre: rientra nello stesso punto del beat, così resta a tempo con l'altro deck
+    if (d.playing && d.src && p > L.start + len) { d.loop = { start: L.start, end: L.start + len, beats }; this.swap(d, now, L.start + (p - L.start) % len); updateDeckUI(d); }
+    else d.setLoop(beats);
+  },
+
   // ---- stop tipo vinile ----
   brakeStart(d, done) {
     const secs = this.S[d.id].brake, r0 = d.rate, t0 = ctx.currentTime + 0.01, n = 30, g = d.ch.entry.gain;
@@ -383,7 +399,7 @@ const Hands = {
     const h = this.S[d.id], q = h.q; if (!q) return;
     const name = (el, t, move) => { if (el.textContent === t) return; el.textContent = t; if (move) { el.classList.remove('n', 'p'); void el.offsetWidth; el.classList.add(dir > 0 ? 'n' : 'p'); } };
     const n = HAND_FX.length, f = h.fx, R = (i) => HAND_ROLLS[i] ? HAND_ROLLS[i][1] : '';
-    name(q.fxN, HAND_FX[f.sel][1], what === 'fx'); name(q.rollN, HAND_ROLLS[h.roll][1], what === 'roll');
+    name(q.fxN, HAND_FX[f.sel][1], what === 'fx'); name(q.rollN, HAND_ROLLS[h.roll][1], what === 'roll'); const Z = (i) => HAND_LOOPS[i] ? HAND_LOOPS[i][1] : ''; name(q.loopN, Z(h.loop), what === 'loop'); name(q.loopP, Z(h.loop - 1), what === 'loop'); name(q.loopX, Z(h.loop + 1), what === 'loop');
     name(q.fxP, HAND_FX[(f.sel + n - 1) % n][1], what === 'fx'); name(q.fxX, HAND_FX[(f.sel + 1) % n][1], what === 'fx'); name(q.rollP, R(h.roll - 1), what === 'roll'); name(q.rollX, R(h.roll + 1), what === 'roll');
     q.beat.classList.toggle('song', !!(f.song && !f.song.mine)); q.amt.classList.toggle('song', !!(f.song && !f.song.mine)); FxPop.sync(d);
     q.fx.classList.toggle('on', h.fx.on); q.fx.setAttribute('aria-pressed', h.fx.on); q.beat.textContent = f.song && f.song.pat ? '✱' : HAND_BEATS.find(x => x[0] === h.fx.beat)[1];
@@ -397,7 +413,7 @@ const Hands = {
       const d = decks[id], h = this.S[id]; if (!h) continue;
       if (h.track !== d.track && !Motion.holds(id)) { const t = h.track = d.track; h.art.style.backgroundImage = ''; h.disc.classList.toggle('nodisc', !t); h.disc.classList.remove('art'); if (t) Cover.get(t).then(u => { if (u && h.track === t) { h.art.style.backgroundImage = `url("${u}")`; h.disc.classList.add('art'); } }); }
       const a = Math.round((d.pos / TURN % 1) * 720) / 2; if (h.a !== a) { h.a = a; h.spin.style.transform = `rotate(${a}deg)`; }
-      const lp = !!d.loop; if (h.lp !== lp) { h.lp = lp; h.q.off.classList.toggle('on', lp); }
+      const lp = d.loop && !d._roll ? d.loop.beats : 0; if (h.lp !== lp) { h.lp = lp; h.q.loop.classList.toggle('on', lp > 0); h.q.loop.setAttribute('aria-pressed', lp > 0); const i = HAND_LOOPS.findIndex(x => x[0] === lp); if (i >= 0 && i !== h.loop) { h.loop = i; this.uiDeck(d); } }
       const rl = !!d._roll; if (h.rl !== rl) { h.rl = rl; h.q.roll.classList.toggle('on', rl); }
       const bk = d._back ? Math.round((d._back.x || 0) * 50) * 2 : -1; if (h.bk !== bk) { h.bk = bk; h.q.back.classList.toggle('on', bk >= 0); h.q.back.style.setProperty('--f', Math.max(0, bk) + '%'); }
       // conto alla rovescia del gate e consigli che seguono il brano (solo a effetto spento, una volta al secondo)
@@ -409,7 +425,7 @@ const Hands = {
   bind(d) {
     const el = d.el, h = this.S[d.id], $q = (s) => el.querySelector(s);
     h.disc = $q('.disc'); h.spin = $q('.disc-spin'); h.art = $q('.disc-art');
-    const q = h.q = { fx: $q('.fxcar .hsel'), fxN: $q('.fxcar .hn'), roll: $q('.rollcar .hsel'), rollN: $q('.rollcar .hn'), fxP: $q('.fxcar .hprev span'), fxX: $q('.fxcar .hnext span'), rollP: $q('.rollcar .hprev span'), rollX: $q('.rollcar .hnext span'), wait: $q('.fxcar .hwait'), beat: $q('.hbeat'), amt: $q('.hamt'), brk: $q('.brk'), brkV: $q('.brk b'), off: $q('.loopoff'), back: $q('.bpmback') };
+    const q = h.q = { fx: $q('.fxcar .hsel'), fxN: $q('.fxcar .hn'), roll: $q('.rollcar .hsel'), rollN: $q('.rollcar .hn'), fxP: $q('.fxcar .hprev span'), fxX: $q('.fxcar .hnext span'), rollP: $q('.rollcar .hprev span'), rollX: $q('.rollcar .hnext span'), wait: $q('.fxcar .hwait'), beat: $q('.hbeat'), amt: $q('.hamt'), brk: $q('.brk'), brkV: $q('.brk b'), loop: $q('.loopcar .hsel'), loopN: $q('.loopcar .hn'), loopP: $q('.loopcar .hprev span'), loopX: $q('.loopcar .hnext span'), back: $q('.bpmback') };
     // disco: si trascina girando attorno al centro, come un vinile
     const D = h.disc, ang = (e) => { const r = D.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2; return Math.hypot(x, y) < 8 ? null : Math.atan2(y, x); };
     let last = null, id = null;
@@ -421,10 +437,10 @@ const Hands = {
     const hold = (b, dn, u) => { let on = false; b.addEventListener('pointerdown', (e) => { if (e.button) return; b.setPointerCapture(e.pointerId); on = true; dn(); }); const f = () => { if (on) { on = false; u(); } }; b.addEventListener('pointerup', f); b.addEventListener('pointercancel', f); b.addEventListener('lostpointercapture', f); b.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.repeat) { e.preventDefault(); on = true; dn(); } }); b.addEventListener('keyup', (e) => { if (e.key === 'Enter') f(); }); b.addEventListener('blur', f); };
     hold(q.fx, () => this.fxDown(d), () => this.fxUp(d)); hold(q.roll, () => this.roll(d, true), () => this.roll(d, false));
     const wheel = (n, f) => { let acc = 0; n.addEventListener('wheel', (e) => { e.preventDefault(); acc += e.deltaY * (e.deltaMode ? 30 : 1); if (Math.abs(acc) >= 30) { f(acc > 0 ? 1 : -1); acc = 0; } }, { passive: false }); };
-    const fxS = (k) => this.setFx(d, h.fx.sel + k), rS = (k) => this.setRoll(d, h.roll + k);
-    wheel($q('.fxcar'), fxS); wheel($q('.rollcar'), rS); wheel(q.brk, (k) => this.setBrake(d, h.brake - k * 0.2)); wheel(q.amt, (k) => this.setAmt(d, h.fx.amt - k * 0.05));
-    $q('.fxcar .hprev').onclick = () => fxS(-1); $q('.fxcar .hnext').onclick = () => fxS(1); $q('.rollcar .hprev').onclick = () => rS(-1); $q('.rollcar .hnext').onclick = () => rS(1);
-    q.beat.onclick = () => this.setBeat(d); q.brk.onclick = () => this.brakeStep(d); q.off.onclick = () => this.loopOff(d); q.back.onclick = () => this.bpmBack(d);
+    const fxS = (k) => this.setFx(d, h.fx.sel + k), rS = (k) => this.setRoll(d, h.roll + k), lS = (k) => this.setLoopLen(d, h.loop + k);
+    wheel($q('.fxcar'), fxS); wheel($q('.rollcar'), rS); wheel($q('.loopcar'), lS); wheel(q.brk, (k) => this.setBrake(d, h.brake - k * 0.2)); wheel(q.amt, (k) => this.setAmt(d, h.fx.amt - k * 0.05));
+    $q('.fxcar .hprev').onclick = () => fxS(-1); $q('.fxcar .hnext').onclick = () => fxS(1); $q('.rollcar .hprev').onclick = () => rS(-1); $q('.rollcar .hnext').onclick = () => rS(1); $q('.loopcar .hprev').onclick = () => lS(-1); $q('.loopcar .hnext').onclick = () => lS(1);
+    q.beat.onclick = () => this.setBeat(d); q.brk.onclick = () => this.brakeStep(d); q.loop.onclick = () => this.loopBtn(d); q.back.onclick = () => this.bpmBack(d);
     let y0 = 0, v0 = 0; q.amt.addEventListener('pointerdown', (e) => { q.amt.setPointerCapture(e.pointerId); y0 = e.clientY; v0 = h.fx.amt; }); q.amt.addEventListener('pointermove', (e) => { if (q.amt.hasPointerCapture(e.pointerId)) this.setAmt(d, v0 - (e.clientY - y0) / 120); }); q.amt.ondblclick = () => this.resetFx(d); FxPop.bind(d, $q('.fxcar'), 'fx'); FxPop.bind(d, $q('.rollcar'), 'roll');
     this.uiDeck(d);
   },
@@ -432,7 +448,7 @@ const Hands = {
     let sv = {}; try { sv = JSON.parse(localStorage.getItem(this.K)) || {}; } catch (e) { }
     this.auto = sv.auto !== false; this.safe = sv.safe !== false;
     for (const id of ['A', 'B']) {
-      const d = decks[id], s = sv[id] || {}, h = this.S[id] = { man: { beat: HAND_BEATS.some(x => x[0] === s.beat) ? s.beat : 1, amt: s.amt >= 0 ? clamp(s.amt, 0, 1) : 0.5 }, fx: new HandFx(d), roll: HAND_ROLLS[s.roll] ? s.roll : 3, brake: s.brake > 0 ? clamp(s.brake, 0, 6) : 0 };
+      const d = decks[id], s = sv[id] || {}, h = this.S[id] = { man: { beat: HAND_BEATS.some(x => x[0] === s.beat) ? s.beat : 1, amt: s.amt >= 0 ? clamp(s.amt, 0, 1) : 0.5 }, fx: new HandFx(d), roll: HAND_ROLLS[s.roll] ? s.roll : 3, loop: HAND_LOOPS[s.loop] ? s.loop : 3, brake: s.brake > 0 ? clamp(s.brake, 0, 6) : 0 };
       if (HAND_FX[s.fx]) h.fx.sel = s.fx; h.fx.fit();
       this.bind(d);
     }
@@ -440,7 +456,7 @@ const Hands = {
     document.addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input[type=search],input[type=text],input:not([type]),select,textarea')) return;
       const k = e.key.toLowerCase();
-      if (k === 'l') this.loopOff(focusDeck.loop || !focusDeck.other.loop ? focusDeck : focusDeck.other); else if (k === 'r') this.bpmBack(focusDeck);
+      if (k === 'l') this.loopOff(focusDeck.loop || !focusDeck.other.loop ? focusDeck : focusDeck.other); else if (k === 'r') this.bpmBack(focusDeck); else if (k === 'k') Keylock.toggle(focusDeck);
     });
   }
 };

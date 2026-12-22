@@ -3,7 +3,7 @@
 // Col cuore si salva anche com'era fatto (tutto il piano), così l'Automix lo rifà uguale. Primo pollice giù: altro tipo di switch.
 // Pollice giù su due tipi diversi: la coppia, in quel verso, si evita. Resta tutto sul PC, in IndexedDB.
 const Votes = {
-  from: new Map(), SHOW: 15000, AFTER: 2600, cur: null, n: 0, recent: [],
+  from: new Map(), SHOW: 15000, AFTER: 1800, CALM: 1600, cur: null, n: 0, recent: [],
   // stesso file anche se copiato altrove: nome e dimensione, senza la data
   id(key) { const p = String(key || '').split('|'); return p.length > 2 && /^\d+$/.test(p[p.length - 1]) ? p.slice(0, -1).join('|') : p.join('|'); },
   load() { return (this.ready = this.read()); },
@@ -46,9 +46,17 @@ const Votes = {
     const v = this.of(sw.a.key, sw.b.key, sw.how.style);
     const c = { n: ++this.n, a: sw.a, b: sw.b, how: sw.how, v, end: Date.now() + this.SHOW };
     this.recent.push(c); if (this.recent.length > 5) this.recent.shift();
-    this.shut(true); this.cur = c; this.show(c); this.wait();
+    this.shut(true); this.cur = c; this.wait(); this.calm(c);
   },
-  wait() { clearTimeout(this._t); this._t = setTimeout(() => { const c = this.cur; if (!c) return; if (this.el && this.el.matches(':hover')) c.end = Math.max(c.end, Date.now() + 1200); if (Date.now() < c.end) return this.wait(); this.shut(); }, Math.max(60, this.cur.end - Date.now())); },
+  // sul computer compare quando il riquadro Automix si è assestato: finito lo switch si carica il brano dopo e la pagina ha da fare.
+  // Comparire in quel momento voleva dire fermarsi a metà e ripartire più in basso
+  calm(c, t0 = performance.now()) {
+    clearTimeout(this._c); this._c = setTimeout(() => {
+      if (this.cur !== c) return; if (Automix.on && Automix._loading && performance.now() - t0 < this.CALM) return this.calm(c, t0);
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (this.cur !== c || this.el) return; if (!c.v) c.end = Date.now() + this.SHOW; this.show(c); this.wait(); }));
+    }, 60);
+  },
+  wait() { clearTimeout(this._t); this._t = setTimeout(() => { const c = this.cur; if (!c) return; if (!c.v && this.el && this.el.matches(':hover')) c.end = Math.max(c.end, Date.now() + 1200); if (Date.now() < c.end) return this.wait(); this.shut(); }, Math.max(60, this.cur.end - Date.now())); },
   // voto alla domanda numero n, dal computer o dal telefono (anche se è appena sparita)
   answer(n, v) {
     const c = this.recent.find((x) => x.n === n); if (!c || ![1, 0, -1].includes(v)) return false;
@@ -65,24 +73,27 @@ const Votes = {
     const el = this.el = document.createElement('div'); el.className = 'am-vote'; el.style.setProperty('--va', `var(--${c.a.deck.toLowerCase()})`); el.style.setProperty('--vb', `var(--${c.b.deck.toLowerCase()})`); c.o = c.a.deck;
     el.innerHTML = `<span class="av-c">${covHtml(byId(c.a.id) || c.a)}${covHtml(byId(c.b.id) || c.b)}</span><div class="av-t"><b>${this.said(c)}</b><span title="Da ${escapeHtml(c.a.title)} a ${escapeHtml(c.b.title)}"><i>${escapeHtml(c.a.title)}</i>${AutomixUI.svg('M4 12h15M13 6l6 6-6 6')}<i>${escapeHtml(c.b.title)}</i></span></div>${VoteUI.html(c.v)}`;
     el.onclick = (e) => { const b = e.target.closest('.vb'); if (b) this.answer(c.n, VoteUI.next(b)); };
-    $('#amState').after(el); this.slide(el, 1); const g = el.querySelector('.vt');
+    // sopra lo stato, non sotto: così quando lo stato cambia altezza i tasti restano fermi
+    $('#amState').before(el); this.slide(el, 1);
     if (VoteUI.still) return;
-    el.animate([{ opacity: 0, transform: 'translateY(-14px) scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: VoteUI.OUT });
-    [...el.querySelectorAll('.cov')].forEach((x, i) => x.animate([{ transform: `translateX(${i ? 16 : -16}px) scale(.7)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 480, delay: 60, easing: VoteUI.SPRING, fill: 'backwards' }));
-    VoteUI.enter(g, 160);
+    // un gesto solo: riquadro e tasti saltano fuori insieme
+    el.animate([{ opacity: 0, transform: 'scale(.8)' }, { opacity: 1, transform: 'none' }], { duration: 520, easing: VoteUI.SPRING });
+    VoteUI.enter(el.querySelector('.vt'), 40);
   },
   paint(c) { if (!this.el) return; VoteUI.set(this.el.querySelector('.vt'), c.v, true); VoteUI.swap(this.el.querySelector('.av-t b'), this.said(c)); },
   shut(now) {
     clearTimeout(this._t); this.cur = null; const el = this.el; if (!el) return; this.el = null;
     if (now || VoteUI.still || !el.offsetParent) { el.remove(); return; }
     el.style.pointerEvents = 'none'; VoteUI.leave(el.querySelector('.vt'));
-    el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-10px) scale(.97)' }], { duration: 260, delay: 110, easing: 'cubic-bezier(.5,0,.9,.5)', fill: 'both' }).onfinish = () => { this.slide(el, -1); el.remove(); };
+    this.slide(el, -1); // il salto dell'entrata, al contrario: si gonfia un filo e rientra, mentre il resto risale
+    el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.8)' }], { duration: 340, easing: VoteUI.BACK, fill: 'both' }).onfinish = () => el.remove();
   },
   // quello che sta sotto fa posto scivolando, senza ricalcolare la pagina a ogni fotogramma
   slide(el, dir) {
     if (VoteUI.still || !el.offsetParent) return;
     const L = []; for (let x = el.nextElementSibling; x; x = x.nextElementSibling) if (x.offsetHeight) L.push(x); if (!L.length) return;
-    const h = L[0].offsetTop - el.offsetTop; for (const x of L) x.animate([{ transform: `translateY(${-dir * h}px)` }, { transform: 'none' }], { duration: 420, easing: VoteUI.OUT });
+    const h = L[0].offsetTop - el.offsetTop; if (dir < 0) el.style.marginBottom = -h + 'px'; // non occupa più posto, ma si vede ancora uscire
+    for (const x of L) x.animate([{ transform: `translateY(${-dir * h}px)` }, { transform: 'none' }], { duration: 420, delay: dir < 0 ? 170 : 0, easing: VoteUI.OUT, fill: 'backwards' });
   },
 };
 VoteUI.style();

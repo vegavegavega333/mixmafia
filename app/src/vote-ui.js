@@ -5,7 +5,7 @@ const VoteUI = {
   HEART: 'M12 20.3C5.6 15.9 2.6 12.6 2.6 8.9 2.6 6 4.8 3.9 7.4 3.9c1.9 0 3.6 1 4.6 2.7 1-1.7 2.7-2.7 4.6-2.7 2.6 0 4.8 2.1 4.8 5 0 3.7-3 7-9.4 11.4z',
   THUMB: 'M16.6 3.6v10.2l-4.2 7a2.3 2.3 0 0 1-2.6-2.9l.8-3.6H5.3a2.3 2.3 0 0 1-2.2-2.9l1.7-6a2.4 2.4 0 0 1 2.3-1.8z',
   CUFF: 'M20.4 4v9.4',
-  SPRING: 'cubic-bezier(.34,1.56,.5,1)', OUT: 'cubic-bezier(.16,1,.3,1)',
+  SPRING: 'cubic-bezier(.34,1.56,.5,1)', OUT: 'cubic-bezier(.16,1,.3,1)', BACK: 'cubic-bezier(.5,0,.66,-.56)',
   CSS: `
 .vt{display:inline-flex;gap:var(--vg,6px);flex:none}
 .vt .vb{position:relative;flex:none;width:var(--vs,38px);height:var(--vs,38px);padding:0;border:0;border-radius:50%;background:none;box-shadow:none;color:var(--dim,#a3a9bb);display:grid;place-items:center;cursor:pointer;overflow:visible;isolation:isolate;-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:color .2s}
@@ -70,7 +70,7 @@ const VoteUI = {
   },
   // comparsa e uscita: i tasti saltano fuori uno dopo l'altro, poi rientrano
   enter(g, delay = 0) { if (!this.still) [...g.children].forEach((b, i) => b.animate([{ opacity: 0, transform: `scale(.2) rotate(${i ? 30 : -30}deg)` }, { opacity: 1, transform: 'none' }], { duration: 520, delay: delay + i * 80, easing: this.SPRING, fill: 'backwards' })); },
-  leave(g) { if (!this.still) [...g.children].forEach((b, i) => b.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `scale(.3) rotate(${i ? 24 : -24}deg)` }], { duration: 220, delay: (1 - i) * 50, easing: 'cubic-bezier(.5,0,.9,.5)', fill: 'forwards' })); },
+  leave(g) { if (!this.still) [...g.children].forEach((b, i) => b.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `scale(.3) rotate(${i ? 24 : -24}deg)` }], { duration: 300, delay: (1 - i) * 40, easing: this.BACK, fill: 'forwards' })); },
   // scritta che cambia: la vecchia sale via, la nuova arriva da sotto
   swap(e, t) {
     if (e.textContent === t) return; if (this.still) { e.textContent = t; return; }

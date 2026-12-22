@@ -91,7 +91,10 @@ const AutomixUI = {
     return `<div class="am-t ${cls}" data-d="${d}" data-cov="${t.id}">${covHtml(t)}<div><b>${escapeHtml(t.title)}</b><span>${sub}</span></div><em>${d}</em></div>`;
   },
   status(am, msg) {
-    const el = $('#amState'), O = am.lead, now = ctx.currentTime; let h = msg ? `<div class="am-msg">${msg}</div>` : '', txt = '', prog = 0, key = '';
+    const el = $('#amState'), O = am.lead, now = ctx.currentTime;
+    // appena finito lo switch il brano dopo sta arrivando: si cambia una volta sola, quando c'è, invece di accorciarsi e riallungarsi
+    if (!msg && !am.trans && am._loading && el._k && performance.now() - (am._endAt || -9e9) < 1500) return;
+    let h = msg ? `<div class="am-msg">${msg}</div>` : '', txt = '', prog = 0, key = '';
     if (am.trans) {
       const tr = am.trans, to = Math.max(0, Math.ceil((tr.tStart - now) / tr.bd));
       if (now < tr.tStart) txt = `${tr.kind === 'blend' ? 'entra' : 'drop'} tra ${to} beat`;

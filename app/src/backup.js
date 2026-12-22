@@ -7,7 +7,7 @@
 // Chi aggiunge un'impostazione in localStorage la metta in LS; quello che sta in IndexedDB "meta" entra da solo.
 const Backup = {
   V: 1, EXT: '.mixmafia', UNDO: 7 * 864e5,
-  LS: ['mmSettings', 'mmHands', 'mmFxSong', 'mmTree', 'mmQuantize', 'mmBpmRange', 'mmLearn', 'mmCoach', 'mmPhones'],
+  LS: ['mmSettings', 'mmHands', 'mmFxSong', 'mmTree', 'mmQuantize', 'mmBpmRange', 'mmLearn', 'mmCoach', 'mmPhones', 'mmKeylock'],
   SKIP: new Set(['__usbHandle', '__before', '__moved', '__bgimg']), // legati a questo computer, oppure scritti a parte (__bgimg)
   FREE: new Set(['name', 'title', 'artist', 'key', 'keys', 'a', 'b', 'dev']), // nomi scritti da persone o file: la pagina li protegge già
   TYPES: { Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array },
@@ -66,7 +66,7 @@ const Backup = {
     if (k === '__history') return this.clean(arr(v)).filter((s) => s && s.id && Array.isArray(s.items)).map((s) => Object.assign(s, { start: +s.start || 0, end: +s.end || 0, rec: Array.isArray(s.rec) ? s.rec : [] }));
     if (k === '__playlists') {
       const node = (p) => p && Number.isInteger(p.id) && typeof p.name === 'string', c = this.clean(v); if (!arr(c && c.list).every(node) || !arr(c.folders || []).every(node)) throw new Error('playlist non valide');
-      for (const p of c.list) p.keys = (Array.isArray(p.keys) ? p.keys : []).filter((x) => typeof x === 'string'); return c;
+      for (const p of c.list) p.keys = (Array.isArray(p.keys) ? p.keys : []).filter((x) => typeof x === 'string'), p.smart && (p.smart = Smart.valid(p.smart)); return c;
     }
     return this.clean(v);
   },

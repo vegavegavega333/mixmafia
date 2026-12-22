@@ -13,6 +13,7 @@ const truth = JSON.parse(fs.readFileSync(DIR + '/truth.json')); const TR = Objec
   if (process.env.CPU) { const c = await p.target().createCDPSession(); await c.send('Emulation.setCPUThrottlingRate', { rate: +process.env.CPU }); console.log('CPU rallentata', process.env.CPU, 'volte'); }
   await p.evaluateOnNewDocument(() => { window.__lt = []; try { new PerformanceObserver(l => { for (const e of l.getEntries()) __lt.push(e.duration); }).observe({ entryTypes: ['longtask'] }); } catch (e) { } });
   if (process.env.NOLOCK) await p.evaluateOnNewDocument(() => { window.__NOLOCK = 1; });
+  if (process.env.LOCK) await p.evaluateOnNewDocument(() => { localStorage.mmKeylock = 'AB'; }); // tonalità bloccata sui due deck: gli switch devono restare uguali
   await p.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
   const files = fs.readdirSync(DIR).filter(f => /\.(wav|mp3)$/.test(f)).map(f => path.join(DIR, f));
   const t0a = Date.now();

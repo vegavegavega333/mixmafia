@@ -15,18 +15,18 @@ const Tidy = {
     };
     R.forEach((x) => x.onclick = () => { sel.value = x.dataset.r; sel.onchange({ target: sel }); mark(); });
   },
-  // un solo "+" al posto di più icone: apre un menu con le stesse azioni
+  // un solo "+" al posto di più icone: apre un menu con le stesse azioni (id del tasto nascosto, oppure una funzione)
   plus(host, name, list) {
     const b = document.createElement('button'); b.className = 'ib'; b.title = name; b.setAttribute('aria-label', name); b.setAttribute('aria-haspopup', 'listbox');
     b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
-    list.forEach(([id]) => { $('#' + id).hidden = true; }); host.append(b);
-    b.onclick = () => AutomixUI.pop(b, name, list, null, (id) => $('#' + id).click());
+    list.forEach(([id, , run]) => { if (!run) $('#' + id).hidden = true; }); host.append(b);
+    b.onclick = () => AutomixUI.pop(b, name, list, null, (id) => { const run = list.find((x) => x[0] === id)[2]; if (run) run(); else $('#' + id).click(); });
   },
   init() {
     this.deck(decks.A); this.deck(decks.B);
     const s = $$('#sideNav .sideh .sact');
     this.plus(s[0], 'Aggiungi musica', [['addFiles', 'Brani'], ['addFolder', 'Cartella intera']]);
-    this.plus($('#plHead .sact'), 'Nuova playlist', [['plNew', 'Playlist'], ['fdNew', 'Cartella di playlist'], ['rbImport', 'Importa da altri programmi']]);
+    this.plus($('#plHead .sact'), 'Nuova playlist', [['plNew', 'Playlist'], ['smart', 'Playlist intelligente', () => Smart.open()], ['fdNew', 'Cartella di playlist'], ['rbImport', 'Importa da altri programmi']]);
     // Aiuto sta in fondo alle Impostazioni; Consigli c'era già, in Aspetto
     $('#coachBtn').hidden = true; const h = $('#helpBtn'), foot = document.createElement('div'), b = document.createElement('div'); h.hidden = true;
     foot.className = 'st-foot'; b.className = 'st-x'; b.tabIndex = 0; b.setAttribute('role', 'button'); b.textContent = 'Aiuto'; foot.append(b); $('#settings .st-nav').append(foot);

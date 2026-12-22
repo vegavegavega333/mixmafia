@@ -49,7 +49,7 @@ const DIR = process.argv[2] || '/tmp/sim', SHOT = process.argv[3], PORT = 8890 +
     await p.waitForFunction(() => !__dj.Automix.trans, { timeout: 60000, polling: 50 }); return s;
   };
   await E(async () => { __dj.SetHistory.MIN = 2; __dj.decks.B.stop(); await __dj.Automix.start(); });
-  const s1 = await go(); const v1 = await E(() => { const c = V.cur, i = [...document.querySelectorAll('.am-vote .av-t i')].map(x => x.textContent); return { a: c.a.title, b: c.b.title, i, how: c.how }; });
+  const s1 = await go(); await p.waitForSelector('.am-vote', { timeout: 4000 }); const v1 = await E(() => { const c = V.cur, i = [...document.querySelectorAll('.am-vote .av-t i')].map(x => x.textContent); return { a: c.a.title, b: c.b.title, i, how: c.how }; });
   ok(!s1.el && v1.a === s1.a && v1.b === s1.b && v1.i.join() === [s1.a, s1.b].join(), 'finito lo switch compaiono i tasti con i due nomi, nel verso giusto', v1.i);
   ok(v1.how.style === s1.st && v1.how.L > 0 && v1.how.gO.length === 2 && v1.how.inBeat != null, 'il voto ricorda com\'era fatto lo switch', v1.how);
   await sleep(700); if (SHOT) await p.screenshot({ path: SHOT + '/pc-domanda.png' });
@@ -59,13 +59,14 @@ const DIR = process.argv[2] || '/tmp/sim', SHOT = process.argv[3], PORT = 8890 +
   ok(await ph.evaluate(() => document.querySelector('.vote .up').getAttribute('aria-pressed') === 'true'), 'telefono: il cuore si accende subito');
   ok(await p.waitForFunction(() => V.cur && V.cur.v === 1 && document.querySelector('.am-vote .up').getAttribute('aria-pressed') === 'true', { timeout: 2000, polling: 20 }).then(() => 1, () => 0), 'e si accende anche sul computer');
   await sleep(250); if (SHOT) { await p.screenshot({ path: SHOT + '/pc-cuore.png' }); await ph.screenshot({ path: SHOT + '/tel-cuore.png' }); }
+  await E(() => { V.cur.end = Date.now() + 9000; V.wait(); }); // le foto sono lente: il riquadro non deve andarsene prima del clic
   await p.click('.am-vote .up'); await sleep(60); const v2 = await E(() => ({ v: V.cur.v, n: V.from.size, an: document.querySelector('.am-vote .up').getAnimations({ subtree: true }).length })); ok(v2.v === 0 && v2.n === 0 && v2.an > 0, 'ripremuto: il voto si toglie, con l\'animazione', v2);
   await p.click('.am-vote .dn'); ok(await ph.waitForFunction(() => document.querySelector('.vote .dn').getAttribute('aria-pressed') === 'true', { timeout: 2000, polling: 20 }).then(() => 1, () => 0), 'pollice giù dal computer: arriva sul telefono');
   await p.click('.am-vote .up'); await sleep(200); await p.mouse.move(400, 500);
   ok(await p.waitForFunction(() => !V.cur && !document.querySelector('.am-vote'), { timeout: 6000 }).then(() => 1, () => 0) && await ph.bringToFront().then(() => ph.waitForFunction(() => !document.querySelector('.vote'), { timeout: 3000, polling: 50 })).then(() => 1, () => 0), 'dopo il voto spariscono da soli, su tutti e due');
   await p.bringToFront(); ok(await E(() => __dj.Automix.on && __dj.Automix.lead.playing), 'la musica va avanti');
   // senza toccare niente
-  const s2 = await go(); await sleep(300); const n2 = await E(() => V.from.size); await E(() => { V.cur.end = Date.now() + 300; V.wait(); }); await sleep(1500); ok(await E(() => !document.querySelector('.am-vote') && V.from.size) === n2, 'se non tocchi niente non cambia niente', s2);
+  const s2 = await go(); await p.waitForSelector('.am-vote', { timeout: 4000 }); await sleep(300); const n2 = await E(() => V.from.size); await E(() => { V.cur.end = Date.now() + 300; V.wait(); }); await sleep(1500); ok(await E(() => !document.querySelector('.am-vote') && V.from.size) === n2, 'se non tocchi niente non cambia niente', s2);
   // --- storico ---
   await p.waitForFunction(() => { const s = __dj.SetHistory.data[0]; return s && s.items.length >= 3; }, { timeout: 15000 }); await p.click('#histBtn'); await sleep(900);
   const h1 = await E(() => [...document.querySelectorAll('[data-hv]')].map(h => [h.title, __dj.VoteUI.val(h.firstChild)])); ok(h1.length === 2 && h1[0][1] === 1 && h1[1][1] === 0 && h1[0][0].startsWith(`Da ${s1.a} a ${s1.b}`), 'storico: un voto per ogni passaggio, il cuore di prima c\'è', h1);
