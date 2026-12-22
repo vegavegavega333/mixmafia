@@ -2758,7 +2758,7 @@ const Automix = {
     this.status();
   },
   finish() {
-    const tr = this.trans, { O, I } = tr; this.trans = null; this.lastOut = O.track; Votes.ask(tr.sw);
+    const tr = this.trans, { O, I } = tr; this.trans = null; this._endAt = performance.now(); this.lastOut = O.track; Votes.ask(tr.sw);
     // il brano uscito torna subito al suo BPM originale (con echo e reverb dopo la coda)
     this.lead = I;
     this.restoreStems();
