@@ -7,7 +7,7 @@
 // Chi aggiunge un'impostazione in localStorage la metta in LS; quello che sta in IndexedDB "meta" entra da solo.
 const Backup = {
   V: 1, EXT: '.mixmafia', UNDO: 7 * 864e5,
-  LS: ['mmSettings', 'mmHands', 'mmFxSong', 'mmTree', 'mmQuantize', 'mmBpmRange', 'mmLearn', 'mmCoach'],
+  LS: ['mmSettings', 'mmHands', 'mmFxSong', 'mmTree', 'mmQuantize', 'mmBpmRange', 'mmLearn', 'mmCoach', 'mmPhones'],
   SKIP: new Set(['__usbHandle', '__before', '__moved', '__bgimg']), // legati a questo computer, oppure scritti a parte (__bgimg)
   FREE: new Set(['name', 'title', 'artist', 'key', 'keys', 'a', 'b', 'dev']), // nomi scritti da persone o file: la pagina li protegge già
   TYPES: { Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array },

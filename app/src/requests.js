@@ -194,7 +194,7 @@ const Requests = (() => {
     if (a === 'pause') { try { const j = await call('pause', { dj_key: S.dj_key, paused: !S.paused }); S.paused = j.paused; save(); render(); } catch (err) { toast(err.message); } return; }
     if (!r) return;
     const m = bestMatch(r);
-    if (a === 'queue' && m) { Automix.add(m.t); toast('In coda Automix: ' + m.t.title); return mark(r, 'queued'); }
+    if (a === 'queue' && m) { if (Automix.add(m.t) !== false) toast('In coda Automix: ' + m.t.title); return mark(r, 'queued'); }
     if ((a === 'A' || a === 'B') && m) {
       const d = decks[a];
       if (d.playing) return toast('Il deck ' + a + ' sta suonando');
