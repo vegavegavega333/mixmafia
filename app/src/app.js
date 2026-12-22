@@ -91,10 +91,10 @@ async function readTags(file) {
       if (!/^[A-Z0-9]{4}$/.test(id)) break;
       const fs = ver === 4 ? (buf[p + 4] << 21) | (buf[p + 5] << 14) | (buf[p + 6] << 7) | buf[p + 7] : (buf[p + 4] << 24) | (buf[p + 5] << 16) | (buf[p + 6] << 8) | buf[p + 7];
       if (fs <= 0 || p + 10 + fs > buf.length) break;
-      if (id === 'TIT2' || id === 'TPE1' || id === 'TKEY' || id === 'TBPM') {
+      if (id === 'TIT2' || id === 'TPE1' || id === 'TKEY' || id === 'TBPM' || id === 'TCON') {
         const body = buf.subarray(p + 10, p + 10 + fs);
         const txt = dec(body[0], body.subarray(1)).replace(/\u0000+$/g, '').replace(/\u0000/g, ' / ').trim();
-        out[{ TIT2: 'title', TPE1: 'artist', TKEY: 'key', TBPM: 'bpm' }[id]] = txt;
+        out[{ TIT2: 'title', TPE1: 'artist', TKEY: 'key', TBPM: 'bpm', TCON: 'genre' }[id]] = txt;
       }
       p += 10 + fs;
     }
@@ -728,7 +728,7 @@ async function addFiles(files, opt = {}) {
       continue;
     }
     const pn = parseName(f.name);
-    const t = { id: nextId++, key, file: f, name: f.name, title: pn.title, artist: pn.artist, status: 'in coda', a: null, bpmMult: 1, hot: null, usb: opt.usb || null, dirs: [].concat(dir || []) };
+    const t = { id: nextId++, key, file: f, name: f.name, title: pn.title, artist: pn.artist, status: 'in coda', a: null, bpmMult: 1, hot: null, usb: opt.usb || null, dirs: [].concat(dir || []), added: opt.usb ? f.lastModified : (opt.added && opt.added.get(f)) || Date.now() };
     if (opt.lazy && opt.lazy.has(f)) { t.lazy = true; t.status = 'da analizzare'; }
     lib.tracks.push(t); added.push(t); known.set(key, t);
     if (!opt.restore && !opt.usb) DB.put('files', key, { file: f, added: Date.now(), dirs: t.dirs }).then(r => { if (r === null) toast('Spazio del browser pieno: il brano resta solo fino alla chiusura'); });
@@ -751,9 +751,9 @@ async function addFiles(files, opt = {}) {
 // tag, cue salvati e analisi di un brano. I brani della chiavetta fuori dalle playlist (lazy) passano di qui solo quando servono.
 async function prepTrack(t) {
   t.lazy = false;
-  readTags(t.file).then(tags => { if (tags.title) t.title = tags.title; if (tags.artist) t.artist = tags.artist; renderRow(t); });
+  readTags(t.file).then(tags => { if (tags.title) t.title = tags.title; if (tags.artist) t.artist = tags.artist; renderRow(t); return Smart.tag(t, tags); });
   const meta = await DB.get('meta', t.key);
-  if (meta) { t.bpmMult = meta.bpmMult || 1; t.hot = meta.hot || null; t.cue = meta.cue != null ? meta.cue : null; t.grid = meta.grid || null; }
+  if (meta) { t.bpmMult = meta.bpmMult || 1; t.hot = meta.hot || null; t.cue = meta.cue != null ? meta.cue : null; t.grid = meta.grid || null; if (meta.genre) Smart.outside(t, meta.genre); }
   const cached = await DB.get('ana', t.key);
   if (cached && cached.version === 8 && (cached.minBpm || 80) === +$('#bpmRange').value) { t.a = cached; t.status = 'pronto'; renderRow(t); Playlists.analyzed(t); }
   else Analyzer.enqueue(t);
@@ -768,9 +768,9 @@ async function restoreLibrary() {
   const rows = await DB.all('files');
   if (!rows || !rows.length) return;
   rows.sort((a, b) => (a.added || 0) - (b.added || 0));
-  const dirs = new Map();
-  const files = rows.map(r => { const f = r.file; if (!f) return null; const x = f.name ? f : new File([f], r.name || 'brano', { type: f.type }); dirs.set(x, r.dirs || []); return x; });
-  const added = await addFiles(files, { restore: true, dirs });
+  const dirs = new Map(), when = new Map();
+  const files = rows.map(r => { const f = r.file; if (!f) return null; const x = f.name ? f : new File([f], r.name || 'brano', { type: f.type }); dirs.set(x, r.dirs || []); when.set(x, r.added); return x; });
+  const added = await addFiles(files, { restore: true, dirs, added: when });
   if (added.length) toast(added.length + ' brani ripristinati dalla tua libreria');
 }
 function removeTrack(t) {
@@ -831,7 +831,7 @@ const Playlists = {
   // tre gruppi di origine: '' = create qui (anche m3u, VirtualDJ, storico), altrimenti "engine|CHIAVETTA"
   group(p) { return this.SRC[p.src] ? p.src + '|' + (p.dev || '') : ''; },
   own(p) { return !!p && p.path == null && !this.group(p); },
-  editable(p) { return !!p && p.path == null && !p.folder && !p.dev; },
+  editable(p) { return !!p && p.path == null && !p.folder && !p.dev && !p.smart; },
   kids(n) {
     if (n.path != null) return n.sub;
     return this.nodes().filter(x => x.parent === n.id).sort((x, y) => this.pos(x) - this.pos(y));
@@ -907,7 +907,7 @@ const Playlists = {
   },
   // copia modificabile tra le mie playlist (cartelle comprese)
   copyToOwn(n, parent = null) {
-    if (!n.folder && n.path == null && !this.kids(n).length) return this.create(n.name, n.keys, '', parent);
+    if (!n.folder && n.path == null && !this.kids(n).length) return this.create(n.name + (n.smart ? ' (copia)' : ''), this.keysOf(n), '', parent);
     const kids = this.kids(n), keys = n.path != null ? n.items.map(t => t.key) : n.keys || [];
     if (!kids.length) return this.create(n.name, keys, '', parent);
     const f = this.createFolder(n.name, parent);
@@ -917,7 +917,7 @@ const Playlists = {
   },
   addTrack(p, t) {
     if (!p || !t) return;
-    if (!this.editable(p)) { toast('È una playlist della chiavetta: copiala tra le tue per modificarla'); return; }
+    if (!this.editable(p)) { toast(p.smart ? 'Questa playlist si riempie da sola: cambia le regole' : 'È una playlist della chiavetta: copiala tra le tue per modificarla'); return; }
     if (p.keys.includes(t.key)) { toast('Già in "' + p.name + '"'); return; }
     p.keys.push(t.key); this.active = p.id; this.save(); this.renderSide(); if (lib.view === 'pl:' + p.id) { updateLibHeader(); renderLibrary(); } toast('Aggiunto a "' + p.name + '"');
   },
@@ -925,8 +925,9 @@ const Playlists = {
   move(p, t, d) { if (!this.editable(p)) return; const i = p.keys.indexOf(t.key), j = i + d; if (i < 0 || j < 0 || j >= p.keys.length) return; [p.keys[i], p.keys[j]] = [p.keys[j], p.keys[i]]; lib.order = 'pl'; lib.sort = { k: 'idx', dir: 1 }; this.save(); updateLibHeader(); renderLibrary(); },
   // chiavi dei brani: una cartella contiene i brani di tutte le sue playlist, nell'ordine in cui si vedono
   keysOf(p) {
+    if (p.smart) return Smart.keys(p);
     if (!p.folder) return p.keys;
-    const out = new Set(), walk = (n, g) => { for (const k of n.keys || []) out.add(k); if (g < 40) for (const c of this.kids(n)) walk(c, g + 1); };
+    const out = new Set(), walk = (n, g) => { for (const k of n.smart ? Smart.keys(n) : n.keys || []) out.add(k); if (g < 40) for (const c of this.kids(n)) walk(c, g + 1); };
     walk(p, 0); return [...out];
   },
   tracks(p) {
@@ -1012,8 +1013,8 @@ const Playlists = {
   rowHtml(n, depth) {
     const v = this.viewOf(n), kids = this.kids(n), op = this.open.has(v), own = this.own(n);
     const cnt = n.path != null ? this.tracks(n).length : this.keysOf(n).length;
-    return `<button data-lv="${escapeHtml(v)}" ${n.path == null && !n.folder ? `data-pl="${n.id}"` : ''} ${own ? `data-node="${n.id}" draggable="true"` : ''} ${kids.length ? `aria-expanded="${op}"` : ''} class="tn${lib.view === v ? ' on' : ''}" style="--d:${depth}" title="${escapeHtml(n.name)}">` +
-      `<span class="tw${kids.length ? '' : ' none'}"${kids.length ? ' data-tw="1"' : ''}>${kids.length ? this.IC.ch : ''}</span>${n.folder || kids.length ? this.IC.fd : this.IC.pl}<span class="tnm">${escapeHtml(n.name)}</span><span class="cnt">${cnt || ''}</span></button>` +
+    return `<button data-lv="${escapeHtml(v)}" ${n.path == null && !n.folder && !n.smart ? `data-pl="${n.id}"` : ''} ${own ? `data-node="${n.id}" draggable="true"` : ''} ${kids.length ? `aria-expanded="${op}"` : ''} class="tn${lib.view === v ? ' on' : ''}" style="--d:${depth}" title="${escapeHtml(n.name)}">` +
+      `<span class="tw${kids.length ? '' : ' none'}"${kids.length ? ' data-tw="1"' : ''}>${kids.length ? this.IC.ch : ''}</span>${n.folder || kids.length ? this.IC.fd : n.smart ? Smart.IC : this.IC.pl}<span class="tnm">${escapeHtml(n.name)}</span><span class="cnt">${cnt || ''}</span></button>` +
       (op ? kids.map(k => this.rowHtml(k, depth + 1)).join('') : '');
   },
   groupHtml(key, label, rows, depth, off, extra = '') {
@@ -1088,13 +1089,14 @@ const Playlists = {
     bar.addEventListener('click', (e) => {
       const go = e.target.closest('[data-go]'); if (go) { this.goTo(go.dataset.go); return; }
       const b = e.target.closest('[data-pla]'), a = b && b.dataset.pla, p = this.viewNode(lib.view); if (!a || !p) return;
+      if (a === 'rules') { Smart.open(p); return; }
       if (a === 'subs') { AutomixUI.pop(b, 'Cartelle e playlist qui dentro', this.kids(p).map(k => [this.viewOf(k), k.name]), null, (v) => this.goTo(v)); return; }
       if (a === 'pl' || a === 'compat') { lib.order = a; lib.sort = { k: 'idx', dir: 1 }; this._fix = this._job = null; renderLibrary(); updateLibHeader(); if (a === 'compat') this.wakeView(p); }
       else if (a === 'bpm') { sortLib('bpm'); this.wakeView(p); }
       else if (a === 'play' && this.free(p)) this.playFree();
       else if (a === 'play') this.whenOrdered(() => this.play({ name: p.name + (lib.order === 'compat' ? ' (per compatibilità)' : lib.sort.k === 'bpm' ? ` (per BPM ${lib.sort.dir > 0 ? 'crescente' : 'decrescente'})` : ''), all: p.all, fixed: this.shown(p).filter(t => !p.all || !t.lazy) }, true));
       else if (a === 'queue') this.whenOrdered(() => { const tr = this.shown(p); wake(tr); Automix.addMany(tr); toast(tr.length + ' brani in coda Automix'); });
-      else if (a === 'copy') { const n = this.copyToOwn(p); this.reveal(n); setLibView(this.viewOf(n)); this.renderSide(); toast('Copiata tra le tue playlist: ora puoi modificarla'); }
+      else if (a === 'copy') { const n = this.copyToOwn(p); this.reveal(n); setLibView(this.viewOf(n)); this.renderSide(); toast(p.smart ? 'Copia fissa creata: questa non cambia da sola' : 'Copiata tra le tue playlist: ora puoi modificarla'); }
       else if (a === 'del') { if (b.dataset.sure) this.remove(p); else { b.dataset.sure = 1; b.textContent = 'Conferma'; } }
     });
     bar.addEventListener('dblclick', (e) => {
@@ -1169,7 +1171,7 @@ function updateLibHeader() {
   if (!p || (p.all && !lib.tracks.length)) { bar.hidden = true; return; }
   const trail = Playlists.trail(p), kids = Playlists.kids(p), miss = Playlists.missing(p), tr = Playlists.tracks(p), compat = lib.order === 'compat';
   const grp = p.path != null ? (p.dev || 'PC') + ' › Cartelle' : Playlists.group(p) ? (p.dev ? p.dev + ' › ' : '') + Playlists.SRC[p.src] : '';
-  const can = !p.all && p.path == null && !p.dev, auto = Playlists.free(p), bpm = !compat && lib.sort.k === 'bpm', wait = compat || ANA_SORT.has(lib.sort.k) ? Playlists.waiting(tr, p) : 0, busy = compat && !!Playlists._job;
+  const can = !p.all && p.path == null && !p.dev, auto = Playlists.free(p), bpm = !compat && lib.sort.k === 'bpm', wait = compat || ANA_SORT.has(lib.sort.k) ? Playlists.waiting(tr, p) : p.smart ? Smart.waiting(p.smart) : 0, busy = compat && !!Playlists._job;
   const sorted = !compat && lib.sort.k !== 'idx';
   // tutto su una riga insieme alla ricerca: il posto serve ai brani. Il percorso completo sta nel titolo e la freccia torna alla cartella sopra
   const up = trail[trail.length - 2], svg = AutomixUI.svg, path = [grp, ...trail.map(n => n.name)].filter(Boolean).join(' › ');
@@ -1182,7 +1184,8 @@ function updateLibHeader() {
     '<div class="plact">' +
     (tr.length > 1 ? `<div class="seg mini"${p.all ? '' : ' title="La tabella mostra i brani nell\'ordine in cui li suona l\'Automix"'}><button data-pla="pl" class="${!compat && !sorted ? 'on' : ''}"${p.all ? ' title="L\'Automix sceglie da solo ogni brano: BPM vicino e tonalità adatta. L\'ordine della tabella non conta">Automatico' : `>Ordine<span class="lg"> ${p.folder ? 'originale' : 'playlist'}</span>`}</button><button data-pla="compat" class="${compat ? 'on' : ''}"><span class="lg">Per </span>compatibilità</button><button data-pla="bpm" class="${bpm ? 'on' : ''}" title="Dal più lento al più veloce, per aprire la pista e salire. Ripremi per invertire"><span class="lg">Per </span>BPM ${bpm && lib.sort.dir < 0 ? '↓' : '↑'}</button></div><button data-pla="play" title="Avvia Automix: ${auto ? 'sceglie da solo i brani in tutta la libreria' : 'suona i brani dall\'1 in poi, nell\'ordine che vedi qui sotto'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg><span><span class="lg">Avvia </span>Automix</span></button>` : '') +
     (tr.length && !p.all ? ib('queue', 'Metti tutti in coda all\'Automix', 'M4 7h16M4 12h9M4 17h9M18 12v8M14 16h8') : '') +
-    (p.dev || p.path != null ? ib('copy', 'Copia tra le mie playlist, per poterla modificare', 'M9 9h11v11H9zM5 15H4V4h11v1') : '') +
+    (p.smart ? ib('rules', 'Cambia le regole: ' + Smart.about(p.smart), 'M4 8h8M17 8h3M4 16h3M12 16h8M14.5 5.5v5M9.5 13.5v5') : '') +
+    (p.dev || p.path != null || p.smart ? ib('copy', p.smart ? 'Fai una copia fissa con i brani di adesso' : 'Copia tra le mie playlist, per poterla modificare', 'M9 9h11v11H9zM5 15H4V4h11v1') : '') +
     (can ? ib('del', p.folder && Playlists.own(p) ? 'Elimina la cartella: le playlist dentro restano' : 'Elimina la playlist: i brani restano in libreria', 'M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13') : '') + '</div>';
 }
 function setLibView(v) {
@@ -1220,6 +1223,7 @@ const Rekordbox = {
       t.rb = info;
       if (info.title && t.title === parseName(t.name).title) t.title = info.title;
       if (info.artist && !t.artist) t.artist = info.artist;
+      Smart.outside(t, el.getAttribute('Genre'));
       // hot cue A–D di rekordbox → hot cue 1–4
       const hot = (t.hot || [null, null, null, null]).slice();
       for (const pm of el.querySelectorAll('POSITION_MARK')) {
@@ -1319,7 +1323,7 @@ const DJImport = {
       const t = by.get(this.base(s.getAttribute('FilePath'))); if (!t) continue;
       matched++;
       const tg = s.querySelector('Tags');
-      if (tg) { const ti = tg.getAttribute('Title'), ar = tg.getAttribute('Author'); if (ti && t.title === parseName(t.name).title) t.title = ti; if (ar && !t.artist) t.artist = ar; }
+      if (tg) { const ti = tg.getAttribute('Title'), ar = tg.getAttribute('Author'); if (ti && t.title === parseName(t.name).title) t.title = ti; if (ar && !t.artist) t.artist = ar; if (Smart.outside(t, tg.getAttribute('Genre'))) saveTrackMeta(t); }
       const sec = [];
       for (const p of s.querySelectorAll('Poi')) { if ((p.getAttribute('Type') || 'cue') !== 'cue' && p.getAttribute('Type') !== null) continue; const n = parseInt(p.getAttribute('Num') || '0', 10); const pos = parseFloat(p.getAttribute('Pos')); if (n >= 1 && n <= 4 && isFinite(pos)) sec[n - 1] = pos; }
       cues += this.cue(t, sec); renderRow(t);
@@ -1363,7 +1367,7 @@ const DJImport = {
     return { msg: `Serato: ${n} crate, ${found}/${tot} brani` };
   }
 };
-function saveTrackMeta(t) { DB.put('meta', t.key, { bpmMult: t.bpmMult || 1, hot: t.hot || null, cue: t.cue != null ? t.cue : null, grid: t.grid || null }); }
+function saveTrackMeta(t) { DB.put('meta', t.key, { bpmMult: t.bpmMult || 1, hot: t.hot || null, cue: t.cue != null ? t.cue : null, grid: t.grid || null, genre: t.gx || undefined }); Smart.soon(); }
 function refreshGrid(t) { for (const d of [decks.A, decks.B]) if (d.track === t) d.regrid(); }
 // ---------- Engine DJ (Denon): database m.db (SQLite) letto direttamente, senza librerie ----------
 // Lettore SQLite minimo in sola lettura: pagine b-tree delle tabelle, record, pagine di overflow.
@@ -1457,7 +1461,7 @@ const EngineDJ = {
       const name = DJImport.base(r.filename || r.path), t = find('Engine Library/' + (r.path || ''), name), key = DJImport.key(t, name); eng.set(r.id, key);
       if (r.originDatabaseUuid) orig.set(r.originDatabaseUuid + '|' + r.originTrackId, key);
       if (!t) continue; matched++;
-      if (r.title && t.title === parseName(t.name).title) t.title = r.title; if (r.artist && !t.artist) t.artist = r.artist;
+      if (r.title && t.title === parseName(t.name).title) t.title = r.title; if (r.artist && !t.artist) t.artist = r.artist; if (Smart.outside(t, r.genre)) saveTrackMeta(t);
       const p = perf.get(r.id) || r; // Engine 2/3: tabella a parte; Engine 1.x: colonne nella stessa tabella
       const sr = this.sr(await this.unz(p.trackData)) || r.sampleRate || 44100;
       const c = this.cues(await this.unz(p.quickCues), sr);
@@ -1597,7 +1601,7 @@ const Analyzer = {
       DB.put('ana', t.key, r);
       for (const d of [decks.A, decks.B]) if (d.track === t) { d.regrid(); d.prep(); }
     } catch (e) { console.error(e); t.status = 'errore'; }
-    this._done = (this._done || 0) + 1; renderRow(t); Playlists.analyzed(t); SetPath.later(); updateCounts(); Mashup.refreshIfFollowing();
+    this._done = (this._done || 0) + 1; renderRow(t); Playlists.analyzed(t); Smart.soon(); SetPath.later(); updateCounts(); Mashup.refreshIfFollowing();
   }
 };
 function updateAnaStatus() {
@@ -3658,7 +3662,7 @@ const Usb = {
 const SetHistory = {
   data: [], MIN: 20, GAP: 3 * 3600e3, _t: 0,
   TRASH: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
-  async load() { try { const d = await DB.get('meta', '__history'); if (Array.isArray(d)) this.data = d; } catch (e) { } },
+  async load() { try { const d = await DB.get('meta', '__history'); if (Array.isArray(d)) this.data = d; Smart.soon(); } catch (e) { } },
   save() { this.data = this.data.slice(-80); DB.put('meta', '__history', this.data); },
   cur(make) {
     const s = this.data[this.data.length - 1], now = Date.now();
@@ -3680,7 +3684,7 @@ const SetHistory = {
   log(d, at) {
     const t = d.track, s = this.cur(true), v = trackView(t);
     s.items.push({ at: Math.round(at), key: t.key, name: t.name, title: t.title || parseName(t.name).title, artist: t.artist || '', bpm: v ? Math.round(v.bpm) : 0, tone: v && v.key ? (v.key.camelot || v.key.name || String(v.key)) : '', deck: d.id, auto: !!Automix.on, sw: d._sw && d._sw.b.key === t.key ? { a: d._sw.a.key, how: d._sw.how } : undefined });
-    s.end = Date.now(); this.save(); if (!$('#history').hidden) this.render();
+    s.end = Date.now(); this.save(); Smart.soon(); if (!$('#history').hidden) this.render();
   },
   recStart() { const s = this.cur(true); s.rec.push({ start: Date.now(), dur: 0, name: '' }); s.end = Date.now(); this.save(); },
   recStop(name) { const s = this.cur(false); const r = s && s.rec[s.rec.length - 1]; if (r && !r.dur) { r.dur = Math.round((Date.now() - r.start) / 1000); r.name = name; this.save(); } },
@@ -3867,7 +3871,7 @@ function init() {
   Votes.load(); SetMemory.load(); $('#amLearn').checked = SetMemory.on; $('#amLearn').onchange = (e) => { SetMemory.on = e.target.checked; localStorage.setItem('mmLearn', SetMemory.on ? '1' : '0'); };
   document.addEventListener('click', (e) => { if (e.target.id === 'stLearnExp') SetMemory.exportLog(); });
   $('#amLearnInfo').onclick = (e) => { e.preventDefault(); if (!SetMemory.data.n) return; const n = Date.now(); if (n - (SetMemory._rc || 0) < 3000) { SetMemory._rc = 0; SetMemory.reset(); } else { SetMemory._rc = n; toast('Clicca di nuovo per dimenticare lo stile imparato'); } };
-  Settings.init(); SetHistory.bind(); Usb.init();
+  Settings.init(); Smart.init(); SetHistory.bind(); Usb.init();
   { const q = $('#quantize'), setQ = (on) => { q.checked = on; q.classList.toggle('on', on); q.setAttribute('aria-pressed', on); localStorage.setItem('mmQuantize', on ? '1' : '0'); }; setQ(localStorage.getItem('mmQuantize') !== '0'); q.onclick = () => setQ(!q.checked); }
   $('#coachBtn').classList.toggle('on', Coach.on); $('#coachBtn').onclick = () => Coach.toggle();
   $('#helpClose').onclick = () => $('#help').hidden = true;
@@ -3916,7 +3920,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { Votes, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Smart, Votes, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; for (const x of [decks.A, decks.B]) x.el.classList.toggle('focus', x === d); }

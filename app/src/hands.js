@@ -27,16 +27,18 @@ const Cover = {
     }
     return null;
   },
-  async flac(f) {
+  // blocco dei metadati FLAC: 6 = immagine, gli altri tornano interi (4 = scritte come titolo e genere)
+  async flac(f, want = 6) {
     let p = 4;
     for (let k = 0; k < 64 && p < f.size; k++) {
       const h = await this.bytes(f, p, p + 4), n = (h[1] << 16) | (h[2] << 8) | h[3];
-      if ((h[0] & 127) === 6) { const b = await this.bytes(f, p + 4, p + 4 + n); let o = 4; o += 4 + this.u32(b, o); o += 4 + this.u32(b, o); o += 16; return b.subarray(o + 4, o + 4 + this.u32(b, o)); }
+      if (want !== 6 && (h[0] & 127) === want) return this.bytes(f, p + 4, p + 4 + n);
+      if (want === 6 && (h[0] & 127) === 6) { const b = await this.bytes(f, p + 4, p + 4 + n); let o = 4; o += 4 + this.u32(b, o); o += 4 + this.u32(b, o); o += 16; return b.subarray(o + 4, o + 4 + this.u32(b, o)); }
       if (h[0] & 128) break; p += 4 + n;
     }
     return null;
   },
-  async mp4(f) {
+  async mp4(f, atom = 'covr') {
     const find = async (s, e, path) => {
       while (s + 8 <= e) {
         const h = await this.bytes(f, s, s + 16); let n = this.u32(h, 0), hl = 8; if (n === 1) { n = this.u32(h, 8) * 4294967296 + this.u32(h, 12); hl = 16; } if (!n) n = e - s; if (n < 8) return null;
@@ -45,14 +47,14 @@ const Cover = {
       }
       return null;
     };
-    const r = await find(0, f.size, ['moov', 'udta', 'meta', 'ilst', 'covr', 'data']);
+    const r = await find(0, f.size, ['moov', 'udta', 'meta', 'ilst', atom, 'data']);
     return r ? this.bytes(f, r[0] + 8, r[1]) : null;
   },
-  async chunks(f, le) {
+  async chunks(f, le, use = (p) => this.id3(f, p)) {
     let p = 12;
     for (let k = 0; k < 64 && p + 8 < f.size; k++) {
       const h = await this.bytes(f, p, p + 8), n = le ? (h[4] | (h[5] << 8) | (h[6] << 16) | (h[7] << 24)) >>> 0 : this.u32(h, 4);
-      if (/^id3 $/i.test(this.str(h, 0, 4))) return this.id3(f, p + 8);
+      if (/^id3 $/i.test(this.str(h, 0, 4))) return use(p + 8);
       p += 8 + n + (n & 1);
     }
     return null;

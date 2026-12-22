@@ -277,3 +277,55 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
   #libBody td{height:30px;padding-top:1px;padding-bottom:1px}
   #libBody .cov{width:24px;height:24px}
 }
+
+/* ---------- playlist intelligenti (smart.js): finestra delle regole ---------- */
+.sm-ic .st{transform-origin:17px 12px;transition:transform .55s cubic-bezier(.34,1.45,.5,1)}
+#smNew:hover .st{transform:rotate(60deg)}
+.sm{display:flex;flex-direction:column;width:min(600px,94vw);max-height:92vh;border-radius:20px;background:#101217;box-shadow:0 40px 100px -30px #000,inset 0 0 0 1px rgba(255,255,255,.08);font-family:var(--num);font-stretch:92%;font-size:14px;overflow:hidden;animation:smIn .42s cubic-bezier(.16,1,.3,1)}
+.sm button,.sm input{font-family:inherit;font-stretch:inherit}
+.sm-ov{transition:opacity .18s}.sm-ov.bye{opacity:0;pointer-events:none}.sm-ov.bye .sm{transform:scale(.97);transition:transform .18s}
+@keyframes smIn{from{opacity:0;transform:translateY(18px) scale(.97)}}
+.sm header{display:flex;align-items:center;gap:13px;height:auto;min-height:0;flex:none;border:0;background:none;padding:18px 20px 14px 24px}
+.sm-star{flex:none;width:28px;height:28px;transition:transform .55s cubic-bezier(.34,1.45,.5,1)}
+.sm header .sm-name{flex:1;min-width:0;height:40px;padding:0 10px;margin-left:-6px;border:0;border-radius:9px;background:none;color:var(--text);font-size:26px;font-weight:800;font-stretch:70%;text-overflow:ellipsis;outline:0;transition:background .2s}
+.sm header .sm-name:hover,.sm header .sm-name:focus{background:#0a0b0f}.sm-name::placeholder{color:var(--text);opacity:.62}
+.sm .xclose{flex:none}
+.sm-body{padding:0 24px;overflow:auto;min-height:0}
+.sm-body>*{padding:15px 0;border-top:1px solid var(--line)}.sm footer{flex:none}
+.sm-k{color:var(--dim);font-weight:600}
+.sm-h{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:10px}
+.sm-v{font-size:22px;line-height:1;font-weight:750;font-stretch:74%;font-variant-numeric:tabular-nums;color:var(--faint);transition:color .25s}.sm-v.on{color:var(--text)}
+.sm-gen{display:flex;flex-wrap:wrap;gap:7px;max-height:148px;overflow:auto}.sm-gen .hint{margin:0;font-size:13.5px}
+.sm-g{display:flex;align-items:center;gap:7px;height:34px;padding:0 13px;border:0;border-radius:9px;background:#1a1d24;color:var(--dim);font-size:14px;font-weight:600;transition:background .22s,color .22s,transform .3s cubic-bezier(.34,1.45,.5,1)}
+.sm-g small{font-size:12.5px;font-weight:550;color:var(--faint);font-variant-numeric:tabular-nums;transition:color .22s}
+.sm-g:hover{background:#22262f;color:var(--text)}.sm-g:active{transform:scale(.94)}
+.sm-g.on{background:var(--text);color:#0b0c10}.sm-g.on small{color:#565b66}.sm-g.more{background:none}
+.sm-hist{display:flex;align-items:flex-end;height:62px;margin:0 6px;cursor:pointer;touch-action:none}
+.sm-hist i{flex:1;height:100%;margin:0 .75px;border-radius:1.5px 1.5px 0 0;background:var(--text);opacity:.2;transform:scaleY(.03);transform-origin:50% 100%;transition:transform .45s cubic-bezier(.34,1.3,.5,1),opacity .2s}
+.sm-hist i.in{opacity:.9}
+.sm-rng{position:relative;height:24px}
+.sm-rng::before,.sm-rng i{content:"";position:absolute;left:10px;right:10px;top:10px;height:4px;border-radius:2px;background:rgba(255,255,255,.1)}
+.sm-rng i{background:var(--text);border-radius:0;transform-origin:0 50%}
+.sm-rng input[type=range]{position:absolute;inset:0;width:100%;height:24px;margin:0;z-index:2;pointer-events:none;background:none}
+.sm-rng input[type=range]::-webkit-slider-runnable-track{background:none}.sm-rng input[type=range]::-moz-range-track{background:none}
+.sm-rng input[type=range]::-webkit-slider-thumb{pointer-events:auto;width:20px;height:20px;margin-top:-8px;box-shadow:0 1px 4px rgba(0,0,0,.6),0 0 0 4px #101217}
+.sm-rng input[type=range]::-moz-range-thumb{pointer-events:auto;width:20px;height:20px}
+.sm-rng input[type=range]:focus-visible{outline:0}.sm-rng input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px #101217,0 0 0 5px rgba(255,255,255,.6)}
+.sm-row{display:flex;align-items:center;gap:14px}.sm-row+.sm-row{border-top:0;padding-top:0}
+.sm-row .sm-k{flex:0 0 146px}
+.sm .am-seg{height:36px}.sm .am-seg button{flex:1 1 auto;min-width:0;height:30px;padding:0 6px;border:0;border-radius:7px;background:transparent;font-size:13.5px;font-weight:600;color:var(--dim);white-space:nowrap;transition:color .2s,transform .12s var(--ease)}
+.sm .am-seg button:hover,.sm .am-seg button.on{color:#fff}
+.sm footer{display:flex;align-items:center;min-height:76px;padding:14px 24px 16px;border-top:1px solid var(--line);background:#0c0e12}
+.sm-cov{position:relative;flex:none;height:40px;width:0;transition:width .38s cubic-bezier(.16,1,.3,1)}
+.sm-cov>span{position:absolute;left:0;top:0;transition:transform .42s cubic-bezier(.34,1.45,.5,1)}
+.sm-cov .cov{display:block;width:40px;height:40px;margin:0;border-radius:7px;box-shadow:0 0 0 2px #0c0e12}
+.sm-n{flex:1;min-width:0;padding:0 14px}.sm-cov[style*="width: 0"]+.sm-n{padding-left:0}
+.sm-n b{display:block;height:25px;overflow:hidden;font-size:21px;line-height:25px;font-weight:800;font-stretch:72%;font-variant-numeric:tabular-nums}.sm-n.off b{display:none}
+.sm-n b span{display:block}.sm-n b .up{animation:smUp .36s cubic-bezier(.16,1,.3,1)}.sm-n b .dn{animation:smDn .36s cubic-bezier(.16,1,.3,1)}
+@keyframes smUp{from{opacity:0;transform:translateY(16px)}}@keyframes smDn{from{opacity:0;transform:translateY(-16px)}}
+.sm-n small{display:block;color:var(--dim);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sm footer .primary{flex:none;height:44px;padding:0 20px;border-radius:12px;font-size:16px;font-weight:750;font-stretch:80%;transition:opacity .25s,transform .12s var(--ease)}.sm footer .primary:active{transform:scale(.97)}
+.sm footer .primary:disabled{opacity:.28;cursor:default}
+.sm button:focus-visible{outline:2px solid rgba(255,255,255,.55);outline-offset:2px}
+@media (max-width:560px){.sm header{padding:16px 16px 12px 18px}.sm-body{padding:0 18px}.sm-row{flex-direction:column;align-items:stretch;gap:9px}.sm-row+.sm-row{padding-top:0}.sm-row .sm-k{flex:none}.sm .am-seg{flex:none}.sm .am-seg button{padding:0 3px;font-size:13px}.sm footer{padding:12px 18px 14px}.sm-cov{display:none}.sm-n{padding-left:0}}
+@media (max-height:620px){.sm header{padding-top:12px;padding-bottom:8px}.sm-body>*{padding:10px 0}.sm-hist{height:40px}.sm footer{min-height:0;padding-top:10px;padding-bottom:10px}}
