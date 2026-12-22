@@ -80,12 +80,28 @@ const DIR = process.argv[2] || '/tmp/sim', PORT = 8790 + Math.floor(Math.random(
   // switch ora: tieni premuto
   ok(await waitSt(() => __remote.S.am.plan && !__remote.S.am.tr, 8000), 'piano pronto per lo switch');
   await ph.evaluate(() => document.querySelector('#now').scrollIntoView({ block: 'center' })); await sleep(100); const nowBtn = await ph.$('#now'); const nb = await nowBtn.boundingBox();
+  // registro, fotogramma per fotogramma, di quello che mostra il pulsante
+  const rec = () => ph.evaluate(() => { const L = window.__log = []; const f = () => { if (window.__log !== L) return; const g = __remote.gear || {}, b = document.querySelector('#now'); L.push({ col: +b.style.getPropertyValue('--p') > .98 || /armed|mix/.test(b.className), t: document.querySelector('#nowT').textContent, s: document.querySelector('#nowSub').textContent, mix: document.querySelector('#now').classList.contains('mix'), v: g.vel || 0, a: g.ang || 0, n: g.n || 0 }); requestAnimationFrame(f); }; f(); });
+  const log = () => ph.evaluate(() => { const l = window.__log; window.__log = null; return l; });
+  // il computer dice di no: il pulsante torna com'era
+  await pc.evaluate(() => { window.__p = __dj.Automix.plan; __dj.Automix.plan = null; });
+  await ph.touchscreen.touchStart(nb.x + nb.width / 2, nb.y + nb.height / 2); await sleep(700); await ph.touchscreen.touchEnd();
+  await sleep(900); ok(await ph.evaluate(() => document.querySelector('#nowT').textContent === 'Switch ora'), 'switch rifiutato: il pulsante torna normale');
+  await pc.evaluate(() => { if (!__dj.Automix.plan) __dj.Automix.plan = window.__p; }); await waitSt(() => __remote.S.am.plan, 4000);
   await ph.touchscreen.touchStart(nb.x + nb.width / 2, nb.y + nb.height / 2); await sleep(250); await ph.touchscreen.touchEnd();
   await sleep(600); ok(!(await pc.evaluate(() => !!__dj.Automix.trans)), 'tocco breve: nessuno switch');
+  await rec();
   await ph.touchscreen.touchStart(nb.x + nb.width / 2, nb.y + nb.height / 2); await sleep(700); await ph.touchscreen.touchEnd();
   ok(await pc.waitForFunction(() => !!__dj.Automix.trans, { timeout: 5000, polling: 100 }).then(() => true).catch(() => false), 'tieni premuto: switch partito');
   ok(await waitSt(() => !!__remote.S.am.tr, 3000), 'il telefono vede la transizione');
+  await ph.waitForFunction(() => document.querySelector('#now').classList.contains('mix') && !(__remote.S.am.tr && __remote.S.am.tr.wait > 0), { timeout: 30000 }).catch(() => {});
   await sleep(1500); await ph.screenshot({ path: '/tmp/rem_phone_trans.png' });
+  {
+    const l = await log(), i = l.findIndex((x) => x.col), after = l.slice(i), secs = after.map((x) => /tra (\d+) s/.exec(x.s)).filter(Boolean).map((m) => +m[1]);
+    ok(i > 0 && after.every((x) => x.col) && after[after.length - 1].mix, `dal gesto al mix il pulsante resta colorato, non torna mai indietro (${after.filter((x) => !x.col).length} fotogrammi bianchi su ${after.length})`);
+    ok(l.every((x, k) => !k || x.a >= l[k - 1].a - .01) && Math.max(...l.map((x) => x.v)) > 900 && Math.max(...l.slice(0, i).map((x) => x.n)) > 0, `asterisco: gira solo in avanti, accelera (max ${Math.round(Math.max(...l.map((x) => x.v)))} gradi/s) e fuma già mentre si tiene`);
+    ok(secs.length && secs.every((x, k) => !k || x <= secs[k - 1]), 'conto alla rovescia: scende sempre, da ' + secs[0] + ' s');
+  }
   // deck in onda non si sostituisce
   const air = await pc.evaluate(() => __dj.Automix.lead.id);
   const r = await ph.evaluate((d, id) => new Promise((res) => { const C = __remote.C, host = [...C.peers.keys()][0]; const o = C.opts.onMsg; C.opts.onMsg = (ev, p, f, v) => { if (ev === 'ack' && p.rid === 'zz') res(p); o(ev, p, f, v); }; C.send('cmd', { c: 'load', d, id, rid: 'zz' }, host); }), air, ids[3]);
