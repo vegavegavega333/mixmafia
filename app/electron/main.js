@@ -105,8 +105,10 @@ function pollDrives(quiet) {
 app.whenReady().then(() => {
   // console DJ: consente l'accesso MIDI senza chiedere ogni volta (e i pulsanti "Copia": codice della jam, link, scaletta)
   const allow = new Set(['midi', 'midiSysex', 'clipboard-sanitized-write']);
-  session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(allow.has(perm)));
-  session.defaultSession.setPermissionCheckHandler((wc, perm) => allow.has(perm));
+  // cuffia: scegliere un'uscita audio e leggerne il nome (il browser lo lega al permesso audio), solo per l'app e mai per la videocamera
+  const sound = (wc, perm, d) => !!wc && wc.getURL().startsWith('file:') && (perm === 'speaker-selection' || (perm === 'media' && (d.mediaTypes ? d.mediaTypes.length > 0 && d.mediaTypes.every((x) => x === 'audio') : d.mediaType === 'audio')));
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb, d) => cb(allow.has(perm) || sound(wc, perm, d || {})));
+  session.defaultSession.setPermissionCheckHandler((wc, perm, origin, d) => allow.has(perm) || sound(wc, perm, d || {}));
   firstScan = pollDrives(true); setInterval(pollDrives, 3000);
   createWindow();
   setupUpdates();

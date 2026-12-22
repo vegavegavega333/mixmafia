@@ -17,7 +17,7 @@ function rig(name, saved) {
     $: (s) => (s === '#xfader' ? xf : null), $$: () => [], toast: (t) => log.push('toast:' + t), escapeHtml: String, clamp: (v, a, b) => Math.max(a, Math.min(b, v)), resumeAudio() { }, updateDeckUI() { }, updateDeckLive() { },
     mixerSet: (id, k, v) => { mixerState[id][k] = v; }, setXfader: (v) => { xf.value = v; }, DB: { get: async () => saved || null, put: async (s, k, v) => { env.saved = v; } },
     navigator: { requestMIDIAccess: async () => acc }, document: { }, window: {}, addEventListener() { } };
-  vm.createContext(env); vm.runInContext(R('midi-presets.js') + '\n' + R('midi.js') + '\nthis.Midi=Midi;this.MIDI_PRESETS=MIDI_PRESETS;', env);
+  env.Phones = { cue: { A: false, B: false }, toggle(d) { this.cue[d] = !this.cue[d]; } }; vm.createContext(env); vm.runInContext(R('midi-presets.js') + '\n' + R('midi.js') + '\nthis.Midi=Midi;this.MIDI_PRESETS=MIDI_PRESETS;', env);
   return { env, decks, mixerState, xf, log, sent, acc, inp, Midi: env.Midi, send: (...b) => inp.onmidimessage({ data: new Uint8Array(b) }) };
 }
 (async () => {
@@ -93,12 +93,12 @@ function rig(name, saved) {
       sweep(0xB0 | ch, 8, true); for (const n of [16, 17, 18, 19, 20]) sweep(0xB0 | ch, n);
       M.guideGo(1); // niente filtro
       for (const n of [32, 33, 34, 35]) { j.send(0x90 | ch, n, 127); j.send(0x90 | ch, n, 0); }
-      M.guideGo(1); M.guideGo(1);
+      M.guideGo(1); M.guideGo(1); j.send(0x90 | ch, 36, 127); j.send(0x90 | ch, 36, 0); // niente loop e carica, poi la cuffia
     }
     ok(kind + ': resta il crossfader', M.learn && M.learn.a === 'xf', M.learn && M.learn.a); sweep(0xB0, 60);
     ok(kind + ': finita', !M.guide && !M.learn);
     const g = (k) => M.maps.get('L:PRIME 2 finta|' + k) || {};
-    ok(kind + ': comandi giusti', g('144|1').a === 'play' && g('145|2').a === 'cue' && g('145|2').d === 'B' && g('176|8').a === 'rate' && g('176|16').a === 'fader' && g('176|20').a === 'low' && g('144|35').a === 'hot4' && g('144|40').a === 'touch' && g('176|60').a === 'xf' && !g('176|40').a, [...M.maps].map(([k, m]) => k.split('|').slice(1).join('/') + '=' + m.a + (m.d || '')).join(' '));
+    ok(kind + ': comandi giusti', g('144|1').a === 'play' && g('145|2').a === 'cue' && g('145|2').d === 'B' && g('176|8').a === 'rate' && g('176|16').a === 'fader' && g('176|20').a === 'low' && g('144|35').a === 'hot4' && g('144|40').a === 'touch' && g('145|36').a === 'pfl' && g('145|36').d === 'B' && g('176|60').a === 'xf' && !g('176|40').a, [...M.maps].map(([k, m]) => k.split('|').slice(1).join('/') + '=' + m.a + (m.d || '')).join(' '));
     let sum = 0; M.jog = (d, x) => { sum += x * (d.id === 'A' ? 1 : -1000); }; const tpr = M.turn['PRIME 2 finta'];
     await spin(0, 1); const fw = sum / tpr; sum = 0; await spin(0, -1); const bw = sum / tpr;
     ok(kind + ': un giro avanti e uno indietro', Math.abs(fw - 1) < 0.08 && Math.abs(bw + 1) < 0.08, fw.toFixed(3) + ' ' + bw.toFixed(3));
