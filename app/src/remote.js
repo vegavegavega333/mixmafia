@@ -92,7 +92,7 @@ const LINK_ICONS = {
 
 const Remote = {
   K: { room: 'mm_remote_room', on: 'mm_remote_on' },
-  C: null, room: null, phones: [], sig: '', lastFull: 0, timer: null, link: 'offline',
+  C: null, room: null, phones: [], seen: new Set(), sig: '', lastFull: 0, timer: null, link: 'offline',
   get on() { return !!this.C; },
   url() { return linkSite() + '/t#' + this.room; },
   start(fresh) {
@@ -100,8 +100,13 @@ const Remote = {
     this.room = (!fresh && localStorage.getItem(this.K.room)) || MMLink.rid(22);
     localStorage.setItem(this.K.room, this.room); localStorage.setItem(this.K.on, '1');
     this.C = MMLink.join({
-      topic: 'mmr-' + this.room, role: 'host', meta: { dev: 'pc', name: Profile.get().name || 'MixMafia' },
-      onPeers: (l) => { const was = this.phones.length; this.phones = l.filter((p) => p.dev === 'phone'); if (this.phones.length > was) { toast('Telefono collegato come telecomando'); this.push(true); } Connect.render(); },
+      topic: 'mmr-' + this.room, role: 'host', hold: true, meta: { dev: 'pc', name: Profile.get().name || 'MixMafia' },
+      onPeers: (l) => { 
+        const was = this.phones.length; this.phones = l.filter((p) => p.dev === 'phone');
+        // l'avviso solo la prima volta: un telefono che va alla home e torna è sempre lo stesso
+        for (const p of this.phones) if (!this.seen.has(p.did || p.id)) { this.seen.add(p.did || p.id); toast('Telefono collegato come telecomando'); }
+        if (this.phones.length > was) this.push(true); Connect.render();
+      },
       onLink: (s) => { this.link = s; Connect.render(); },
       onMsg: (ev, p, from) => this.onMsg(ev, p, from),
     });
@@ -147,10 +152,30 @@ const Remote = {
     this.sig = sig; this.lastFull = nowMs;
     this.C.send('state', s);
   },
+  // copertina e forma d'onda di un brano, chieste dal telefono una volta sola per brano
+  async art(p, from) {
+    const t = byId(p.id); if (!t) return;
+    const out = { id: p.id, big: !!p.big, img: '', wave: null }, S = p.big ? 240 : 96;
+    try {
+      const u = await Cover.get(t);
+      if (u) {
+        const im = await createImageBitmap(await (await fetch(u)).blob()), c = document.createElement('canvas'); c.width = c.height = S;
+        const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, S, S); im.close(); out.img = c.toDataURL('image/jpeg', 0.8);
+      }
+    } catch (e) { /* senza copertina il telefono mostra l'asterisco */ }
+    const w = p.big && t.a && t.a.wave;
+    if (w) {
+      const N = 120, n = w.low.length, v = new Array(N).fill(0);
+      // media e non picco: un brano compresso con i picchi sarebbe un muro piatto
+      for (let i = 0; i < N; i++) { const a = Math.floor(i * n / N), b = Math.max(a + 1, Math.floor((i + 1) * n / N)); let s = 0; for (let f = a; f < b; f++) s += w.low[f] * 0.5 + w.mid[f] * 0.35 + w.high[f] * 0.15; v[i] = s / (b - a); }
+      const max = Math.max(...v, 1e-6); out.wave = v.map((x) => Math.round(x / max * 100));
+    }
+    this.C && this.C.send('art', out, from);
+  },
   hello(to) {
     const sw = $$('#amSwitch option').filter((o) => !o.hidden).map((o) => [o.value, o.textContent]);
-    this.C.send('hello', { sw, colors: Settings.colors(), name: Profile.get().name }, to);
-    this.push(true);
+    this.C.send('hello', { sw, colors: Settings.colors(), name: Profile.get().name, art: 1 }, to);
+    if (ctx) this.C.send('state', this.state(), to);   // a lui comunque, anche se l'elenco dei telefoni non è ancora aggiornato
   },
   // ---------- comandi dal telefono ----------
   find(q, n = 40) {
@@ -167,6 +192,7 @@ const Remote = {
   async onMsg(ev, p, from) {
     if (ev === 'hi') return this.hello(from);
     if (ev === 'find') return this.C.send('found', { q: p.q || '', list: this.find(p.q) }, from);
+    if (ev === 'art') return p && this.art(p, from);
     if (ev !== 'cmd' || !p || typeof p.c !== 'string') return;
     let ok = true, msg = '';
     const tr = (id) => byId(id);

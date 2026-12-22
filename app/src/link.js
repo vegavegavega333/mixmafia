@@ -12,30 +12,51 @@
   const rid = (n = 16) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return Array.from(b, (x) => 'abcdefghijkmnpqrstuvwxyz23456789'[x & 31]).join(''); };
 
   // ---------- socket condiviso (protocollo Phoenix di Supabase Realtime) ----------
-  let ws = null, wsOpen = false, ref = 1, hb = null, retry = 0, retryT = null;
+  let ws = null, wsOpen = false, ref = 1, hb = null, retry = 0, retryT = null, heard = 0, asked = 0, bornAt = 0;
   const chans = new Set();
   function rtUrl() {
     let u = RT_URL; try { u = localStorage.getItem('mm_rt') || RT_URL; } catch (e) { }
     return u + (u.includes('?') ? '&' : '?') + 'apikey=' + ANON + '&vsn=1.0.0';
   }
   function raw(m) { if (ws && wsOpen && ws.readyState === 1) { ws.send(JSON.stringify(m)); return true; } return false; }
+  // chiede al server se c'è ancora. Un telefono che si addormenta può lasciare un collegamento "aperto" ma morto, che da solo non si chiude mai
+  function beat() { asked = Date.now(); raw({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(ref++) }); }
+  // butta il collegamento morto senza aspettare che se ne accorga il sistema, e ne apre subito un altro
+  function renew() {
+    const w = ws; ws = null; wsOpen = false; clearInterval(hb); clearTimeout(retryT); retry = 0;
+    if (w) { w.onopen = w.onmessage = w.onclose = w.onerror = null; try { w.close(); } catch (e) { } for (const c of chans) c._down(); }
+    if (chans.size) sock();
+  }
+  // la pagina è tornata davanti (o è tornata la rete): se il server non risponde entro un secondo si ricomincia da capo
+  function check() {
+    if (!chans.size) return;
+    if (!ws || ws.readyState > 1) return renew();
+    if (ws.readyState === 0) { if (Date.now() - bornAt > 3000) renew(); return; }
+    const w = ws, t = Date.now(); beat();
+    setTimeout(() => { if (ws === w && heard < t) renew(); }, 1000);
+  }
   function sock() {
     if (ws) return;
+    clearTimeout(retryT); bornAt = Date.now();
     try { ws = new WebSocket(rtUrl()); } catch (e) { return later(); }
     ws.onopen = () => {
-      wsOpen = true; retry = 0;
-      clearInterval(hb); hb = setInterval(() => raw({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(ref++) }), 25000);
+      wsOpen = true; retry = 0; asked = 0; heard = Date.now();
+      // se al giro dopo non è ancora arrivata nessuna risposta, il collegamento è morto
+      clearInterval(hb); hb = setInterval(() => { if (asked && heard < asked) renew(); else beat(); }, 25000);
       for (const c of chans) c._join();
     };
-    ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } for (const c of chans) if (c.topic === m.topic) c._in(m); };
+    ws.onmessage = (e) => { heard = Date.now(); let m; try { m = JSON.parse(e.data); } catch (x) { return; } for (const c of chans) if (c.topic === m.topic) c._in(m); };
     ws.onclose = () => { wsOpen = false; ws = null; clearInterval(hb); for (const c of chans) c._down(); if (chans.size) later(); };
     ws.onerror = () => { };
   }
   function later() { clearTimeout(retryT); const ms = Math.min(10000, 700 * Math.pow(1.7, retry++)); retryT = setTimeout(sock, ms); }
-  addEventListener('online', () => { if (!ws && chans.size) { retry = 0; sock(); } });
+  addEventListener('online', check);
+  addEventListener('pageshow', (e) => { if (e.persisted) check(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
 
   // ---------- stanza ----------
-  // opts: { topic, role: 'host'|'guest'|'phone', meta, onMsg(ev, data, fromId), onPeers(list), onLink(state), p2p }
+  // opts: { topic, role: 'host'|'guest'|'phone', meta, onMsg(ev, data, fromId), onPeers(list), onLink(state), p2p,
+  //         hold: true = chi esce dal server ma ha ancora il collegamento diretto aperto resta in stanza (telecomando) }
   function join(opts) {
     const me = opts.id || rid(10);
     const C = {
@@ -46,6 +67,7 @@
         raw({ topic: this.topic, event: 'phx_join', join_ref: this.jref, ref: this.jref, access_token: ANON,
           payload: { config: { broadcast: { self: false, ack: false }, presence: { key: me }, private: false }, access_token: ANON } });
       },
+      refs: new Map(),   // presenze aperte di ogni peer: chi torna in fretta ne ha due per un attimo, la vecchia esce dopo
       _down() { this.joined = false; this._set(); },
       _in(m) {
         const p = m.payload || {};
@@ -53,7 +75,10 @@
           if (p.status === 'ok') { this.joined = true; this._track(); this._set(); const q = this.q.filter((x) => Date.now() - x.t < 8000); this.q = []; for (const x of q) raw({ topic: this.topic, event: 'broadcast', ref: String(ref++), join_ref: this.jref, payload: { type: 'broadcast', event: 'm', payload: x.e } }); } else { this.err = (p.response && (p.response.reason || p.response.message)) || 'join'; this._set(); }
           return;
         }
-        if (m.event === 'presence_state') { this.peers = new Map(); this._pres(p, {}); return; }
+        if (m.event === 'presence_state') {
+          const held = opts.hold ? Array.from(this.peers).filter(([k]) => this._open(k) && !p[k]) : [];
+          this.peers = new Map(held); this.refs = new Map(); this._pres(p, {}); return;
+        }
         if (m.event === 'presence_diff') { this._pres(p.joins || {}, p.leaves || {}); return; }
         if (m.event === 'broadcast' && p.event === 'm') this._env(p.payload, 'relay');
         if (m.event === 'phx_error' || m.event === 'phx_close') { this.joined = false; this._set(); setTimeout(() => wsOpen && chans.has(this) && this._join(), 1500); }
@@ -62,8 +87,19 @@
       meta: Object.assign({}, opts.meta || {}),
       setMeta(m) { Object.assign(this.meta, m); if (this.joined) this._track(); },
       _pres(joins, leaves) {
-        for (const k of Object.keys(leaves)) if (k !== me) { this.peers.delete(k); this._closePc(k); }
-        for (const k of Object.keys(joins)) if (k !== me) { const ms = joins[k].metas || []; const meta = ms[ms.length - 1] || {}; this.peers.set(k, Object.assign({ id: k }, meta)); }
+        // prima chi entra e poi chi esce (come fa Phoenix): un profilo aggiornato o un telefono che rientra non deve sembrare un'uscita
+        for (const k of Object.keys(joins)) if (k !== me) {
+          const ms = joins[k].metas || [], meta = ms[ms.length - 1] || {}, set = this.refs.get(k) || new Set();
+          for (const m of ms) set.add(m.phx_ref || ''); this.refs.set(k, set);
+          this.peers.set(k, Object.assign({ id: k }, meta));
+        }
+        for (const k of Object.keys(leaves)) if (k !== me) {
+          const set = this.refs.get(k) || new Set(); for (const m of leaves[k].metas || []) set.delete(m.phx_ref || '');
+          if (set.size) continue;
+          this.refs.delete(k);
+          if (opts.hold && this._open(k)) continue;   // è ancora qui, collegato direttamente: uscirà quando si chiude quello
+          this.peers.delete(k); this._closePc(k);
+        }
         for (const [k, v] of this.peers) if (opts.p2p !== false && this._offerer(v) && !this.pcs.has(k)) this._pc(k, true);
         opts.onPeers && opts.onPeers(this.list());
         this._set();
@@ -71,16 +107,37 @@
       list() { return Array.from(this.peers.values()).map((p) => Object.assign({}, p, { direct: this.direct(p.id) })); },
       // chi chiama: sempre l'ospite verso chi ospita (il telefono verso il PC, il socio verso il master)
       _offerer(peer) { return opts.role !== 'host' && peer.role === 'host'; },
-      direct(id) { const x = this.pcs.get(id); return !!(x && x.dc && x.dc.readyState === 'open'); },
+      _open(id) { const x = this.pcs.get(id); return !!(x && x.dc && x.dc.readyState === 'open'); },
+      // mute = il canale diretto risulta aperto ma dall'altra parte non risponde nessuno: finché non si fa sentire si passa dal server
+      direct(id) { return this._open(id) && !this.pcs.get(id).mute; },
+      _gone(k) { if (opts.hold && !this.refs.has(k) && this.joined && this.peers.delete(k)) opts.onPeers && opts.onPeers(this.list()); },
+      // la pagina è tornata davanti: prova il canale diretto e, se non risponde, lo rifà da capo
+      wake() {
+        for (const [k, x] of Array.from(this.pcs)) {   // copia: _pc() rimette la stessa chiave e il giro non finirebbe più
+          if (!this._open(k)) { if (this.peers.has(k) && this._offerer(this.peers.get(k))) this._pc(k, true); continue; }
+          this._probe(k, x);
+          setTimeout(() => { if (this.pcs.get(k) !== x || !x.mute) return; this._closePc(k); this._set(); if (this.peers.has(k) && this._offerer(this.peers.get(k))) this._pc(k, true); }, 1500);
+        }
+        this._set();
+      },
+      _probe(k, x) { x.mute = true; try { x.dc.send(JSON.stringify({ ev: '__ping', p: { t0: now() }, from: me, to: k })); } catch (e) { } },
       _set() {
-        const s = !wsOpen && !Array.from(this.pcs.values()).some((x) => x.dc && x.dc.readyState === 'open') ? 'offline' : !this.joined ? 'connecting' : Array.from(this.pcs.values()).some((x) => x.dc && x.dc.readyState === 'open') ? 'direct' : 'relay';
+        const s = Array.from(this.pcs.keys()).some((k) => this.direct(k)) ? 'direct' : !wsOpen ? 'offline' : !this.joined ? 'connecting' : 'relay';
         if (s !== this.state) { this.state = s; opts.onLink && opts.onLink(s); }
       },
       _env(env, via) {
         if (!env || env.from === me) return;
         if (env.to && env.to !== me) return;
+        const x = this.pcs.get(env.from);
+        if (x && via === 'direct') { if (x.mute) { x.mute = false; this._set(); } }
+        // mi scrive dal server anche se il canale diretto risulta aperto: per lui è chiuso, rispondergli di lì sarebbe parlare al vuoto
+        else if (x && !x.mute && env.ev !== '__sig' && this._open(env.from)) { this._probe(env.from, x); this._set(); }
         if (env.ev === '__sig') return this._sig(env.from, env.p);
-        if (env.ev === '__ping') return this.send('__pong', { t0: env.p.t0, t1: now() }, env.from);
+        if (env.ev === '__ping') {
+          const a = { t0: env.p.t0, t1: now() };
+          if (via === 'direct' && x && x.dc) { try { x.dc.send(JSON.stringify({ ev: '__pong', p: a, from: me, to: env.from })); return; } catch (e) { } }
+          return this.send('__pong', a, env.from);
+        }
         if (env.ev === '__pong') return this._pong(env.from, env.p);
         opts.onMsg && opts.onMsg(env.ev, env.p, env.from, via);
       },
@@ -88,9 +145,11 @@
       send(ev, p, to) {
         const env = { ev, p, from: me, to: to || '' }, s = JSON.stringify(env);
         const targets = to ? [to] : Array.from(this.peers.keys()), slow = [];
-        for (const k of targets) { const x = this.pcs.get(k); if (x && x.dc && x.dc.readyState === 'open' && s.length < 60000) { try { x.dc.send(s); continue; } catch (e) { } } slow.push(k); }
+        for (const k of targets) { const x = this.pcs.get(k); if (x && this.direct(k) && s.length < 60000) { try { x.dc.send(s); continue; } catch (e) { } } slow.push(k); }
         // se il server non c'è in questo momento, il messaggio aspetta (max 8 s) e parte appena si ricollega
         const rel = (e) => { if (this.joined && raw({ topic: this.topic, event: 'broadcast', ref: String(ref++), join_ref: this.jref, payload: { type: 'broadcast', event: 'm', payload: e } })) return true; if (e.ev !== '__ping' && e.ev !== '__pong') { this.q.push({ e, t: Date.now() }); if (this.q.length > 60) this.q.shift(); } return false; };
+        // il saluto passa anche dal server: subito dopo il canale diretto si chiude e può portarselo via
+        if (ev === 'bye' && slow.length < targets.length) return rel(env);
         if (!targets.length) return rel(env);                       // nessuno ancora in stanza: lo lascia passare comunque
         if (slow.length === targets.length) return rel(env);
         for (const k of slow) rel(Object.assign({}, env, { to: k }));   // solo a chi non è diretto, per non arrivare due volte
@@ -107,12 +166,12 @@
         const bind = (dc) => {
           x.dc = dc;
           dc.onopen = () => { this._set(); opts.onPeers && opts.onPeers(this.list()); };
-          dc.onclose = () => { this._set(); opts.onPeers && opts.onPeers(this.list()); };
+          dc.onclose = () => { this._set(); opts.onPeers && opts.onPeers(this.list()); if (this.pcs.get(k) === x) this._gone(k); };
           dc.onmessage = (e) => { let env; try { env = JSON.parse(e.data); } catch (z) { return; } this._env(env, 'direct'); };
         };
         pc.ondatachannel = (e) => bind(e.channel);
         pc.onconnectionstatechange = () => {
-          if (pc.connectionState === 'failed' && this.pcs.get(k) === x) { this._closePc(k); this._set(); if (offer) setTimeout(() => this.peers.has(k) && !this.pcs.has(k) && this._pc(k, true), 4000); }
+          if (pc.connectionState === 'failed' && this.pcs.get(k) === x) { this._closePc(k); this._set(); this._gone(k); if (offer) setTimeout(() => this.peers.has(k) && !this.pcs.has(k) && this._pc(k, true), 4000); }
         };
         if (offer) {
           bind(pc.createDataChannel('mm', { ordered: true }));

@@ -79,7 +79,7 @@ const DIR = process.argv[2] || '/tmp/sim', PORT = 8790 + Math.floor(Math.random(
   ok(await pc.waitForFunction(() => document.querySelector('#amPace').value === 'fast', { timeout: 3000, polling: 100 }).then(() => true).catch(() => false), 'ritmo Veloce dal telefono');
   // switch ora: tieni premuto
   ok(await waitSt(() => __remote.S.am.plan && !__remote.S.am.tr, 8000), 'piano pronto per lo switch');
-  const nowBtn = await ph.$('#now'); const nb = await nowBtn.boundingBox();
+  await ph.evaluate(() => document.querySelector('#now').scrollIntoView({ block: 'center' })); await sleep(100); const nowBtn = await ph.$('#now'); const nb = await nowBtn.boundingBox();
   await ph.touchscreen.touchStart(nb.x + nb.width / 2, nb.y + nb.height / 2); await sleep(250); await ph.touchscreen.touchEnd();
   await sleep(600); ok(!(await pc.evaluate(() => !!__dj.Automix.trans)), 'tocco breve: nessuno switch');
   await ph.touchscreen.touchStart(nb.x + nb.width / 2, nb.y + nb.height / 2); await sleep(700); await ph.touchscreen.touchEnd();
