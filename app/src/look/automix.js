@@ -132,7 +132,7 @@ const AutomixUI = {
     if (am.queueSource) hint('hint', am.queueSource);
     // i riquadri già presenti si tengono: a ogni passaggio esce solo il primo, rifarne centinaia ferma lo schermo
     const b = (a, tt, p) => `<button class="qb" data-qa="${a}" title="${tt}" aria-label="${tt}">${this.svg(p)}</button>`, list = [];
-    am.queue.forEach((t, i) => {
+    am.queue.slice(0, 150).forEach((t, i) => { // con tutta la libreria in coda bastano i primi
       const n = seen[t.id] = (seen[t.id] || 0) + 1, k = t.id + '.' + n, h = `<span class="n"></span>${covHtml(t)}<span class="t"><b>${escapeHtml(t.title)}</b><span>${t.a ? trackBpm(t).toFixed(1) : '--'}</span></span>${t.a ? keyChip(t.a.key.camelotNum, t.a.key.camelotLetter) : ''}<button class="entry" data-qe="" title="Ingresso del brano">${ENTRY_NAMES[t.entry || 'auto']}</button><span class="qbs">${b('up', 'Sposta su', 'M6 15l6-6 6 6')}${b('down', 'Sposta giù', 'M6 9l6 6 6-6')}${b('rm', 'Togli dalla coda', 'M7 7l10 10M17 7L7 17')}</span>`;
       let d = nodes.get(k); nodes.delete(k);
       if (!d) { d = document.createElement('div'); d.className = 'qitem'; d.dataset.k = k; d.dataset.cov = t.id; }
@@ -142,6 +142,7 @@ const AutomixUI = {
     });
     for (const d of nodes.values()) d.remove();
     let cur = el.querySelector('.qitem'); for (const d of list) { if (d === cur) cur = cur.nextElementSibling; else el.insertBefore(d, cur); }
+    if (am.queue.length > list.length) { const h = document.createElement('div'); h.className = 'hint'; h.textContent = `e altri ${am.queue.length - list.length} brani`; el.append(h); }
     this.covers(el);
     if (!vis || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
     const ease = 'cubic-bezier(.2,.8,.2,1)', top = list.slice(0, 40).map((d) => d.offsetTop);
