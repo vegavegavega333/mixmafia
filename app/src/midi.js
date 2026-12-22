@@ -4,7 +4,7 @@
 const MIDI_ACTIONS = [
   ['play', 'Play / pausa'], ['cue', 'Cue'], ['sync', 'Sync'], ['rate', 'Pitch (tempo)'], ['jog', 'Jog wheel'],
   ['fader', 'Volume canale'], ['trim', 'Gain'], ['hi', 'EQ alti'], ['mid', 'EQ medi'], ['low', 'EQ bassi'], ['filter', 'Filtro'],
-  ['hot1', 'Hot cue 1'], ['hot2', 'Hot cue 2'], ['hot3', 'Hot cue 3'], ['hot4', 'Hot cue 4'], ['loop', 'Loop 4 beat'], ['load', 'Carica brano selezionato'],
+  ['hot1', 'Hot cue 1'], ['hot2', 'Hot cue 2'], ['hot3', 'Hot cue 3'], ['hot4', 'Hot cue 4'], ['loop', 'Loop acceso/spento'], ['loopsel', 'Rotella: lunghezza del loop'], ['load', 'Carica brano selezionato'],
   ['touch', 'Piatto: tocco (scratch)'], ['fxsel', 'Rotella: scegli effetto'], ['fxon', 'Effetto on/off'], ['fxamt', 'Quantità effetto'],
   ['rollsel', 'Rotella: scegli roll'], ['roll', 'Roll (tieni premuto)'], ['loopoff', 'Esci dal loop'], ['brake', 'Stop vinile (tasto o manopola)'], ['bpmback', 'BPM originale piano piano']
 ];
@@ -176,9 +176,9 @@ const Midi = {
     if (a === 'roll') return Hands.roll(d, v > 0);
     if (a === 'fxon') return v > 0 ? Hands.fxDown(d) : Hands.fxUp(d);
     // rotelle: valore relativo; se è un tasto passa al successivo
-    if (a === 'fxsel' || a === 'rollsel') {
+    if (a === 'fxsel' || a === 'rollsel' || a === 'loopsel') {
       const k = type === 0xB0 ? Math.sign(this.rel(v, info.name + '|' + st + '|' + no)) : v > 0 ? 1 : 0, h = Hands.S[d.id]; if (!k) return;
-      if (a === 'fxsel') Hands.setFx(d, h.fx.sel + k); else Hands.setRoll(d, type === 0xB0 ? h.roll + k : (h.roll + 1) % HAND_ROLLS.length); return;
+      if (a === 'fxsel') Hands.setFx(d, h.fx.sel + k); else if (a === 'loopsel') Hands.setLoopLen(d, type === 0xB0 ? h.loop + k : (h.loop + 1) % HAND_LOOPS.length); else Hands.setRoll(d, type === 0xB0 ? h.roll + k : (h.roll + 1) % HAND_ROLLS.length); return;
     }
     if (v === 0) { // rilascio (anche dei tasti che mandano CC)
       if (a === 'cue' && d._midiCueHeld) { d._midiCueHeld = false; if (d.playing) d.pause(); d.pausedPos = d.cue; updateDeckUI(d); }
@@ -192,7 +192,7 @@ const Midi = {
         break;
       case 'sync': d.syncBtn(); break;
       case 'hot1': case 'hot2': case 'hot3': case 'hot4': d.hotCue(+a.slice(3) - 1, false); break;
-      case 'loop': d.loop ? d.exitLoop() : d.setLoop(4); updateDeckUI(d); break;
+      case 'loop': Hands.loopBtn(d); updateDeckUI(d); break;
       case 'load': if (lib.sel) d.load(lib.sel); else toast('Seleziona un brano in libreria'); break;
       case 'automix': Automix.toggle(); break;
       case 'mixnow': Automix.mixNow(); break;
@@ -322,7 +322,7 @@ const Midi = {
     }
     if (!MIDI_ABS.has(L.a) || L.a === 'brake') {
       if (type === 0xE0 || (type === 0x90 && v === 0)) return;
-      if (type === 0xB0 && !['fxsel', 'rollsel', 'brake'].includes(L.a)) { // tasto che manda CC: 127 e poi 0
+      if (type === 0xB0 && !['fxsel', 'rollsel', 'loopsel', 'brake'].includes(L.a)) { // tasto che manda CC: 127 e poi 0
         const c = C.keys.get(key); if (v === 127 && !c) C.keys.set(key, 1); else if (v === 0 && c === 1) return this.learned(info, [[key, {}]]); else if (v !== 127) C.keys.set(key, 2);
         return;
       }
