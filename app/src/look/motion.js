@@ -67,7 +67,7 @@ const Motion = {
     const tf = ([x, y, k], a) => `translate(${x.toFixed(2)}px,${y.toFixed(2)}px) rotate(${a.toFixed(2)}deg) scale(${k.toFixed(4)})`, o = { duration: ALL, fill: 'both' };
     const box = this.put('mo-fly', x1 - s / 2, y1 - s / 2, s, s, 0, col);
     // scia della luce del deck, dietro la copertina
-    if (src) for (const late of [95, 50]) { const e = box.appendChild(document.createElement('i')); e.className = 'mo-tail'; e.animate(this.curve(T, (t) => { const q = at(Math.max(0, t - late)), u = t / T; return { transform: tf([q[0], q[1], q[2] * (late > 60 ? 0.55 : 0.8)], 0), opacity: +(Math.min(1, u * 4) * Math.min(1, (1 - u) * 5) * (late > 60 ? 0.35 : 0.6)).toFixed(3) }; }), { duration: T, fill: 'both' }); }
+    if (src) for (const late of [36, 16]) { const e = box.appendChild(document.createElement('i')); e.className = 'mo-tail'; e.animate(this.curve(T, (t) => { const q = at(Math.max(0, t - late)), u = t / T; return { transform: tf([q[0], q[1], q[2] * (late > 30 ? 0.55 : 0.8)], 0), opacity: +(Math.min(1, u * 4) * Math.min(1, (1 - u) * 5) * (late > 30 ? 0.35 : 0.6)).toFixed(3) }; }), { duration: T, fill: 'both' }); }
     // l'impatto lancia fuori il disco di prima, verso l'esterno: sta sotto a quello che arriva
     if (old && old !== t) {
       const e = box.appendChild(document.createElement('i')), M = 440; e.className = 'mo-disc' + (was ? '' : ' none'); e.innerHTML = '<i></i>'; e.firstChild.style.backgroundImage = was || '';
