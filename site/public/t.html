@@ -279,21 +279,22 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
   colors();
 
   // ---------- collegamento ----------
-  // Tre momenti: ok; "wait" (sono appena tornato o la rete ha un buco: lo schermo resta vivo e i comandi aspettano un attimo); "lost" dopo 8 s.
+  // Tre momenti: ok; "wait" (sono appena tornato o la rete ha un buco: lo schermo resta vivo e i comandi aspettano un attimo); "lost" dopo 12 s (8 se il computer se n'è andato).
   let heard = 0, need = Date.now(), badAt = Date.now(), now = 'wait', pend = [], wait = new Map(), rid = 1, hiAt = 0;
   function fresh() { return heard >= need; }
   function hi() { if (!host || Date.now() - hiAt < 60) return; hiAt = Date.now(); C.send('hi', {}, host); }
   function phase() {
     const good = !!host && fresh() && (link === 'direct' || link === 'relay');
     if (good) badAt = 0; else if (!badAt) badAt = Date.now();
-    now = good ? 'ok' : bye || Date.now() - badAt > 8000 ? 'lost' : 'wait';
+    const was = now; now = good ? 'ok' : bye || Date.now() - badAt > (host ? 12000 : 8000) ? 'lost' : 'wait';
     const el = $('#lnk'); if (!el) return;
     if (el.dataset.s !== now) el.dataset.s = now;
     put('#lnkT', now === 'ok' ? '' : now === 'wait' ? (S ? 'Mi ricollego' : 'Mi collego') : 'Non collegato');
     el.setAttribute('aria-label', now === 'ok' ? (link === 'direct' ? 'Collegato direttamente al computer' : 'Collegato al computer via internet') : 'Non collegato al computer');
-    const why = bye ? 'Il telecomando è stato spento dal computer.' : link === 'offline' ? 'Il telefono è senza rete. Appena torna mi ricollego.' : 'Il computer non risponde. Controlla che MixMafia sia aperto.';
+    const why = bye ? 'Il telecomando è stato spento dal computer.' : link === 'offline' ? 'Il telefono è senza rete. Il set sul computer va avanti e appena torna mi ricollego.' : 'Non sento più il computer. Il set lì va avanti e io continuo a riprovare.';
     $('#lost').hidden = now !== 'lost'; put('#lostT', why);
     app.classList.toggle('gone', now === 'lost');
+    if (was !== now && (was === 'lost' || now === 'lost') && S && $('#air')) render();
   }
   // tornato davanti: riprova tutto subito, senza aspettare i tempi del sistema
   function resume() { need = Date.now(); if (now === 'lost') badAt = Date.now(); C.wake(); hi(); phase(); tick(); }
@@ -304,7 +305,10 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
   setInterval(() => {
     if (document.hidden) return;
     // il computer si fa vivo almeno ogni 3 s: se tace da 8, controllo che ci sia ancora
-    if (now === 'ok' && Date.now() - heard > 8000) resume();
+    // prima una domanda senza farlo vedere, poi si rifà tutto; e finché non risponde si continua a chiedere
+    const mute = Date.now() - heard;
+    if (now === 'ok' && mute > 6500) resume();
+    else if (mute > 4000 && Date.now() - hiAt > 2500) { if (C.nudge) C.nudge(); hi(); }   // link.js può essere quello vecchio rimasto in memoria nel telefono
     const t = Date.now(), old = pend.filter((x) => t > x.until); if (old.length) { pend = pend.filter((x) => t <= x.until); toast('Il comando non è arrivato al computer. Riprova.'); for (const x of old) if (x.cb) x.cb({ ok: false }); }
     for (const [k, w] of wait) if (t - w.t > 5000) { wait.delete(k); if (heard < w.t) { toast('Il computer non ha risposto. Riprova.'); if (w.cb) w.cb({ ok: false }); } }
     phase();
@@ -397,7 +401,7 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
     put('#amMsg', nt || !am.on ? '' : am.msg || 'Scelgo il prossimo brano');
     // switch
     const go = $('#now'), from = tr ? tr.o : L ? L.id : 'A', to = from === 'A' ? 'B' : 'A';
-    const arm = armed(), mix = !!tr && !arm;
+    const arm = armed(), mix = !!tr && !arm && now !== 'lost';
     // a mix finito i due colori si scambiano: si aspetta che quelli vecchi siano sfumati
     if (go.classList.contains('mix') && !mix) { go._keep = Date.now() + 550; setTimeout(render, 600); }
     if (mix || arm || Date.now() > (go._keep || 0)) { go.style.setProperty('--from', `var(--${from.toLowerCase()})`); go.style.setProperty('--to', `var(--${to.toLowerCase()})`); }
@@ -406,7 +410,7 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
     go.setAttribute('aria-disabled', !am.on || tr ? 'true' : 'false');
     Gear.prog(mix ? tr.prog : null); if (!hold && (arm || mix)) go.style.setProperty('--p', 0);
     say('#nowT', arm ? 'Ci siamo' : mix ? 'In mix' : 'Switch ora');
-    if (!arm) put('#nowSub', mix ? tr.style || 'Cambio in corso' : am.on ? 'Tieni premuto' : 'Prima accendi l\'Automix');
+    if (!arm) put('#nowSub', mix ? tr.style || 'Cambio in corso' : now === 'lost' ? 'Aspetto il computer' : am.on ? 'Tieni premuto' : 'Prima accendi l\'Automix');
     Gear.go();
     // automix
     const sw = $('#amSw'); if (Date.now() > (sw._mine || 0)) { sw.classList.toggle('on', !!am.on); sw.setAttribute('aria-checked', am.on ? 'true' : 'false'); }
@@ -472,10 +476,19 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
   // "in arrivo": switch chiesto e non ancora partito. Lo dice il computer (plan.now); until copre l'attesa della sua risposta
   let until = 0;
   function armed() {
-    const am = S && S.am; if (!am || !am.on) return false;
-    if (am.tr) return am.tr.wait > 0;
+    const am = S && S.am; if (!am || !am.on || now === 'lost') return false;
+    if (am.tr) return am.tr.wait > 0 && !am.tr.guess;
     if (am.plan && am.plan.now) { until = Date.now() + 900; return true; }
     return Date.now() < until;
+  }
+  // Il computer tace mentre lo switch sta partendo o è in corso: lì il mix va avanti lo stesso, quindi va avanti anche qui.
+  // Si ferma poco prima della fine: che il mix sia chiuso lo dice solo il computer.
+  function guess() {
+    const am = S.am, p = am.plan, t = age(); if (t < 2 || t > 60 || now === 'lost') return;
+    if (!am.tr && p && p.now && p.go != null && t > p.go) am.tr = { o: p.o, i: p.o === 'A' ? 'B' : 'A', style: p.style, prog: 0, wait: p.go, dur: p.dur };
+    const tr = am.tr; if (!tr || t < tr.wait) return;
+    if (!tr.guess) tr.guess = { p: tr.prog, w: tr.wait };
+    tr.prog = Math.max(tr.prog, Math.min(.96, tr.guess.p + (t - tr.guess.w) / (num(tr.dur) || 16))); render();
   }
   // secondi che mancano alla partenza (null = non si sa)
   function toGo() { const am = S.am, w = am.tr ? am.tr.wait : am.plan && am.plan.now ? am.plan.go : null; return w == null ? null : Math.max(0, w - age()); }
@@ -843,7 +856,7 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
     const p = S.am.plan; put('#left', !S.am.tr && !armed() && p && p.left != null ? fmt(p.left - age()) : '');
     for (const d of S.decks) $('#dk' + d.id + ' .bar i').style.transform = `scaleX(${d.t ? (dPos(d) / Math.max(1, d.dur)).toFixed(4) : 0})`;
   }
-  setInterval(() => { if (!document.hidden) tick(); }, 250);
+  setInterval(() => { if (document.hidden) return; if (S && $('#air')) guess(); tick(); }, 250);
   if (S) render(); else waiting();
   phase();
   window.__remote = { get S() { return S; }, get link() { return link; }, get phase() { return now; }, get gear() { return Gear.v; }, C };
