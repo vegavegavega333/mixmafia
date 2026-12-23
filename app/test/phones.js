@@ -16,9 +16,22 @@ const DIR = process.argv[2] || '/tmp/sim', sleep = (ms) => new Promise((r) => se
     window.P = Phones;
   });
   // primo uso: il tasto chiede l'uscita e poi si accende da solo
-  await p.click('.fdc [data-pfl=B]'); ok('senza uscita si apre il riquadro', await p.isVisible('.hp-box') && await p.evaluate(() => !P.cue.B));
-  await p.click('[data-hp=out]'); await p.click('.am-menu button:nth-child(2)'); await p.waitForFunction(() => P.live && P.cue.B); ok('scelta l\'uscita, il deck chiesto si accende', true);
-  await p.keyboard.press('Escape'); await sleep(250); ok('Esc chiude il riquadro', !(await p.$('.hp-box')));
+  await p.click('.fdc [data-pfl=B]'); ok('senza uscita si aprono i comandi e il menu delle uscite', await p.isVisible('.hp-box') && await p.isVisible('.am-menu') && await p.evaluate(() => !P.cue.B));
+  await sleep(500); ok('menu sotto il suo tasto', await p.evaluate(() => { const m = document.querySelector('.am-menu').getBoundingClientRect(), o = document.querySelector('.hp-out').getBoundingClientRect(); return Math.abs(m.left - o.left) < 2 && m.top >= o.bottom; }));
+  await p.click('.am-menu button:nth-child(2)'); await p.waitForFunction(() => P.live && P.cue.B); ok('scelta l\'uscita, il deck chiesto si accende', true);
+  await sleep(500);
+  for (const [w, m] of [[1100, 'mix'], [1100, 'browse'], [1366, 'mix'], [1920, 'mix']]) {
+    await p.setViewportSize({ width: w, height: 700 }); await p.evaluate((m) => { document.body.classList.toggle('browse', m === 'browse'); document.querySelector('.hp-out b').textContent = 'Cuffie (Realtek High Definition Audio)'; }, m); await sleep(350);
+    const o = await p.evaluate(() => { const R = (s) => document.querySelector(s).getBoundingClientRect(), b = R('.hp-box'); return [b.left > R('header .logo').right + 8, b.bottom <= R('#waves').top, R('.hp-out').right <= R('#hpBtn').left, document.querySelector('.hp-box').scrollWidth <= Math.ceil(b.width) + 1]; });
+    ok(`${w} ${m}: comandi nella barra, senza coprire niente`, o.every(Boolean), o);
+  }
+  await p.setViewportSize({ width: 1366, height: 700 }); await p.evaluate(() => document.body.classList.remove('browse')); await sleep(300);
+  await p.click('.fdc [data-pfl=B]'); await sleep(400); ok('ultimo deck spento: i comandi si richiudono da soli', !(await p.$('.hp-box')));
+  await p.click('#hpBtn'); await p.click('.fdc [data-pfl=B]'); await sleep(100); await p.click('.fdc [data-pfl=B]'); await sleep(400); ok('aperti da te: restano aperti', !!(await p.$('.hp-box')));
+  { const a = await (await p.$('.hp-arc')).boundingBox(); await p.mouse.click(a.x + a.width / 2, a.y + 12); ok('clic sull\'archetto: metà e metà', await p.evaluate(() => P.s.mix === 0.5));
+    await p.mouse.click(a.x + a.width - 12, a.y + 20); ok('clic sulla M: solo master', await p.evaluate(() => P.s.mix === 1)); await p.mouse.click(a.x + 12, a.y + 20); ok('clic sulla lettera del deck: solo deck', await p.evaluate(() => P.s.mix === 0));
+    const t = () => p.evaluate(() => [...document.querySelectorAll('.cup text')].map((x) => x.textContent).join()); const o = [await t()]; for (const d of ['A', 'B', 'A']) { await p.evaluate((d) => P.toggle(d), d); o.push(await t()); } ok('lettere dei deck in cuffia e M', o.join(' ') === 'AB,M A,M AB,M B,M', o); await p.evaluate(() => { P.toggle('B', false); P.mix(0.3); }); }
+  await p.keyboard.press('Escape'); await sleep(350); ok('Esc li chiude', !(await p.$('.hp-box'))); await p.click('.fdc [data-pfl=B]'); await sleep(200);
   // B a volume chiuso: solo in cuffia
   await p.evaluate(() => { P.mix(0); const f = document.querySelector('.ch[data-ch=B] .fader'); f.value = 0; f.oninput(); __dj.decks.B.play(null, 20); }); await sleep(300);
   let r = await p.evaluate(async () => [await lev(P.n.out), await lev(__dj.outBus)]); ok('volume chiuso: si sente in cuffia, non nelle casse', r[0] > 0.02 && r[1] < 0.0005, r);
@@ -50,7 +63,7 @@ const DIR = process.argv[2] || '/tmp/sim', sleep = (ms) => new Promise((r) => se
   r = await p.evaluate(async () => { P.close(); const M = __dj.Midi, i = { name: 'X', preset: null, echo: new Map(), led: new Map() }; M.maps.set('L:X|176|5', { a: 'hpvol', d: null }); M.maps.set('L:X|176|6', { a: 'hpmix', d: null }); P.open();
     for (const [n, from, to] of [[5, 0, 127], [6, 127, 0]]) for (let v = from; from < to ? v <= to : v >= to; v += from < to ? 1 : -1) M.onMsg(i, [176, n, v]); await new Promise((r) => setTimeout(r, 200));
     const o = [P.s.vol, P.s.mix, +P.box.querySelector('[data-hp=vol]').value, +P.box.querySelector('[data-hp=mix]').value, P.n.out.gain.value, P.n.mas.gain.value]; P.close(); return o; });
-  ok('console: volume e bilanciamento della cuffia, visibili nel riquadro', r[0] === 1 && r[1] === 0 && r[2] === 1 && r[3] === 0 && r[4] > 0.95 && r[5] < 0.05, r);
+  ok('console: volume e bilanciamento della cuffia, visibili nella barra', r[0] === 1 && r[1] === 0 && r[2] === 1 && r[3] === 0 && r[4] > 0.95 && r[5] < 0.05, r);
   p.on('dialog', (d) => d.accept()); await p.evaluate(() => { P.mix(0.4); __dj.Automix.stop(); __dj.decks.A.pause(); __dj.decks.B.pause(); }); await p.reload(); await p.waitForFunction(() => window.__dj && __dj.Phones.live, null, { timeout: 15000 });
   r = await p.evaluate(() => [__dj.Phones.s.mode, __dj.Phones.s.mix, __dj.Phones.cue]); ok('alla riapertura uscita e bilanciamento restano, i tasti ripartono spenti', r[0] === 'dev' && r[1] === 0.4 && !r[2].A && !r[2].B, r);
   ok('nessun errore JS', !errs.length, errs.slice(0, 3));

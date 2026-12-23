@@ -5,9 +5,8 @@
 // In Automix il brano in attesa è fermo: col tasto acceso si sente solo in cuffia, dal punto in cui entrerà.
 const Phones = {
   K: 'mmPhones', s: { mode: 'off', dev: '', devName: '', main: '', mainName: '', mix: 0.3, vol: 0.7 }, cue: { A: false, B: false },
-  n: null, devs: [], live: false, why: '', want: null, layout: 'st', extra: [], el: null, elDev: '', pk: null, timer: null, box: null,
+  n: null, devs: [], live: false, why: '', want: null, layout: 'st', extra: [], auto: false, el: null, elDev: '', pk: null, timer: null, box: null,
   ICON: '<svg class="hpi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 13.5V12a7.5 7.5 0 0 1 15 0v1.5"/><rect class="pl" x="3" y="13" width="4.6" height="7" rx="2" fill="currentColor"/><rect class="pr" x="16.4" y="13" width="4.6" height="7" rx="2" fill="currentColor"/></svg>',
-  MAIN0: 'Quelle del computer',
 
   init() {
     try {
@@ -23,7 +22,7 @@ const Phones = {
     master.connect(n.mas); n.cue.connect(n.lim); n.mas.connect(n.lim); n.lim.connect(n.out);
     for (const b of $$('.hpb')) b.innerHTML = this.ICON;
     $('#hpBtn').innerHTML = this.ICON;
-    document.addEventListener('click', (e) => { const b = e.target.closest('[data-pfl]'); if (b) this.toggle(b.dataset.pfl); });
+    document.addEventListener('click', (e) => { const b = e.target.closest('[data-pfl]'); if (b) this.toggle(b.dataset.pfl, null, b); });
     $('#hpBtn').onclick = () => this.box ? this.close() : this.open();
     const md = navigator.mediaDevices; if (md && md.addEventListener) md.addEventListener('devicechange', () => this.find().then(() => this.route()));
     this.levels(); this.find().then(() => this.route());
@@ -31,10 +30,12 @@ const Phones = {
   save() { try { localStorage.setItem(this.K, JSON.stringify(this.s)); } catch (e) { } },
 
   // ---------- cosa si sente ----------
-  toggle(id, v) {
+  // accendendo un deck i comandi si aprono da soli nella barra in alto, e con l'ultimo spento si richiudono (se non li hai aperti tu)
+  toggle(id, v, from) {
     const on = v == null ? !this.cue[id] : v;
-    if (on && !this.live) { this.want = id; this.open(); return; } // prima serve un'uscita: appena la scegli il deck si accende
-    this.cue[id] = on; this.levels();
+    if (on && !this.live) { this.want = id; this.open(true); if (!AutomixUI.close) this.menuOut(); return; } // prima serve un'uscita: appena la scegli il deck si accende
+    this.cue[id] = on; if (on) this.open(true); this.levels();
+    if (on && from) this.spark(id, from); if (!this.cue.A && !this.cue.B && this.auto) this.close();
   },
   levels() {
     const n = this.n, t = ctx.currentTime, set = (p, v) => p.setTargetAtTime(v, t, 0.012), a = Math.cos(this.s.mix * Math.PI / 2), m = Math.sin(this.s.mix * Math.PI / 2);
@@ -125,70 +126,90 @@ const Phones = {
   },
   // scelta dal menu: 'off', 'ch34', 'split', 'find' oppure 'd:' + uscita
   async choose(v) {
-    const s = this.s, S = this.set || (this.set = {});
+    const s = this.s;
     if (v === 'find') {
       const r = await this.find(true); this.paint();
-      if (!this.outs().length) { S.note = r === 'denied' ? 'Consenti il microfono per vedere le uscite. Non registro niente.' : 'Il browser non mostra altre uscite. Usa il cavo a Y o l\'app per Windows.'; return this.paint(); }
-      S.note = ''; await this.route(); return this.menuOut();
+      if (!this.outs().length) return toast(r === 'denied' ? 'Consenti il microfono per vedere le uscite. Non registro niente.' : this.NONE, 4500);
+      await this.route(); return this.menuOut();
     }
-    S.note = '';
     if (v.startsWith('d:')) { const d = this.outs().find((x) => 'd:' + x.deviceId === v); if (!d) return; s.mode = 'dev'; s.dev = d.deviceId; s.devName = d.label; } else s.mode = v;
     if (v === 'off') this.want = null;
-    this.save(); await this.route();
+    const was = this.live; this.save(); await this.route(); if (!was || this.live) this.say(); // se si è appena spenta l'avviso c'è già
   },
-  async chooseMain(v) { const d = this.outs().find((x) => x.deviceId === v); this.s.main = d ? v : ''; this.s.mainName = d ? d.label : ''; this.save(); await this.route(); },
+  async chooseMain(v) { const d = this.outs().find((x) => x.deviceId === v), was = this.live; this.s.main = d ? v : ''; this.s.mainName = d ? d.label : ''; this.save(); await this.route(); if (!was || this.live) this.say(); },
+  say() { const t = this.NOTE[this.why] || (this.s.mode === 'split' ? 'Cavo a Y: casse sul canale sinistro, cuffia sul destro' : ''); if (t) toast(t, 4500); },
 
-  // ---------- riquadro ----------
+  // ---------- comandi nella barra in alto ----------
+  // Escono dal tasto della cuffia verso sinistra, dove non c'è niente: non coprono onde, deck e libreria, e possono restare aperti mentre suoni.
+  // L'archetto è un arco di cerchio: 160 di corda, 12 di altezza, quindi il pallino ci corre sopra ruotando attorno al centro
+  ARC: { r: 272.7, a: 17.06 },
   html() {
-    const vol = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/>';
-    const row = (k, name) => `<div class="hp-row"><span>${name}</span><button class="hp-out" data-hp="${k}" aria-haspopup="listbox" aria-expanded="false"><b></b>${AutomixUI.svg('M7 10l5 5 5-5')}</button><button class="qb" data-hp="t${k}" title="Prova: ${name.toLowerCase()}" aria-label="Prova: ${name.toLowerCase()}">${AutomixUI.svg('M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM19 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z')}</button></div>`;
-    return `<div class="hp-mix"><svg class="hp-arc" viewBox="0 0 280 128" aria-hidden="true">
-        <defs><linearGradient id="hpD" gradientUnits="userSpaceOnUse" x1="44" x2="200"><stop class="pc" offset="0"/><stop class="pc" offset="1" stop-opacity="0"/></linearGradient><linearGradient id="hpM" gradientUnits="userSpaceOnUse" x1="80" x2="236"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient></defs>
-        <path class="bg" d="M44 100a96 96 0 0 1 192 0"/><path class="dk" d="M44 100a96 96 0 0 1 192 0" stroke="url(#hpD)"/><path class="ms" d="M44 100a96 96 0 0 1 192 0" stroke="url(#hpM)"/>
-        <g class="cup l"><rect x="29" y="82" width="30" height="44" rx="12"/><rect class="lit" x="29" y="82" width="30" height="44" rx="12"/></g><g class="cup r"><rect x="221" y="82" width="30" height="44" rx="12"/><rect class="lit" x="221" y="82" width="30" height="44" rx="12"/></g>
-        <g class="kn"><circle cx="44" cy="100" r="11"/></g><rect class="hit" width="280" height="128"/></svg>
-      <input type="range" data-hp="mix" min="0" max="1" step="0.01" aria-label="In cuffia: dal deck al master">
-      <div class="hp-src" role="group" aria-label="Deck in cuffia"><button data-pfl="A">A</button><button data-pfl="B">B</button></div><span class="hp-mas">Master</span></div>
-      <label class="hp-vol" title="Volume della cuffia">${vol}</svg><input type="range" data-hp="vol" min="0" max="1" step="0.01" aria-label="Volume della cuffia">${vol}<path d="M15.5 9a4.2 4.2 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg></label>
-      ${row('out', 'Cuffia')}${ctx.setSinkId ? row('main', 'Casse') : ''}<p class="hp-note" role="status"></p>`;
+    const vol = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg>';
+    const d = 'M32 20A272.7 272.7 0 0 1 192 20';
+    // le lettere stanno nei padiglioni: A e B sono i deck in cuffia, M il master. Quello verso cui vai si accende e cresce
+    const cup = (c, x, t) => { const r = `x="${x}" y="9" width="24" height="24" rx="8"/>`; return `<g class="cup ${c}"><rect ${r}<rect class="lit" ${r}<text x="${x + 12}" y="25.6" text-anchor="middle">${t}</text></g>`; };
+    return `<span class="hp-mix" title="Verso A e B senti di più i deck, verso M il master"><svg class="hp-arc" viewBox="0 0 224 34" aria-hidden="true">
+        <defs><linearGradient id="hpD" gradientUnits="userSpaceOnUse" x1="32" x2="167"><stop class="pc" offset="0"/><stop class="pc" offset="1" stop-opacity="0"/></linearGradient><linearGradient id="hpM" gradientUnits="userSpaceOnUse" x1="57" x2="192"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient></defs>
+        <path class="bg" d="${d}"/><path class="dk" d="${d}" stroke="url(#hpD)"/><path class="ms" d="${d}" stroke="url(#hpM)"/>${cup('l', 2, 'AB')}${cup('r', 198, 'M')}
+        <g class="kn"><circle cx="112" cy="8" r="7.5"/></g><rect class="hit" width="224" height="34"/></svg>
+      <input type="range" data-hp="mix" min="0" max="1" step="0.01" aria-label="In cuffia: dal deck al master"></span>
+      <label class="hp-vol" title="Volume della cuffia">${vol}<input type="range" data-hp="vol" min="0" max="1" step="0.01" aria-label="Volume della cuffia"></label>
+      <button class="hp-out" data-hp="out" aria-haspopup="listbox" aria-expanded="false"><b></b>${AutomixUI.svg('M7 10l5 5 5-5')}</button>`;
   },
-  open() {
+  open(auto) {
     if (this.box) return this.paint();
-    const btn = $('#hpBtn'), m = this.box = document.createElement('div'); m.className = 'hp-box'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Cuffia'); m.innerHTML = this.html(); document.body.append(m);
-    const r = btn.getBoundingClientRect(), w = m.offsetWidth, x = clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8);
-    m.style.left = x + 'px'; m.style.top = r.bottom + 8 + 'px'; m.style.transformOrigin = r.left + r.width / 2 - x + 'px 0'; btn.setAttribute('aria-expanded', 'true');
-    const arc = m.querySelector('.hp-arc'), hit = arc.querySelector('.hit'), inp = m.querySelector('[data-hp=mix]');
-    const drag = (e) => { const b = arc.getBoundingClientRect(), k = 280 / b.width, dx = (e.clientX - b.left) * k - 140, dy = 100 - (e.clientY - b.top) * k; let v = 1 - Math.atan2(Math.max(dy, 0), dx) / Math.PI; for (const z of [0, 0.5, 1]) if (Math.abs(v - z) < 0.025) v = z; this.mix(v); };
+    const btn = $('#hpBtn'), bar = $('#hpBar'), m = this.box = document.createElement('div'); this.auto = !!auto; m.className = 'hp-box'; m.setAttribute('role', 'group'); m.setAttribute('aria-label', 'Cuffia'); m.innerHTML = this.html();
+    for (const x of bar.querySelectorAll('.hp-box')) x.remove(); bar.prepend(m); btn.setAttribute('aria-expanded', 'true'); document.body.classList.add('hp-open');
+    const arc = m.querySelector('.hp-arc'), hit = arc.querySelector('.hit'), inp = m.querySelector('[data-hp=mix]'), { r, a } = this.ARC;
+    const drag = (e) => { const b = arc.getBoundingClientRect(), dx = (e.clientX - b.left) * 224 / b.width - 112; let v = (Math.asin(clamp(dx / r, -1, 1)) * 180 / Math.PI + a) / (2 * a); for (const z of [0, 0.5, 1]) if (Math.abs(v - z) < 0.025) v = z; this.mix(v); };
     hit.onpointerdown = (e) => { hit.setPointerCapture(e.pointerId); arc.classList.add('drag'); inp.focus({ preventScroll: true }); drag(e); e.preventDefault(); };
     hit.onpointermove = (e) => { if (hit.hasPointerCapture(e.pointerId)) drag(e); }; hit.onpointerup = hit.onpointercancel = () => arc.classList.remove('drag');
     hit.ondblclick = () => this.mix(0.3); inp.oninput = () => this.mix(+inp.value);
     m.querySelector('[data-hp=vol]').oninput = (e) => { this.s.vol = +e.target.value; this.levels(); this.save(); };
-    m.addEventListener('click', (e) => { const b = e.target.closest('button[data-hp]'), k = b && b.dataset.hp; if (k === 'out') this.menuOut(); else if (k === 'main') this.menuMain(); else if (k) this.test(k === 'tout'); });
-    this._out = (e) => { if (!m.contains(e.target) && !btn.contains(e.target) && !e.target.closest('.am-menu,[data-pfl]')) this.close(); };
-    this._key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); this.close(); btn.focus({ preventScroll: true }); } }; this._rs = () => this.close();
-    addEventListener('pointerdown', this._out, true); m.addEventListener('keydown', this._key); addEventListener('resize', this._rs);
-    this.paint();
+    m.querySelector('[data-hp=out]').onclick = () => this.menuOut();
+    m.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); this.close(); btn.focus({ preventScroll: true }); } };
+    this.paint(); this.unroll(m);
+  },
+  // si srotola dal tasto; poi i padiglioni si chiudono sull'archetto con lo stesso scatto dell'icona
+  unroll(m) {
+    if (Motion.still) return; const w = m.offsetWidth, O = 'cubic-bezier(.16,1,.3,1)', S = 'cubic-bezier(.34,1.6,.5,1)';
+    m.animate([{ clipPath: 'inset(-8px 0 -8px 100%)' }, { clipPath: 'inset(-8px 0 -8px -8px)' }], { duration: 420, easing: O });
+    [...m.children].forEach((x, i, l) => x.animate([{ transform: i === l.length - 1 ? 'none' : `translateX(${Math.min(60, w / 8)}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, delay: (l.length - 1 - i) * 35, easing: O, fill: 'backwards' }));
+    for (const [c, x] of [['l', -11], ['r', 11]]) m.querySelector('.cup.' + c).animate([{ transform: `translate(${x}px,3px)` }, { transform: 'none' }], { duration: 460, delay: 220, easing: S, fill: 'backwards' });
+  },
+  // dal tasto del deck al padiglione: una goccia della sua luce mostra dove sono finiti i comandi
+  spark(id, from) {
+    if (Motion.still || !this.box) return; const c = this.box.querySelector('.cup.l'), a = from.getBoundingClientRect(), b = c.getBoundingClientRect(); if (!a.width || !b.width) return;
+    const x = b.left + b.width / 2 - 6, y = b.top + b.height / 2 - 6, e = document.createElement('i'), n = e.appendChild(document.createElement('i')), T = 460; e.className = 'hp-spark'; e.style.cssText = `left:${x}px;top:${y}px;--pc:var(--${id.toLowerCase()})`; document.body.append(e);
+    e.animate([{ transform: `translateX(${a.left + a.width / 2 - 6 - x}px)` }, { transform: 'none' }], { duration: T, easing: 'cubic-bezier(.45,0,.3,1)' });
+    n.animate([{ transform: `translateY(${a.top + a.height / 2 - 6 - y}px) scale(1.6)` }, { transform: 'none' }], { duration: T, easing: 'cubic-bezier(.5,-.3,.35,1)' });
+    setTimeout(() => e.remove(), T); c.animate([{ transform: 'none' }, { transform: 'scale(1.35,1.18)' }, { transform: 'none' }], { duration: 420, delay: T - 40, easing: 'cubic-bezier(.34,1.45,.5,1)' });
   },
   close() {
-    const m = this.box; if (!m) return; this.box = null; this.want = null; if (this.set) this.set.note = '';
-    removeEventListener('pointerdown', this._out, true); removeEventListener('resize', this._rs); $('#hpBtn').setAttribute('aria-expanded', 'false'); m.classList.add('bye'); setTimeout(() => m.remove(), 150);
+    const m = this.box; if (!m) return; this.box = null; this.want = null; if (AutomixUI.close && AutomixUI.close.a && m.contains(AutomixUI.close.a)) AutomixUI.close();
+    $('#hpBtn').setAttribute('aria-expanded', 'false'); document.body.classList.remove('hp-open'); m.classList.add('bye'); if (Motion.still) return m.remove();
+    m.animate([{ clipPath: 'inset(-8px 0 -8px -8px)', opacity: 1 }, { clipPath: 'inset(-8px 0 -8px 100%)', opacity: 0.4 }], { duration: 240, easing: 'cubic-bezier(.5,0,.75,.3)', fill: 'forwards' }); setTimeout(() => m.remove(), 240);
   },
   mix(v) { this.s.mix = Math.round(clamp(v, 0, 1) * 100) / 100; this.levels(); this.save(); },
-  // manopole della console: si muovono anche col riquadro chiuso
+  // manopole della console: si muovono anche coi comandi chiusi
   knob(k, v) { v = Math.round(clamp(v, 0, 1) * 100) / 100; if (v === this.s[k]) return; this.s[k] = v; this.levels(); this.save(); },
+  // tutto quello che si sceglie una volta sola sta in questo menu: dove è la cuffia, la prova, dove sono le casse
   menuOut() {
     if (!this.box) return; const a = this.box.querySelector('[data-hp=out]'), s = this.s, m = this.mainDev(), o = this.outs();
-    const list = [['off', 'Nessuna'], ...o.filter((d) => !m || d.deviceId !== m.deviceId).map((d) => ['d:' + d.deviceId, d.label || 'Uscita senza nome'])];
+    const list = [['off', 'Nessuna cuffia'], ...o.filter((d) => !m || d.deviceId !== m.deviceId).map((d) => ['d:' + d.deviceId, d.label || 'Uscita senza nome'])];
     if (!o.length) list.push(['find', 'Un\'altra uscita del computer…']);
     if (ctx.destination.maxChannelCount >= 4) list.push(['ch34', 'Canali 3 e 4 della console']);
     list.push(['split', 'Cavo a Y']);
-    const d = this.pick(s.dev, s.devName); AutomixUI.pop(a, 'Uscita della cuffia', list, s.mode === 'dev' ? d ? 'd:' + d.deviceId : '' : s.mode, (v) => this.choose(v));
+    if (this.live) list.push(['test', 'Prova il suono in cuffia']); if (ctx.setSinkId) list.push(['main', 'Cambia uscita delle casse…']);
+    const d = this.pick(s.dev, s.devName); AutomixUI.pop(a, 'Dove è collegata la cuffia', list, s.mode === 'dev' ? d ? 'd:' + d.deviceId : '' : s.mode, (v) => v === 'test' ? this.test(true) : v === 'main' ? this.menuMain() : this.choose(v));
+    const sep = $(`.am-menu [data-v="${this.live ? 'test' : 'main'}"]`); if (sep) { sep.classList.add('sep'); sep.parentNode.style.maxHeight = parseFloat(sep.parentNode.style.maxHeight) + 10 + 'px'; }
   },
   async menuMain() {
-    if (!this.outs().length) { await this.choose('find'); if (!this.outs().length || !this.box) return; if (AutomixUI.close) AutomixUI.close(); }
-    const a = this.box.querySelector('[data-hp=main]'), m = this.pick(this.s.main, this.s.mainName);
-    AutomixUI.pop(a, 'Uscita delle casse', [['', this.MAIN0], ...this.outs().map((d) => [d.deviceId, d.label || 'Uscita senza nome'])], m ? m.deviceId : '', (v) => this.chooseMain(v));
+    if (!this.outs().length) { await this.find(true); await this.route(); if (!this.outs().length) return toast(this.NONE, 4500); if (!this.box) return; }
+    const a = this.box.querySelector('[data-hp=out]'), m = this.pick(this.s.main, this.s.mainName);
+    AutomixUI.pop(a, 'Uscita delle casse', [['', 'Casse: quelle del computer'], ...this.outs().map((d) => [d.deviceId, d.label || 'Uscita senza nome'])], m ? m.deviceId : '', (v) => this.chooseMain(v));
   },
+  NONE: 'Il browser non mostra altre uscite. Usa il cavo a Y o l\'app per Windows.',
   NOTE: { gone: 'Cuffia scollegata. Riprende da sola quando la ricolleghi.', same: 'Casse e cuffia sono la stessa uscita: cambiane una, o il pubblico sente tutto.', two: 'Questa scheda audio ha solo due canali.', fail: 'Non riesco a usare questa uscita. Provane un\'altra.', main: 'Uscita delle casse non disponibile: uso quella del computer.' },
   paint() {
     const { A, B } = this.cue, c = A && B ? 'ab' : A ? 'a' : B ? 'b' : '';
@@ -196,11 +217,12 @@ const Phones = {
     const h = $('#hpBtn'); h.classList.toggle('on', this.live); h.dataset.c = c;
     const m = this.box; if (!m) return; const s = this.s, q = (x) => m.querySelector(x);
     m.dataset.c = c; m.classList.toggle('off', !this.live);
-    const o = q('.hp-arc').style; o.setProperty('--r', s.mix * 180 + 'deg'); o.setProperty('--d', c ? Math.cos(s.mix * Math.PI / 2).toFixed(3) : 0); o.setProperty('--m', Math.sin(s.mix * Math.PI / 2).toFixed(3));
+    const o = q('.hp-arc').style; o.setProperty('--r', (s.mix * 2 - 1) * this.ARC.a + 'deg'); o.setProperty('--d', c ? Math.cos(s.mix * Math.PI / 2).toFixed(3) : 0); o.setProperty('--m', Math.sin(s.mix * Math.PI / 2).toFixed(3));
+    // la lettera diventa scura quando il suo padiglione e' abbastanza acceso da leggerla
+    q('.cup.l').classList.toggle('on', !!c && s.mix < 0.4); q('.cup.r').classList.toggle('on', s.mix > 0.4);
+    for (const x of m.querySelectorAll('.cup.l text')) x.textContent = A === B ? 'AB' : A ? 'A' : 'B';
     const ix = q('[data-hp=mix]'); ix.value = s.mix; ix.setAttribute('aria-valuetext', s.mix < 0.03 ? 'Solo il deck' : s.mix > 0.97 ? 'Solo il master' : Math.round(s.mix * 100) + '% master'); q('[data-hp=vol]').value = s.vol;
-    const d = this.pick(s.dev, s.devName), name = { off: 'Scegli dove è collegata', ch34: 'Canali 3 e 4 della console', split: 'Cavo a Y', dev: d ? d.label : s.devName || 'Uscita scollegata' }[s.mode];
-    const out = q('[data-hp=out]'); out.querySelector('b').textContent = name; out.title = name; out.classList.toggle('ask', !this.live); q('[data-hp=tout]').disabled = !this.live;
-    const mb = q('[data-hp=main] b'); if (mb) { const x = this.pick(s.main, s.mainName); mb.textContent = x ? x.label : this.MAIN0; mb.parentNode.title = mb.textContent; }
-    const nt = q('.hp-note'), t = (this.set && this.set.note) || this.NOTE[this.why] || (s.mode === 'split' ? 'Casse sul canale sinistro, cuffia sul destro.' : ''); if (nt.textContent !== t) nt.textContent = t; nt.hidden = !t;
+    const d = this.pick(s.dev, s.devName), name = this.live ? { ch34: 'Canali 3 e 4', split: 'Cavo a Y', dev: d ? d.label : s.devName }[s.mode] : s.mode === 'off' ? 'Collega la cuffia' : { gone: 'Cuffia scollegata', same: 'Uguale alle casse' }[this.why] || 'Cambia uscita';
+    const out = q('[data-hp=out]'); out.querySelector('b').textContent = name; out.title = this.NOTE[this.why] || 'Dove è collegata la cuffia: ' + name; out.classList.toggle('ask', !this.live);
   }
 };
