@@ -10,7 +10,7 @@
   const layer = document.createElement('div');
   layer.className = 'ast-layer'; layer.setAttribute('aria-hidden', 'true');
   // zone da lasciare sempre libere: loghi, scritte, link e pulsanti (più il margine del movimento)
-  const KEEP = 'header, footer, h1, h2, h3, a, .btn, button, .price, p, li, dt, dd, small, .shot, [data-keep], .plan.pro';
+  const KEEP = 'header, footer, h1, h2, h3, a, .btn, button, .price, p, li, small, [data-keep], .plan.pro';
   const place = () => {
     io.disconnect(); layer.textContent = '';
     const H = document.documentElement.scrollHeight, W = document.documentElement.clientWidth;
