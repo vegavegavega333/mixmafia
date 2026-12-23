@@ -83,6 +83,15 @@
         <button type="button" class="vote down" aria-label="Non mi piace questo switch" title="Non mi piace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14V4M7 14l4 6c1.4 0 2.3-1.2 2-2.5L12.4 15H18a2 2 0 0 0 2-2.3l-1-6A2 2 0 0 0 17 5H7"/></svg></button>
         <span class="vote-msg" data-vmsg></span>
       </div>
+      <div class="ls" data-listen hidden>
+        <button type="button" class="ls-play" data-play aria-label="Ascolta lo switch" title="Ascolta lo switch"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="pl" d="M8 5.5v13l11-6.5z"/><path class="pa" d="M8 5h3v14H8zM13 5h3v14h-3z"/></svg></button>
+        <div class="ls-body">
+          <p class="ls-t"><strong>Ascolta uno switch vero</strong> <span data-lt></span></p>
+          <div class="ls-bar" data-bar><i class="ls-a"></i><i class="ls-m"></i><i class="ls-b"></i><b class="ls-head" data-head></b></div>
+          <p class="ls-now" aria-live="polite" data-lnow></p>
+        </div>
+        <audio preload="none" data-audio></audio>
+      </div>
     </div></div>
   </section>
   <section class="feat f-hands">

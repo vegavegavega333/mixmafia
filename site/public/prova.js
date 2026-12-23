@@ -124,6 +124,37 @@
     }));
   }
 
+  // ---------- 2b. ascolta uno switch vero (registrato dal motore dell'app, site/render/switch-audio.cjs) ----------
+  const ls = $('[data-listen]');
+  if (ls) fetch('/audio/switch.json').then((r) => (r.ok ? r.json() : null)).then((info) => {
+    if (!info || !info.tracks || info.start == null) return;
+    const au = $('[data-audio]', ls), bar = $('[data-bar]', ls), head = $('[data-head]', ls), now = $('[data-lnow]', ls), btn = $('[data-play]', ls);
+    const nm = (t) => t.t.replace(/\.[a-z0-9]+$/i, '');
+    const [A, B] = info.tracks, NAMES = { bassswap: 'Bass swap', xfilter: 'Filtri incrociati', eqblend: 'EQ a tre bande', vocalswap: 'Scambio voce', breakdown: 'Blend nel break', looproll: 'Loop out', hook: 'Parola in loop', roll: 'Beat roll', echo: 'Echo out', brake: 'Vinyl brake', tapestop: 'Tape stop', backspin: 'Backspin', scratch: 'Scratch', filter: 'Filter sweep', reverb: 'Reverb wash', slam: 'Taglio sul drop', silence: 'Pausa e drop' };
+    $('[data-lt]', ls).textContent = `${nm(A)} → ${nm(B)}, ${NAMES[info.style] || info.style}${info.beats ? ', ' + info.beats + ' beat insieme' : ''}.`;
+    au.src = '/audio/switch.m4a';
+    let dur = 0;
+    const lay = () => {
+      dur = au.duration || info.len || 0; if (!dur) return;
+      const s = info.start / dur * 100, e = (info.end || info.start) / dur * 100;
+      $('.ls-a', bar).style.width = s + '%'; $('.ls-m', bar).style.left = s + '%'; $('.ls-m', bar).style.width = (e - s) + '%'; $('.ls-b', bar).style.left = e + '%';
+    };
+    if (info.len) lay();
+    au.addEventListener('loadedmetadata', lay);
+    const say = (t) => {
+      const x = t < info.start ? `Suona ${nm(A)}. L'Automix aspetta la fine della frase.` : t < (info.end || 1e9) ? `${NAMES[info.style] || 'Switch'}: ${nm(A)} e ${nm(B)} suonano insieme.` : `${nm(B)} è in onda, al suo BPM.`;
+      if (now.textContent !== x) now.textContent = x;
+    };
+    let raf = 0;
+    const tick = () => { if (dur) head.style.transform = `scaleX(${1 - au.currentTime / dur})`; say(au.currentTime); if (!au.paused) raf = requestAnimationFrame(tick); };
+    btn.addEventListener('click', () => { if (au.paused) au.play(); else au.pause(); });
+    au.addEventListener('play', () => { ls.classList.add('on'); btn.setAttribute('aria-label', 'Pausa'); btn.title = 'Pausa'; cancelAnimationFrame(raf); tick(); });
+    au.addEventListener('pause', () => { ls.classList.remove('on'); btn.setAttribute('aria-label', 'Ascolta lo switch'); btn.title = 'Ascolta lo switch'; cancelAnimationFrame(raf); tick(); });
+    au.addEventListener('ended', () => { au.currentTime = 0; });
+    bar.addEventListener('click', (e) => { if (!dur) return; const r = bar.getBoundingClientRect(); au.currentTime = Math.max(0, Math.min(dur, (e.clientX - r.left) / r.width * dur)); tick(); });
+    ls.hidden = false;
+  }).catch(() => {});
+
   // ---------- 3. tonalità bloccata ----------
   const kl = $('[data-keylock]');
   if (kl) {

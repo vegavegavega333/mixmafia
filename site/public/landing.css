@@ -312,3 +312,18 @@ html:has(body.home){background:#050608;scroll-behavior:smooth}
   .kl{grid-template-columns:40px minmax(0,1fr) auto;row-gap:14px}.kl .key{grid-column:3;grid-row:1}.kl-n{grid-column:2;grid-row:2;text-align:left}
 }
 @media (prefers-reduced-motion:reduce){.try *,.carousel img,.seg-ind{transition:none!important;animation:none!important}}
+
+/* ascolta lo switch */
+.ls{display:grid;grid-template-columns:52px minmax(0,1fr);gap:16px;align-items:center;margin-top:22px;padding-top:20px;border-top:1px solid var(--line)}
+.ls-play{width:52px;height:52px;border-radius:50%;border:0;background:#2a2e38;display:grid;place-items:center;cursor:pointer;transition:transform .3s cubic-bezier(.34,1.45,.5,1)}
+.ls-play:active{transform:scale(.92)}
+.ls-play svg{width:22px;height:22px;fill:#fff}
+.ls-play .pa{display:none}.ls.on .ls-play .pa{display:block}.ls.on .ls-play .pl{display:none}
+.ls-t{margin:0;font-size:15.5px;color:#a9aebb}.ls-t strong{color:var(--ink);font-stretch:84%;font-weight:700;font-size:16px}
+.ls-bar{position:relative;height:6px;margin:12px 0 0;border-radius:3px;overflow:hidden;background:#1a1d26;cursor:pointer}
+.ls-bar i{position:absolute;top:0;bottom:0}
+.ls-a{left:0;background:#3fa2ff}.ls-m{background:linear-gradient(90deg,#3fa2ff,#a78bfa 50%,#ff7a3d)}.ls-b{right:0;background:#ff7a3d}
+.ls-bar i{opacity:.35;transition:opacity .3s}
+.ls-head{position:absolute;top:0;bottom:0;left:0;width:100%;background:rgba(11,13,18,.62);transform-origin:right;transform:scaleX(1);pointer-events:none}
+.ls-now{margin:10px 0 0;color:#a9aebb;font-size:14.5px;min-height:1.45em}
+.ls.on .ls-bar i{opacity:1}
