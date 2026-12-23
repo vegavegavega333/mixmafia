@@ -145,14 +145,14 @@ const Phones = {
   ARC: { r: 272.7, a: 17.06 },
   html() {
     const vol = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg>';
-    const d = 'M15 20A272.7 272.7 0 0 1 175 20', cup = (c, x) => `<g class="cup ${c}"><rect x="${x}" y="13" width="14" height="19" rx="6"/><rect class="lit" x="${x}" y="13" width="14" height="19" rx="6"/></g>`;
-    return `<span class="hp-ear hp-dk"></span>
-      <span class="hp-mix"><svg class="hp-arc" viewBox="0 0 190 34" aria-hidden="true">
-        <defs><linearGradient id="hpD" gradientUnits="userSpaceOnUse" x1="15" x2="150"><stop class="pc" offset="0"/><stop class="pc" offset="1" stop-opacity="0"/></linearGradient><linearGradient id="hpM" gradientUnits="userSpaceOnUse" x1="40" x2="175"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient></defs>
-        <path class="bg" d="${d}"/><path class="dk" d="${d}" stroke="url(#hpD)"/><path class="ms" d="${d}" stroke="url(#hpM)"/>${cup('l', 8)}${cup('r', 168)}
-        <g class="kn"><circle cx="95" cy="8" r="7.5"/></g><rect class="hit" width="190" height="34"/></svg>
+    const d = 'M32 20A272.7 272.7 0 0 1 192 20';
+    // le lettere stanno nei padiglioni: A e B sono i deck in cuffia, M il master. Quello verso cui vai si accende e cresce
+    const cup = (c, x, t) => { const r = `x="${x}" y="9" width="24" height="24" rx="8"/>`; return `<g class="cup ${c}"><rect ${r}<rect class="lit" ${r}<text x="${x + 12}" y="25.6" text-anchor="middle">${t}</text></g>`; };
+    return `<span class="hp-mix" title="Verso A e B senti di più i deck, verso M il master"><svg class="hp-arc" viewBox="0 0 224 34" aria-hidden="true">
+        <defs><linearGradient id="hpD" gradientUnits="userSpaceOnUse" x1="32" x2="167"><stop class="pc" offset="0"/><stop class="pc" offset="1" stop-opacity="0"/></linearGradient><linearGradient id="hpM" gradientUnits="userSpaceOnUse" x1="57" x2="192"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient></defs>
+        <path class="bg" d="${d}"/><path class="dk" d="${d}" stroke="url(#hpD)"/><path class="ms" d="${d}" stroke="url(#hpM)"/>${cup('l', 2, 'AB')}${cup('r', 198, 'M')}
+        <g class="kn"><circle cx="112" cy="8" r="7.5"/></g><rect class="hit" width="224" height="34"/></svg>
       <input type="range" data-hp="mix" min="0" max="1" step="0.01" aria-label="In cuffia: dal deck al master"></span>
-      <span class="hp-ear hp-ms">Master</span>
       <label class="hp-vol" title="Volume della cuffia">${vol}<input type="range" data-hp="vol" min="0" max="1" step="0.01" aria-label="Volume della cuffia"></label>
       <button class="hp-out" data-hp="out" aria-haspopup="listbox" aria-expanded="false"><b></b>${AutomixUI.svg('M7 10l5 5 5-5')}</button>`;
   },
@@ -161,7 +161,7 @@ const Phones = {
     const btn = $('#hpBtn'), bar = $('#hpBar'), m = this.box = document.createElement('div'); this.auto = !!auto; m.className = 'hp-box'; m.setAttribute('role', 'group'); m.setAttribute('aria-label', 'Cuffia'); m.innerHTML = this.html();
     for (const x of bar.querySelectorAll('.hp-box')) x.remove(); bar.prepend(m); btn.setAttribute('aria-expanded', 'true'); document.body.classList.add('hp-open');
     const arc = m.querySelector('.hp-arc'), hit = arc.querySelector('.hit'), inp = m.querySelector('[data-hp=mix]'), { r, a } = this.ARC;
-    const drag = (e) => { const b = arc.getBoundingClientRect(), dx = (e.clientX - b.left) * 190 / b.width - 95; let v = (Math.asin(clamp(dx / r, -1, 1)) * 180 / Math.PI + a) / (2 * a); for (const z of [0, 0.5, 1]) if (Math.abs(v - z) < 0.025) v = z; this.mix(v); };
+    const drag = (e) => { const b = arc.getBoundingClientRect(), dx = (e.clientX - b.left) * 224 / b.width - 112; let v = (Math.asin(clamp(dx / r, -1, 1)) * 180 / Math.PI + a) / (2 * a); for (const z of [0, 0.5, 1]) if (Math.abs(v - z) < 0.025) v = z; this.mix(v); };
     hit.onpointerdown = (e) => { hit.setPointerCapture(e.pointerId); arc.classList.add('drag'); inp.focus({ preventScroll: true }); drag(e); e.preventDefault(); };
     hit.onpointermove = (e) => { if (hit.hasPointerCapture(e.pointerId)) drag(e); }; hit.onpointerup = hit.onpointercancel = () => arc.classList.remove('drag');
     hit.ondblclick = () => this.mix(0.3); inp.oninput = () => this.mix(+inp.value);
@@ -218,7 +218,9 @@ const Phones = {
     const m = this.box; if (!m) return; const s = this.s, q = (x) => m.querySelector(x);
     m.dataset.c = c; m.classList.toggle('off', !this.live);
     const o = q('.hp-arc').style; o.setProperty('--r', (s.mix * 2 - 1) * this.ARC.a + 'deg'); o.setProperty('--d', c ? Math.cos(s.mix * Math.PI / 2).toFixed(3) : 0); o.setProperty('--m', Math.sin(s.mix * Math.PI / 2).toFixed(3));
-    q('.hp-dk').textContent = A && B ? 'A e B' : A ? 'Deck A' : B ? 'Deck B' : 'Deck';
+    // la lettera diventa scura quando il suo padiglione e' abbastanza acceso da leggerla
+    q('.cup.l').classList.toggle('on', !!c && s.mix < 0.4); q('.cup.r').classList.toggle('on', s.mix > 0.4);
+    for (const x of m.querySelectorAll('.cup.l text')) x.textContent = A === B ? 'AB' : A ? 'A' : 'B';
     const ix = q('[data-hp=mix]'); ix.value = s.mix; ix.setAttribute('aria-valuetext', s.mix < 0.03 ? 'Solo il deck' : s.mix > 0.97 ? 'Solo il master' : Math.round(s.mix * 100) + '% master'); q('[data-hp=vol]').value = s.vol;
     const d = this.pick(s.dev, s.devName), name = this.live ? { ch34: 'Canali 3 e 4', split: 'Cavo a Y', dev: d ? d.label : s.devName }[s.mode] : s.mode === 'off' ? 'Collega la cuffia' : { gone: 'Cuffia scollegata', same: 'Uguale alle casse' }[this.why] || 'Cambia uscita';
     const out = q('[data-hp=out]'); out.querySelector('b').textContent = name; out.title = this.NOTE[this.why] || 'Dove è collegata la cuffia: ' + name; out.classList.toggle('ask', !this.live);

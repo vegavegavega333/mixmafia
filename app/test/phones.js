@@ -28,7 +28,9 @@ const DIR = process.argv[2] || '/tmp/sim', sleep = (ms) => new Promise((r) => se
   await p.setViewportSize({ width: 1366, height: 700 }); await p.evaluate(() => document.body.classList.remove('browse')); await sleep(300);
   await p.click('.fdc [data-pfl=B]'); await sleep(400); ok('ultimo deck spento: i comandi si richiudono da soli', !(await p.$('.hp-box')));
   await p.click('#hpBtn'); await p.click('.fdc [data-pfl=B]'); await sleep(100); await p.click('.fdc [data-pfl=B]'); await sleep(400); ok('aperti da te: restano aperti', !!(await p.$('.hp-box')));
-  { const a = await (await p.$('.hp-arc')).boundingBox(); await p.mouse.click(a.x + a.width / 2, a.y + 12); ok('clic sull\'archetto: metà e metà', await p.evaluate(() => P.s.mix === 0.5)); }
+  { const a = await (await p.$('.hp-arc')).boundingBox(); await p.mouse.click(a.x + a.width / 2, a.y + 12); ok('clic sull\'archetto: metà e metà', await p.evaluate(() => P.s.mix === 0.5));
+    await p.mouse.click(a.x + a.width - 12, a.y + 20); ok('clic sulla M: solo master', await p.evaluate(() => P.s.mix === 1)); await p.mouse.click(a.x + 12, a.y + 20); ok('clic sulla lettera del deck: solo deck', await p.evaluate(() => P.s.mix === 0));
+    const t = () => p.evaluate(() => [...document.querySelectorAll('.cup text')].map((x) => x.textContent).join()); const o = [await t()]; for (const d of ['A', 'B', 'A']) { await p.evaluate((d) => P.toggle(d), d); o.push(await t()); } ok('lettere dei deck in cuffia e M', o.join(' ') === 'AB,M A,M AB,M B,M', o); await p.evaluate(() => { P.toggle('B', false); P.mix(0.3); }); }
   await p.keyboard.press('Escape'); await sleep(350); ok('Esc li chiude', !(await p.$('.hp-box'))); await p.click('.fdc [data-pfl=B]'); await sleep(200);
   // B a volume chiuso: solo in cuffia
   await p.evaluate(() => { P.mix(0); const f = document.querySelector('.ch[data-ch=B] .fader'); f.value = 0; f.oninput(); __dj.decks.B.play(null, 20); }); await sleep(300);
