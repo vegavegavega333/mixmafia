@@ -9,7 +9,7 @@
 <meta property="og:title" content="MixMafia, software DJ"><meta property="og:description" content="Analizza i tuoi brani, entra sul drop al momento giusto e impara come mixi tu."><meta property="og:image" content="https://mixmafia.vercel.app/img/anteprima.jpg"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/landing.css">
 <link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#050608"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-<script src="/pwa.js" defer></script><script src="/landing.js" defer></script><script src="/cookie.js" defer></script>
+<script src="/pwa.js" defer></script><script src="/landing.js" defer></script><script src="/prova.js" defer></script><script src="/cookie.js" defer></script>
 </head><body class="landing home">
 <a class="skip" href="#contenuto">Vai al contenuto</a>
 <header class="top wrap">
@@ -43,7 +43,16 @@
   </section>
 
   <section class="app-shot" aria-label="L'app">
-    <figure data-keep><img src="/img/app-1800.webp" srcset="/img/app-1200.webp 1200w, /img/app-1800.webp 1800w, /img/app-2880.webp 2880w" sizes="(max-width: 1240px) 100vw, 1200px" width="2880" height="1800" loading="lazy" alt="MixMafia aperto: in alto le onde dei due brani, sotto i deck A e B con il mixer, la libreria e il riquadro Automix."></figure>
+    <figure data-keep class="carousel" data-carousel>
+      <img id="shot-mix" role="tabpanel" aria-labelledby="tab-mix" class="on" src="/img/app-1800.webp" srcset="/img/app-1200.webp 1200w, /img/app-1800.webp 1800w, /img/app-2880.webp 2880w" sizes="(max-width: 1240px) 100vw, 1200px" width="2880" height="1800" loading="lazy" alt="MixMafia nella vista Mix: in alto le onde dei due brani, sotto i deck A e B con il mixer, la libreria e il riquadro Automix.">
+      <img id="shot-lib" role="tabpanel" aria-labelledby="tab-lib" src="/img/lib-1800.webp" srcset="/img/lib-1200.webp 1200w, /img/lib-1800.webp 1800w, /img/lib-2880.webp 2880w" sizes="(max-width: 1240px) 100vw, 1200px" width="2880" height="1800" loading="lazy" alt="MixMafia nella vista Libreria: deck compatti in alto e più spazio per i brani e la coda dell'Automix.">
+    </figure>
+    <div class="seg" role="tablist" aria-label="Schermata" data-seg>
+      <i class="seg-ind" aria-hidden="true"></i>
+      <button role="tab" aria-selected="true" aria-controls="shot-mix" id="tab-mix" data-i="0">Mix</button>
+      <button role="tab" aria-selected="false" aria-controls="shot-lib" id="tab-lib" data-i="1" tabindex="-1">Libreria</button>
+    </div>
+    <p class="cap" data-cap>Mix: deck, mixer ed effetti in primo piano.</p>
   </section>
   <div id="cosa-fa"></div>
   <section class="feat f-auto">
@@ -61,6 +70,20 @@
       </div>
       <figure class="feat-pic tall" data-keep><img src="/img/app-automix-720.webp" width="720" height="1064" loading="lazy" alt="Il riquadro Automix: Avvia Automix, durata, ritmo, energia, uscita, tipo di switch e la coda dei prossimi brani."></figure>
     </div>
+    <div class="wrap"><div class="try" data-switch>
+      <div class="try-head"><h3>Prova lo switch</h3><p>Premi l'asterisco: l'Automix sceglie il passaggio adatto ai due brani.</p></div>
+      <div class="sw">
+        <div class="sw-slot out"><span class="lbl">In onda</span><div class="trk" data-out></div></div>
+        <button class="sw-ast" type="button" aria-label="Switch" title="Switch" data-go><svg viewBox="-50 -50 100 100" aria-hidden="true"><defs><linearGradient id="swG" x1="-30" y1="-30" x2="30" y2="30" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#3fa2ff"/><stop offset=".5" stop-color="#a78bfa"/><stop offset="1" stop-color="#ff7a3d"/></linearGradient></defs><g stroke="url(#swG)" stroke-width="15" stroke-linecap="round"><line x1="0" y1="-36" x2="0" y2="36"/><line x1="31.2" y1="-18" x2="-31.2" y2="18"/><line x1="31.2" y1="18" x2="-31.2" y2="-18"/></g></svg></button>
+        <div class="sw-slot in"><span class="lbl">Entra</span><div class="trk" data-in></div></div>
+      </div>
+      <div class="sw-info" aria-live="polite"><span class="nx">Prossimo switch</span><strong data-name>Bass swap</strong><span data-desc>Blend lungo con scambio dei bassi</span></div>
+      <div class="sw-votes" data-votes hidden>
+        <button type="button" class="vote love" aria-label="Mi piace questo switch" title="Mi piace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></button>
+        <button type="button" class="vote down" aria-label="Non mi piace questo switch" title="Non mi piace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14V4M7 14l4 6c1.4 0 2.3-1.2 2-2.5L12.4 15H18a2 2 0 0 0 2-2.3l-1-6A2 2 0 0 0 17 5H7"/></svg></button>
+        <span class="vote-msg" data-vmsg></span>
+      </div>
+    </div></div>
   </section>
   <section class="feat f-hands">
     <div class="wrap feat-g">
@@ -77,6 +100,17 @@
       </div>
       <figure class="feat-pic wide" data-keep><img src="/img/app-deck-1728.webp" srcset="/img/app-deck-900.webp 900w, /img/app-deck-1728.webp 1728w" sizes="(max-width: 900px) 100vw, 640px" width="1728" height="584" loading="lazy" alt="Il deck A con copertina, BPM, tonalità e onda, accanto al mixer con gain, EQ, filtro e crossfader."></figure>
     </div>
+    <div class="wrap"><div class="try" data-keylock>
+      <div class="try-head"><h3>Prova la tonalità bloccata</h3><p>Muovi il pitch. Poi tocca la Key per chiudere il lucchetto e riprova.</p></div>
+      <div class="kl">
+        <span class="cov c0" aria-hidden="true"></span>
+        <div class="tt"><strong>Late checkout</strong><span>Mono Drive</span></div>
+        <div class="kl-n"><b data-bpm>124.0</b><span>BPM</span></div>
+        <button type="button" class="key" data-key aria-pressed="false" title="Blocca la tonalità"><b data-k>8A</b><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7" data-shackle/></svg>Key</span></button>
+      </div>
+      <label class="pitch"><span>Pitch</span><input type="range" min="-8" max="8" step="0.1" value="0" data-pitch aria-label="Pitch in percentuale"><output data-pv>+0.0%</output></label>
+      <p class="kl-msg" aria-live="polite" data-kmsg>Il brano suona alla sua velocità e nella sua tonalità.</p>
+    </div></div>
   </section>
   <section class="feat f-lib">
     <div class="wrap feat-g">
@@ -93,6 +127,11 @@
       </div>
       <figure class="feat-pic wide" data-keep><img src="/img/app-libreria-2096.webp" srcset="/img/app-libreria-1000.webp 1000w, /img/app-libreria-2096.webp 2096w" sizes="(max-width: 900px) 100vw, 640px" width="2096" height="1064" loading="lazy" alt="La libreria di MixMafia: copertine, titolo, artista, BPM, tonalità ed energia di ogni brano."></figure>
     </div>
+    <div class="wrap"><div class="try" data-match>
+      <div class="try-head"><h3>Prova Abbinati</h3><p>Tocca un brano per metterlo in onda: restano accesi solo quelli che ci stanno sopra.</p></div>
+      <ol class="mt" data-list></ol>
+      <p class="mt-msg" aria-live="polite" data-mmsg></p>
+    </div></div>
   </section>
   <section class="feat f-night">
     <div class="wrap feat-g">
@@ -107,6 +146,23 @@
       </div>
       <figure class="feat-pic phone-pic" data-keep><img src="/img/telefono.webp" width="1400" height="1565" loading="lazy" alt="Un telefono con la pagina delle richieste: Chiedi un brano al DJ."></figure>
     </div>
+    <div class="wrap"><div class="try" data-req>
+      <div class="try-head"><h3>Prova le richieste</h3><p>Fai finta di essere in pista: chiedi un brano, anche scritto male.</p></div>
+      <div class="rq">
+        <form class="rq-phone" data-form autocomplete="off">
+          <span class="rq-notch" aria-hidden="true"></span>
+          <strong>Chiedi un brano al DJ</strong>
+          <label for="rqIn">Titolo o artista</label>
+          <input id="rqIn" data-q placeholder="Es. glas room" maxlength="60">
+          <div class="rq-chips" data-chips><button type="button">seven</button><button type="button">glas room</button><button type="button">Despacito</button><button type="button">bajo zero</button></div>
+          <button class="btn ghost" type="submit">Invia richiesta</button>
+        </form>
+        <div class="rq-pc">
+          <span class="lbl">Sul computer del DJ · in onda Late checkout, 124 BPM, 8A</span>
+          <ol data-reqs><li class="rq-empty">Nessuna richiesta, per ora.</li></ol>
+        </div>
+      </div>
+    </div></div>
   </section>
   <section id="prezzi" class="plans wrap">
     <h2 class="display sm">Free o Pro</h2>
