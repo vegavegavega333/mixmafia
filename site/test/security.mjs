@@ -143,6 +143,26 @@ ok('richiesta enorme o rovinata: rifiutata senza errori del server', (await ask(
 let first429 = 0; for (let i = 1; i <= 45 && !first429; i++) if ((await ask({ action: 'send', code, client: 'spam' + i, title: 'Brano ' + i }, '66.6.6.6'))[0] === 429) first429 = i;
 ok('raffica dalla stessa rete fermata dopo 40', first429 === 41, first429);
 
+// ---------- voti agli switch ----------
+const V = (o) => ({ a: 'A.mp3|1', b: 'B.mp3|2', at: Date.now(), r: { s: { echo: 1 }, how: { echo: { style: 'echo' } } }, ...o }), vt = (l, t = 't1') => call('votes', { votes: l }, t), VT = () => T.mm_switch_votes;
+const vget = async (t, o = {}) => (await call('votes', { get: true, ...o }, t))[1];
+ok('voti: la licenza dice a ogni account che la copia è accesa', (await call('license', {}, 't1'))[1].votes === true && (await call('license', {}, 't2'))[1].votes === true);
+ok('voti: senza accesso non entra e non esce niente', (await vt([V()], null))[0] === 401 && (await call('votes', { get: true }))[0] === 401 && !VT().length);
+ok('voti: da A a B e da B ad A sono due righe', (await vt([V(), V({ a: 'B.mp3|2', b: 'A.mp3|1' })]))[0] === 200 && VT().length === 2 && VT().every((x) => x.user_id === U1));
+await vt([V({ r: { s: { roll: -1 } } })], 't2');
+const v1 = await vget('t1'), v2 = await vget('t2'); ok('voti: ognuno legge solo i suoi', v1.votes.length === 2 && v1.votes.every((x) => x.r.s.echo === 1) && v2.votes.length === 1 && v2.votes[0].r.s.roll === -1 && !v1.more, [v1, v2]);
+ok('voti: lo stesso passaggio votato da due persone resta di tutte e due', VT().length === 3);
+ok('voti: cambiato resta una riga, tolto sparisce, e non tocca gli altri', (await vt([V({ r: { s: { echo: -1 } } })]))[0] === 200 && VT().length === 3 && (await vt([V({ r: null })]))[0] === 200 && VT().length === 2 && VT().some((x) => x.user_id === U2));
+for (const [n, l] of [['vuoto', []], ['non elenco', 'x'], ['troppi', Array(101).fill(V())], ['voto 5', [V({ r: { s: { echo: 5 } } })]], ['senza voto', [V({ r: { s: {} } })]], ['nome enorme', [V({ a: 'x'.repeat(401) })]], ['piano enorme', [V({ r: { s: { echo: 1 }, how: 'x'.repeat(20001) } })]], ['data assurda', [V({ at: 1e300 })]], ['nullo', [null]]]) ok('voti rifiutati: ' + n, (await vt(l))[0] === 400 && VT().length === 2);
+for (let i = 0; i < 3; i++) await vt(Array.from({ length: 80 }, (_, k) => V({ a: `${i}-${k}|1` })));
+const all = []; for (let from = 0, d; ; from += d.votes.length) { d = await vget('t1', { from }); all.push(...d.votes); if (!d.more) break; }
+ok('voti: tanti arrivano a pagine, tutti e una volta sola', all.length === 241 && new Set(all.map((x) => x.a + x.b)).size === 241, all.length);
+ok('voti: chi è in pari riceve solo gli ultimi', (await vget('t1', { since: new Date(Date.now() + 120e3).toISOString() })).votes.length === 0 && (await vget('t1', { since: 'boh', from: -4 })).votes.length === 100);
+ok('voti: tetto per account', await (async () => { const n = VT().length; for (let i = 0; i < 9760; i++) VT().push({ user_id: U1, a: 'p' + i, b: 'q' }); const s = (await vt([V()]))[0]; VT().splice(n); return s; })() === 413);
+down.add('mm_switch_votes'); ok('voti: database giù, errore e non un sì', (await vt([V()]))[0] === 500 && (await call('votes', { on: false }, 't1'))[0] === 500); down.clear();
+ok('voti: spenta, la copia si cancella e non entra più niente', (await call('votes', { on: false }, 't1'))[1].ok && !VT().some((x) => x.user_id === U1) && VT().length === 1 && (await call('license', {}, 't1'))[1].votes === false && (await vt([V()]))[0] === 403 && (await call('votes', { get: true }, 't1'))[0] === 403);
+ok('voti: riaccesa riprende', (await call('votes', { on: true }, 't1'))[1].ok && (await vt([V()]))[0] === 200 && VT().length === 2);
+
 // ---------- configurazione ----------
 const v = JSON.parse(fs.readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8')), H = Object.fromEntries(v.headers.find((h) => h.source === '/(.*)').headers.map((h) => [h.key, h.value]));
 ok('intestazioni di sicurezza su tutto il sito', H['X-Frame-Options'] === 'DENY' && H['X-Content-Type-Options'] === 'nosniff' && /frame-ancestors 'none'/.test(H['Content-Security-Policy']));

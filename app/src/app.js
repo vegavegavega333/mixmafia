@@ -2295,23 +2295,28 @@ const Automix = {
     const no = (ctx2 && ctx2.no) || new Set(), yes = ctx2 && ctx2.yes;
     if (yes && Settings.fxEnabled(yes) && (yes !== 'vocalswap' || Stems.ok)) return yes;
     const fast = ctx2 && ctx2.pace === 'fast', clash = ctx2 && ctx2.keyS < 0.4 && diff <= 0.08;
+    const usable = (x) => (x !== 'vocalswap' || (Stems.ok && diff <= 0.1)) && Settings.fxEnabled(x) && (!clash || CUT_STYLES.includes(x)), genre = ctx2 && ctx2.genre;
     if (sel === 'auto') {
       const x = diff <= 0.08 && !clash ? (fast ? (oBreak ? 'bassswap' : 'looproll') : oBreak ? 'breakdown' : iFull ? 'xfilter' : 'bassswap') : fast ? (diff <= 0.2 ? 'echo' : 'silence') : diff <= 0.2 ? 'looproll' : 'brake';
-      if (!no.has(x)) return x;
+      // i cuori contano anche qui: metà delle volte uno switch che piace di più, e quello bocciato spesso lascia il posto agli altri
+      const wx = Taste.w(x, diff, genre), L = Taste.liked(diff, genre).filter(s => s !== x && s !== this.lastStyle && !no.has(s) && usable(s) && Taste.w(s, diff, genre) > wx * 1.5);
+      if (L.length && Math.random() < 0.5) return Taste.pick(L, diff, genre);
+      if (!no.has(x) && (wx >= 0.5 || Math.random() < wx)) return x;
     }
     // Set memory: 7 volte su 10 usa uno degli switch che fai tu a mano con BPM simili
-    const mine = SetMemory.pick(diff, this.lastStyle); if (mine && !no.has(mine) && Settings.fxEnabled(mine) && Math.random() < 0.7 && !(mine === 'vocalswap' && diff > 0.1) && !(clash && !CUT_STYLES.includes(mine))) return mine;
+    const mine = SetMemory.pick(diff, this.lastStyle); if (mine && !no.has(mine) && Settings.fxEnabled(mine) && Math.random() < 0.7 && !(mine === 'vocalswap' && diff > 0.1) && !(clash && !CUT_STYLES.includes(mine)) && Math.random() < Taste.w(mine, diff, genre)) return mine;
     // reggaeton con salto di BPM grande: nel set di riferimento il salto è coperto da un taglio o da una pausa (2-7 beat),
     // non da una rincorsa di pitch. Non sempre: circa metà delle volte, il resto resta vario come gli altri switch.
     if (ctx2 && ctx2.genre === 'reggaeton' && diff > 0.08 && Math.random() < 0.5) {
       const cut = ['silence', 'reverb', 'echo'].filter(x => x !== this.lastStyle && !no.has(x) && Settings.fxEnabled(x));
-      if (cut.length) return cut[Math.floor(Math.random() * cut.length)];
+      if (cut.length) return Taste.pick(cut, diff, genre);
     }
     const P = fast ? FAST_POOLS : RANDOM_POOLS;
     // tonalità che si scontrano: niente blend lunghi (due armonie insieme suonano male), meglio tagli ed effetti
-    const pool = (diff <= 0.08 ? P.near : diff <= 0.2 ? P.mid : P.far).filter(x => x !== this.lastStyle && !no.has(x) && (x !== 'vocalswap' || (Stems.ok && diff <= 0.1)) && Settings.fxEnabled(x) && (!clash || CUT_STYLES.includes(x)));
-    if (!pool.length) { const any = FX.filter(f => Settings.fxEnabled(f.id) && !no.has(f.id) && (f.id !== 'vocalswap' || (Stems.ok && diff <= 0.1))).map(f => f.id); if (any.length) return any[Math.floor(Math.random() * any.length)]; }
-    return pool[Math.floor(Math.random() * pool.length)];
+    const base = diff <= 0.08 ? P.near : diff <= 0.2 ? P.mid : P.far, pool = base.concat(Taste.liked(diff, genre).filter(x => !base.includes(x))).filter(x => x !== this.lastStyle && !no.has(x) && usable(x));
+    if (!pool.length) { const any = FX.filter(f => Settings.fxEnabled(f.id) && !no.has(f.id) && (f.id !== 'vocalswap' || (Stems.ok && diff <= 0.1))).map(f => f.id); if (any.length) return Taste.pick(any, diff, genre); }
+    // tra i tipi adatti si sceglie a sorte, più spesso quelli col cuore (taste.js)
+    return Taste.pick(pool, diff, genre);
   },
   // "Parola in loop": la frase migliore del vecchio per questo passaggio (per = secondi di brano in un beat del nuovo).
   // Può venire da qualsiasi punto del brano; se più frasi si equivalgono se ne prende una a caso, così non torna sempre la stessa
@@ -2332,7 +2337,7 @@ const Automix = {
     if (this.lastStyle === 'hook' || q.keyS < 0.4 || hook.score < 0.7) return false;
     const F = this.hookLen(q.L), a = q.loopIn ? q.inBeat : q.inBeat + q.L - F, v = Stems.voiceIn(I, I.posOfBeat(a), I.posOfBeat(q.loopIn ? a + q.loopIn.len : a + F));
     if (v == null || v > 0.4) return false;
-    return q.sel === 'auto' ? hook.score >= 0.8 : Math.random() < (hook.score >= 0.8 ? 0.3 : 0.2);
+    const w = Taste.w('hook', q.diff, q.genre); return q.sel === 'auto' ? hook.score >= 0.8 && (w >= 0.5 || Math.random() < w) : Math.random() < (hook.score >= 0.8 ? 0.3 : 0.2) * Math.min(w, 2.5);
   },
   hookLen(L) { return L >= 32 ? 16 : L >= 24 ? 12 : 8; },
   // ingresso scelto nel riquadro: vale anche per i brani dopo, finché non si cambia. Quello messo su un brano della coda vale solo per lui
@@ -2388,7 +2393,7 @@ const Automix = {
     }
     const oBeats = (n) => n * b.beatLen * rO / a.beatLen; // beat del vecchio che passano in n beat del nuovo
     let hook = !far && L >= 12 && (sel === 'random' || sel === 'auto' || style === 'hook') ? (again && again.hook) || this.pickHook(O, b.beatLen * rO) : null;
-    if (style !== 'hook' && !H && !(vote.no && vote.no.has('hook')) && this.hookFits(O, I, hook, { sel, keyS: kr.s, L, inBeat, loopIn })) style = 'hook';
+    if (style !== 'hook' && !H && !(vote.no && vote.no.has('hook')) && this.hookFits(O, I, hook, { sel, keyS: kr.s, L, inBeat, loopIn, diff, genre })) style = 'hook';
     if (style === 'hook' && (far || L < 12 || (Stems.ready(O) && O.track._hooks && !hook))) style = 'echo';
     if (style !== 'hook') hook = null;
     // con la parola in loop il vecchio deve bastare solo fino a dove comincia il loop: un brano corto suona fino in fondo
@@ -3055,11 +3060,12 @@ const SetMemory = {
     let r = Math.random() * tot; for (const [k, n] of ent) { r -= n; if (r <= 0) return k; }
     return null;
   },
+  sum() { const m = this.data.n, v = Taste.n; return [m && m + ' mix', v && (v === 1 ? '1 voto' : v + ' voti')].filter(Boolean).join(' · '); },
   render() {
     const el = $('#amLearnInfo'); if (!el) return;
     const all = {}; for (const bk of ['near', 'mid', 'far']) for (const [k, n] of Object.entries(this.data[bk] || {})) all[k] = (all[k] || 0) + n;
     const top = Object.entries(all).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([k]) => STYLE_NAMES[k]).join(', ');
-    el.textContent = this.data.n ? `${this.data.n} mix · ${top}` : 'Mixa a mano: imparo da te';
+    const liked = Taste.top(); el.textContent = this.sum() ? [this.sum(), liked.length ? liked.join(', ') : top].filter(Boolean).join(' · ') : 'Vota o mixa a mano: imparo da te';
     el.title = this.data.n ? 'Clic per dimenticare lo stile imparato' : '';
   }
 };
@@ -3277,7 +3283,9 @@ const Settings = {
       if (L && !L.linked) h += this.row('Accesso', `<button data-pf="link">Collega account</button>`, 'Così il profilo ti segue su ogni computer');
       h += this.row('Piano', `<span class="st-plan ${st.tier === 'free' ? '' : 'pro'}">${st.tier === 'free' ? 'Free' : 'Pro'}${st.license && st.license.until ? ' · fino al ' + new Date(st.license.until * 1000).toLocaleDateString('it-IT') : ''}</span>${L && L.linked ? '<button class="ghost" data-pf="bill">Fatturazione</button>' : ''}`);
       h += this.row('Codice', `<div class="st-code"><input id="stCode" placeholder="Inserisci codice" autocomplete="off" spellcheck="false" maxlength="40"><button class="primary" id="stCodeGo">Attiva</button></div><div class="st-msg" id="stCodeMsg"></div>`, 'Hai ricevuto un codice? Attiva qui il Pro');
-      h += this.row('Il tuo stile', `<label class="toggle"><input type="checkbox" id="stLearn" ${SetMemory.on ? 'checked' : ''}><span class="sw"></span>${SetMemory.data.n ? SetMemory.data.n + ' mix' : 'Nessun mix'}</label><button id="stLearnExp" title="Salva un file con i dettagli dei tuoi mix a mano">Esporta</button>`, 'L\'Automix impara dai tuoi mix a mano') + '</div>';
+      h += this.row('Il tuo stile', `<label class="toggle"><input type="checkbox" id="stLearn" ${SetMemory.on ? 'checked' : ''}><span class="sw"></span><span style="white-space:nowrap">${SetMemory.sum() || 'Ancora niente'}</span></label><button id="stLearnExp" title="Salva un file con i dettagli dei tuoi mix a mano">Esporta</button>`, 'L\'Automix impara dai cuori, dai pollici giù e dai tuoi mix a mano' + (Taste.top().length ? '. Ti piacciono: ' + Taste.top().join(', ') : ''));
+      if (VoteSync.lic) h += this.row('Copia dei voti', `<label class="toggle"><input type="checkbox" id="stVoteOn" ${VoteSync.on ? 'checked' : ''}><span class="sw"></span><span id="stVotes">${VoteSync.text()}</span></label>`, 'Il tuo stile su ogni computer, e ci aiuta a migliorare gli switch. Spenta, la copia si cancella');
+      h += '</div>';
     }
     box.innerHTML = h; this.profPaint();
   },
@@ -3327,6 +3335,7 @@ const Settings = {
       if (t.id === 'stGuard') { this.s.guard = t.checked; return this.save(); }
       if (t.id === 'stCutEcho') { this.s.cutEcho = t.checked; return this.save(); }
       if (t.id === 'stCoach') { if (Coach.on !== t.checked) Coach.toggle(); }
+      if (t.id === 'stVoteOn') { const v = t.checked; t.disabled = true; VoteSync.set(v).then((ok) => { t.disabled = false; if (!ok) toast('Server non raggiungibile, riprova'); VoteSync.paint(); }); return; }
       if (t.id === 'stLearn') { SetMemory.on = t.checked; localStorage.setItem('mmLearn', t.checked ? '1' : '0'); const a = $('#amLearn'); if (a) a.checked = t.checked; }
     });
     ov.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.id === 'pfForm') this.profSave(); });
@@ -4034,7 +4043,7 @@ function init() {
   $('#zoomOut').onclick = () => { zoomSec = Math.min(40, zoomSec * 1.5); };
   $('#rec').onclick = () => Rec.toggle(); Rec.init();
   $('#helpBtn').onclick = () => Settings.open('help');
-  Votes.load(); SetMemory.load(); $('#amLearn').checked = SetMemory.on; $('#amLearn').onchange = (e) => { SetMemory.on = e.target.checked; localStorage.setItem('mmLearn', SetMemory.on ? '1' : '0'); };
+  Votes.load().then(() => SetMemory.render()); SetMemory.load(); $('#amLearn').checked = SetMemory.on; $('#amLearn').onchange = (e) => { SetMemory.on = e.target.checked; localStorage.setItem('mmLearn', SetMemory.on ? '1' : '0'); };
   document.addEventListener('click', (e) => { if (e.target.id === 'stLearnExp') SetMemory.exportLog(); });
   $('#amLearnInfo').onclick = (e) => { e.preventDefault(); if (!SetMemory.data.n) return; const n = Date.now(); if (n - (SetMemory._rc || 0) < 3000) { SetMemory._rc = 0; SetMemory.reset(); } else { SetMemory._rc = n; toast('Clicca di nuovo per dimenticare lo stile imparato'); } };
   Settings.init(); SetHistory.bind(); Usb.init(); Phones.init();
@@ -4095,7 +4104,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { Phone, Awake, Smart, Same, Phones, Votes, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; for (const x of [decks.A, decks.B]) x.el.classList.toggle('focus', x === d); }

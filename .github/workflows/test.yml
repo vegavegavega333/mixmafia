@@ -54,7 +54,7 @@ jobs:
         run: node app/build.js && node site/test/requests-e2e.mjs app/dist/index.html
       - run: bash site/vercel-build.sh
       - name: Licenza nell'app
-        run: node site/test/fake-and-e2e.mjs app/dist/index.html
+        run: node site/test/fake-and-e2e.mjs app/dist/index.html && node site/test/voti-e2e.mjs app/dist/index.html
       - name: Pagine del sito
         run: |
           node site/test/pages.mjs
