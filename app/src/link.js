@@ -12,7 +12,7 @@
   const rid = (n = 16) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return Array.from(b, (x) => 'abcdefghijkmnpqrstuvwxyz23456789'[x & 31]).join(''); };
 
   // ---------- socket condiviso (protocollo Phoenix di Supabase Realtime) ----------
-  let ws = null, wsOpen = false, ref = 1, hb = null, retry = 0, retryT = null, heard = 0, asked = 0, bornAt = 0;
+  let ws = null, wsOpen = false, ref = 1, hb = null, retry = 0, retryT = null, heard = 0, asked = 0, bornAt = 0, beatAt = 0;
   const chans = new Set();
   function rtUrl() {
     let u = RT_URL; try { u = localStorage.getItem('mm_rt') || RT_URL; } catch (e) { }
@@ -27,6 +27,18 @@
     if (w) { w.onopen = w.onmessage = w.onclose = w.onerror = null; try { w.close(); } catch (e) { } for (const c of chans) c._down(); }
     if (chans.size) sock();
   }
+  // Rete caduta senza avviso (il Wi-Fi che cade, il router che riparte): il collegamento resta "aperto" ma muto. Con qualcuno in stanza
+  // si chiede ogni 3 s e dopo 6 s senza risposta se ne apre un altro; da soli basta ogni 25 s.
+  function pulse() {
+    const t = Date.now(), late = t - beatAt > 9000, busy = Array.from(chans).some((c) => c.peers.size); beatAt = t;
+    if (heard < asked) {
+      if (t - asked < 5500) return;
+      if (!late) return renew();
+      // il computer era fermo o la pagina dormiva: la risposta può essere già arrivata e non ancora letta
+      const w = ws; setTimeout(() => { if (ws === w && heard < asked) renew(); }, 1000); return;
+    }
+    if (t - asked >= (busy ? 2500 : 24000)) beat();
+  }
   // la pagina è tornata davanti (o è tornata la rete): se il server non risponde entro un secondo si ricomincia da capo
   function check() {
     if (!chans.size) return;
@@ -40,19 +52,23 @@
     if (ws) return;
     clearTimeout(retryT); bornAt = Date.now();
     let w; try { w = ws = new WebSocket(rtUrl()); } catch (e) { return later(); }
+    // senza rete vera un tentativo può restare appeso per minuti: dopo 7 s si riprova
+    setTimeout(() => { if (ws !== w || w.readyState !== 0) return; w.onopen = w.onmessage = w.onclose = w.onerror = null; try { w.close(); } catch (e) { } ws = null; later(); }, 7000);
     w.onopen = () => {
       if (ws !== w) return;
       wsOpen = true; retry = 0; asked = 0; heard = Date.now();
-      // se al giro dopo non è ancora arrivata nessuna risposta, il collegamento è morto
-      clearInterval(hb); hb = setInterval(() => { if (asked && heard < asked) renew(); else beat(); }, 25000);
+      beatAt = heard; clearInterval(hb); hb = setInterval(pulse, 3000);
       for (const c of chans) c._join();
     };
     ws.onmessage = (e) => { heard = Date.now(); let m; try { m = JSON.parse(e.data); } catch (x) { return; } for (const c of chans) if (c.topic === m.topic) c._in(m); };
     ws.onclose = () => { wsOpen = false; ws = null; clearInterval(hb); for (const c of chans) c._down(); if (chans.size) later(); };
     ws.onerror = () => { };
   }
-  function later() { clearTimeout(retryT); const ms = Math.min(10000, 700 * Math.pow(1.7, retry++)); retryT = setTimeout(sock, ms); }
+  function later() { clearTimeout(retryT); const ms = Math.min(5000, 700 * Math.pow(1.7, retry++)); retryT = setTimeout(sock, ms); }
   addEventListener('online', check);
+  // il telefono passa dal Wi-Fi alla rete mobile (o il contrario) senza restare mai "senza rete": i collegamenti vecchi però sono morti
+  const net = navigator.connection; let kind = net && net.type;
+  if (net && net.addEventListener) net.addEventListener('change', () => { if (net.type === kind) return; kind = net.type; if (kind !== 'none') check(); });
   addEventListener('pageshow', (e) => { if (e.persisted) check(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
 
@@ -102,7 +118,8 @@
           if (opts.hold && this._open(k)) continue;   // è ancora qui, collegato direttamente: uscirà quando si chiude quello
           this.peers.delete(k); this._closePc(k);
         }
-        for (const [k, v] of this.peers) if (opts.p2p !== false && this._offerer(v) && !this.pcs.has(k)) this._pc(k, true);
+        // si chiama anche se una chiamata di prima è rimasta senza risposta (l'altro era senza rete)
+        for (const [k, v] of this.peers) if (opts.p2p !== false && this._offerer(v) && (!this.pcs.has(k) || !this._open(k) && Date.now() - this.pcs.get(k).at > 8000)) this._pc(k, true);
         opts.onPeers && opts.onPeers(this.list());
         this._set();
       },
@@ -122,6 +139,8 @@
         }
         this._set();
       },
+      // il telefono non sente più il computer: controlla che il server risponda, senza toccare il collegamento diretto
+      nudge() { if (ws && ws.readyState === 1 && heard >= asked) beat(); },
       _probe(k, x) { x.mute = true; try { x.dc.send(JSON.stringify({ ev: '__ping', p: { t0: now() }, from: me, to: k })); } catch (e) { } },
       _set() {
         const s = Array.from(this.pcs.keys()).some((k) => this.direct(k)) ? 'direct' : !wsOpen ? 'offline' : !this.joined ? 'connecting' : 'relay';
@@ -150,7 +169,7 @@
         const targets = to ? [to] : Array.from(this.peers.keys()), slow = [];
         for (const k of targets) { const x = this.pcs.get(k); if (x && this.direct(k) && s.length < 60000) { try { x.dc.send(s); continue; } catch (e) { } } slow.push(k); }
         // se il server non c'è in questo momento, il messaggio aspetta (max 8 s) e parte appena si ricollega
-        const rel = (e) => { if (this.joined && raw({ topic: this.topic, event: 'broadcast', ref: String(ref++), join_ref: this.jref, payload: { type: 'broadcast', event: 'm', payload: e } })) return true; if (e.ev !== '__ping' && e.ev !== '__pong') { this.q.push({ e, t: Date.now() }); if (this.q.length > 60) this.q.shift(); } return false; };
+        const rel = (e) => { if (this.joined && raw({ topic: this.topic, event: 'broadcast', ref: String(ref++), join_ref: this.jref, payload: { type: 'broadcast', event: 'm', payload: e } })) return true; if (e.ev !== '__ping' && e.ev !== '__pong') { if (e.ev === 'state') this.q = this.q.filter((x) => x.e.ev !== 'state' || x.e.to !== e.to); this.q.push({ e, t: Date.now() }); if (this.q.length > 60) this.q.shift(); } return false; };
         // il saluto passa anche dal server: subito dopo il canale diretto si chiude e può portarselo via
         if (ev === 'bye' && slow.length < targets.length) return rel(env);
         if (!targets.length) return rel(env);                       // nessuno ancora in stanza: lo lascia passare comunque
@@ -162,7 +181,7 @@
       _pc(k, offer) {
         if (typeof RTCPeerConnection === 'undefined') return null;
         this._closePc(k);
-        const pc = new RTCPeerConnection({ iceServers: ICE }), x = { pc, dc: null, rtt: [], off: 0 };
+        const pc = new RTCPeerConnection({ iceServers: ICE }), x = { pc, dc: null, rtt: [], off: 0, at: Date.now() };
         this.pcs.set(k, x);
         const sig = (p) => this.send('__sig', p, k);
         pc.onicecandidate = (e) => { if (e.candidate) sig({ c: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate }); };
@@ -174,6 +193,8 @@
         };
         pc.ondatachannel = (e) => bind(e.channel);
         pc.onconnectionstatechange = () => {
+          // la rete diretta traballa: si passa subito dal server, e si torna diretti appena l'altro risponde
+          if ((pc.connectionState === 'disconnected' || pc.connectionState === 'connected') && this.pcs.get(k) === x && this._open(k)) { if (!x.mute || pc.connectionState === 'connected') this._probe(k, x); this._set(); }
           if (pc.connectionState === 'failed' && this.pcs.get(k) === x) { this._closePc(k); this._set(); this._gone(k); if (offer) setTimeout(() => this.peers.has(k) && !this.pcs.has(k) && this._pc(k, true), 4000); }
         };
         if (offer) {

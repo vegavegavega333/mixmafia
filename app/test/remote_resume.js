@@ -58,6 +58,23 @@ const DIR = process.argv[2] || '/tmp/sim', PORT = 9000 + Math.floor(Math.random(
     ok(await ph.evaluate(() => __gone) === 0, 'senza internet lo schermo resta acceso');
     await ctl('down=0');
   }
+  // 2b. il computer perde la rete senza accorgersene proprio mentre parte lo switch: si riaggancia da solo e l'animazione non si ferma
+  await ph.waitForFunction(() => __remote.phase === 'ok', { timeout: 9000 }); await sleep(3500);
+  await ph.evaluate(() => {
+    const C = __remote.C, o = C.opts.onMsg; window.__drop = false; window.__lost = 0; window.__bar = [];
+    const st = { o: 'A', i: 'B', style: 'Bass swap', prog: 0, wait: 1, dur: 20 };
+    C.opts.onMsg = (ev, p, f, v) => { if (window.__drop) window.__back = window.__back || Date.now(); if (ev === 'state' && !window.__drop) p.am = Object.assign({}, p.am, { on: true, tr: st }); o(ev, p, f, v); };
+    window.__bi = setInterval(() => { if (__remote.phase === 'lost') __lost++; __bar.push([document.querySelector('#nowSub').textContent, __remote.S.am.tr ? __remote.S.am.tr.prog : -1]); }, 200);
+  });
+  await pc.evaluate(() => __dj.Remote.push(true)); await sleep(150);
+  await ph.evaluate(() => { window.__drop = true; window.__t = Date.now(); window.__bar.length = 0; });
+  await ctl('zombie=host'); await pc.evaluate(() => { for (const x of __dj.Remote.C.pcs.values()) if (x.dc) { x.dc.send = () => { }; x.dc.onmessage = null; } });
+  const bk = await ph.waitForFunction(() => window.__back && __back - __t, { timeout: 60000, polling: 50 }).then((h) => h.jsonValue()).catch(() => null);
+  ok(bk && bk < 11000, `il computer perde la rete durante lo switch: ricollegato in ${bk == null ? 'MAI' : bk + ' ms'}`);
+  const dr = await ph.evaluate(() => { clearInterval(__bi); return { lost: __lost, bar: __bar }; }), pr = dr.bar.map((x) => x[1]).filter((x) => x > 0);
+  ok(dr.lost === 0, 'intanto non compare "Non collegato"');
+  ok(pr.length > 10 && new Set(pr).size > 10 && dr.bar.slice(10).every((x) => !/tra 0 s/.test(x[0])), `intanto l'animazione va avanti (barra fino a ${Math.max(0, ...pr).toFixed(2)})`);
+  await sleep(1500); ok(await ph.evaluate(() => __remote.phase === 'ok'), 'dopo la caduta il telecomando comanda di nuovo');
   // 3. il sistema ha scaricato la pagina: riaprendola l'ultima schermata c'è subito, col tempo giusto
   await ph.evaluateOnNewDocument(() => addEventListener('DOMContentLoaded', () => { const r = document.querySelector('#rem'); window.__first = r && r.textContent; }));
   await ph.reload(); const f = await ph.evaluate(() => window.__first); ok(/^[0-9]+:[0-9]{2}$/.test(f || '') && f !== '0:00', 'pagina riaperta: schermata subito presente (' + f + ')');
