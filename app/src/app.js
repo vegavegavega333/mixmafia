@@ -504,7 +504,7 @@ class Deck {
       this.setRate(1);
       this.prep();
       this.renderOverview(); updateDeckUI(this); this.el.classList.remove('slow'); requestAnimationFrame(() => { if (token === this.loadToken) fade(false); }); Motion.loaded(this, t, true); renderLibraryMarks(); Mashup.refreshIfFollowing();
-      t.wasPlayed = true; if (lib.view === this.id) renderLibrary();
+      if (lib.view === this.id) renderLibrary();
       if (this.wantPlay) { this.wantPlay = false; this.toggle(); }
       // brano caricato a mano sul deck libero mentre l'Automix è attivo: diventa il prossimo (in entrambe le modalità)
       if (Automix.on && !Automix.trans && !Automix._loading && Automix.lead && Automix.lead.other === this && Automix.lead.playing) setTimeout(() => { if (Automix.on && !Automix.trans && this.track === t) Automix.prepareNext(t); }, 0);
@@ -1647,7 +1647,7 @@ function libFiltered() {
   const view = lib.view || 'all';
   const plv = Playlists.viewNode(view); lib.pos = null;
   if (plv) arr = Playlists.shown(plv);
-  if (view === 'played') arr = arr.filter(t => Automix.played.has(t.id) || t.wasPlayed);
+  if (view === 'played') arr = arr.filter(t => t.wasPlayed);
   if (view === 'usb') arr = arr.filter(t => t.usb);
   if (view === 'A' || view === 'B') {
     const d = decks[view];
@@ -3825,7 +3825,10 @@ const SetHistory = {
     for (const d of [decks.A, decks.B]) {
       if (!d || !d.track) continue;
       if (d._hT !== d.track) { d._hT = d.track; d._heard = 0; d._logged = false; }
-      if (d._logged || !this.audible(d)) continue;
+      if (!this.audible(d)) continue;
+      // "Già suonati": ci entra chi si sente davvero, non chi è solo caricato; se la vista è aperta si aggiorna da sola
+      if (!d.track.wasPlayed) { d.track.wasPlayed = true; if (lib.view === 'played') renderLibrary(true); }
+      if (d._logged) continue;
       d._heard += dt;
       if (d._heard >= this.MIN) { d._logged = true; this.log(d, Date.now() - d._heard * 1000); }
     }
