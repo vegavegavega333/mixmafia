@@ -84,14 +84,17 @@ jobs:
         run: |
           node app/build.js --api="$MM_API" --site="$MM_SITE"
           cp app/dist/index.html app/dist/voice-net.js app/dist/parts-net.js app/electron/
-          cd app/electron && npm ci --no-audit --no-fund && npx electron-builder --win nsis --publish never
+          cd app/electron && npm ci --no-audit --no-fund && node test/anteprima.js && npx electron-builder --win nsis --publish never
       - name: Si apre ed è chiusa come deve
         shell: bash
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/t" playwright-core@1
-          NODE_PATH="$RUNNER_TEMP/t/node_modules" node app/electron/test/avvio.js app/electron/dist/win-unpacked/MixMafia.exe
+          NODE_PATH="$RUNNER_TEMP/t/node_modules" node app/electron/test/avvio.js "app/electron/dist/win-unpacked/MixMafia Anteprima.exe"
+          test ! -e app/electron/dist/win-unpacked/resources/app-update.yml   # la prova non si aggiorna da sola
+          ls "$APPDATA" | grep -i mixmafia
+          test -d "$APPDATA/mixmafia-anteprima" && test ! -e "$APPDATA/mixmafia"   # dati suoi, non quelli di MixMafia vera
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: MixMafia-anteprima-Windows
-          path: app/electron/dist/MixMafia-Setup.exe
+          path: app/electron/dist/MixMafia-Anteprima-Setup.exe
           retention-days: 14
