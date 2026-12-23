@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import Module, { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -347,9 +347,24 @@ await test('Backup.lines legge un backup di oltre 50 MB (libreria grande)', asyn
 // =========================================================================
 // 4. Sicurezza app/electron/main.js
 // =========================================================================
+await test('Collegamento diretto: nessuno può scrivere a nome di un altro, e un messaggio rovinato non ferma niente', async () => {
+  const vm = await import('node:vm'), got = [], noop = () => {};
+  class RTC { constructor() { RTC.last = this; } close() {} }
+  class WS { constructor() { this.readyState = 0; } send() {} close() {} }
+  const w = { addEventListener: noop, document: { addEventListener: noop }, localStorage: { getItem: () => null }, performance, crypto: globalThis.crypto, RTCPeerConnection: RTC, WebSocket: WS, setTimeout: noop, clearTimeout: noop, setInterval: noop, clearInterval: noop };
+  w.window = w; vm.runInNewContext(fs.readFileSync(path.join(appDir, 'src', 'link.js'), 'utf8'), w);
+  const C = w.MMLink.join({ topic: 'x', role: 'host', onMsg: (ev, p, from) => got.push([ev, from, typeof p]) });
+  C._pc('estraneo', false); const dc = { readyState: 'open', send: noop, close: noop }; RTC.last.ondatachannel({ channel: dc });
+  dc.onmessage({ data: JSON.stringify({ ev: 'decks', from: 'socio', p: {} }) });
+  for (const bad of ['null', '1', '"x"', '{', '{"ev":"__ping"}', '{"ev":"knock","p":null}']) dc.onmessage({ data: bad });
+  for (const bad of [null, 5, {}, { from: 7 }]) C._env(bad, 'relay');
+  assert.deepEqual(got, [['decks', 'estraneo', 'object'], ['knock', 'estraneo', 'object']]);
+});
+
 await test('electron/main.js: navigazione, windowOpen, permessi e IPC usb:*', async () => {
   const require = createRequire(import.meta.url);
   const mainPath = path.join(appDir, 'electron', 'main.js');
+  const appUrl = pathToFileURL(path.join(appDir, 'electron', 'index.html')).href;
   const origLoad = Module._load;
   const origSetInterval = globalThis.setInterval;
   const intervals = [];
@@ -379,7 +394,7 @@ await test('electron/main.js: navigazione, windowOpen, permessi e IPC usb:*', as
         _win: this,
         on: (ev, fn) => this._wcEvents.set(ev, fn),
         setWindowOpenHandler: (fn) => { this._openHandler = fn; },
-        getURL: () => 'file:///app/index.html',
+        getURL: () => appUrl,
         send: () => {},
       };
       mainWindowInstance = this;
@@ -442,7 +457,10 @@ await test('electron/main.js: navigazione, windowOpen, permessi e IPC usb:*', as
     assert.equal(prevented, true, 'navigazione esterna non bloccata');
     prevented = false;
     willNav({ preventDefault() { prevented = true; } }, 'file:///app/other.html');
-    assert.equal(prevented, false, 'navigazione file:// bloccata');
+    assert.equal(prevented, true, 'un altro file del computer non prende il posto dell\'app');
+    prevented = false;
+    willNav({ preventDefault() { prevented = true; } }, appUrl + '#x');
+    assert.equal(prevented, false, 'la pagina dell\'app si ricarica');
 
     const winOpen = mainWindowInstance._openHandler;
     const modal = winOpen({ url: 'https://mixmafia.vercel.app/account' });
@@ -460,7 +478,7 @@ await test('electron/main.js: navigazione, windowOpen, permessi e IPC usb:*', as
     assert.equal(jsUrl.action, 'deny');
     assert.equal(openedExternal.length, 1, 'javascript: non doveva chiamare openExternal');
 
-    const localWc = { getURL: () => 'file:///app/index.html', _win: mainWindowInstance };
+    const localWc = { getURL: () => appUrl, _win: mainWindowInstance };
     const remoteWc = { getURL: () => 'https://mixmafia.vercel.app/account', _win: mainWindowInstance };
     const reqPerm = (wc, perm, d) => {
       let res = null;
@@ -480,6 +498,10 @@ await test('electron/main.js: navigazione, windowOpen, permessi e IPC usb:*', as
     assert.equal(reqPerm(remoteWc, 'media', { mediaTypes: ['audio'] }), false);
     assert.equal(permCheckHandler(remoteWc, 'midi', '', {}), false);
 
+    // un altro file del computer non ha i permessi dell'app né le chiavette
+    const otherWc = { getURL: () => 'file:///app/other.html', _win: mainWindowInstance };
+    assert.equal(reqPerm(otherWc, 'midi', {}), false);
+    await assert.rejects(() => ipcHandlers.get('usb:drives')({ sender: otherWc }), /accesso negato/);
     // IPC usb:* — origine remota sempre negata
     for (const ch of ['usb:drives', 'usb:list', 'usb:stat', 'usb:read']) {
       await assert.rejects(() => ipcHandlers.get(ch)({ sender: remoteWc }, 'X:\\', 'a'), /accesso negato/);

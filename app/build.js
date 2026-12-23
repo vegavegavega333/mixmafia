@@ -45,6 +45,8 @@ let h=r('index.template.html').replace('/*__CSS__*/',()=>r('style.css')+'\n'+r('
 fs.mkdirSync(path.join(__dirname,'dist'),{recursive:true});
 h=h.replace('</style>',()=>LOOK+'\n</style>'); // l'aspetto va sempre per ultimo
 h=h.replace('</style>',()=>r('look/motion.css')+'\n</style>').replace('/*__MOTION__*/',()=>r('look/motion.js')); // animazioni
+// cosa può girare e con chi può parlare l'app (vedi csp.js). Sempre per ultimo. Senza --api (prove) la rete resta aperta: serve ai server finti
+h=require('./csp.js').protect(h,'app',API?[new URL(API).origin]:['*']);
 fs.writeFileSync(path.join(__dirname,'dist','index.html'),h); console.log('dist/index.html',h.length);
 
 // rete per separare la voce: file a parte, l'app lo carica solo quando serve

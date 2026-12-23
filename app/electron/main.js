@@ -1,6 +1,7 @@
 // Guscio desktop: apre la web app in una finestra nativa (Windows / macOS / Linux).
 const { app, BrowserWindow, session, shell, ipcMain, dialog } = require('electron');
 const path = require('path');
+const { fileURLToPath } = require('url');
 const fs = require('fs');
 const os = require('os');
 const SITE_HOSTS = ['mixmafia.vercel.app'];
@@ -8,7 +9,22 @@ const SITE_HOSTS = ['mixmafia.vercel.app'];
 let autoUpdater = null;
 try { ({ autoUpdater } = require('electron-updater')); } catch { /* in sviluppo senza dipendenze */ }
 let mainWin = null;
-const isLocal = (wc) => !!wc && wc.getURL().startsWith('file:');
+// solo la pagina dell'app può usare le chiavette e i permessi: un altro file del computer aperto per sbaglio no
+const APP_FILE = path.join(__dirname, 'index.html').toLowerCase();   // percorsi e non indirizzi: accenti e apostrofi nel nome utente si scrivono in più modi
+const isApp = (url) => { try { return new URL(url).protocol === 'file:' && path.normalize(fileURLToPath(url)).toLowerCase() === APP_FILE; } catch { return false; } };
+const isLocal = (wc) => !!wc && isApp(wc.getURL());
+const isSite = (url) => { try { const u = new URL(url); return u.protocol === 'https:' && SITE_HOSTS.includes(u.hostname); } catch { return false; } };
+const outside = (url) => { try { if (new URL(url).protocol === 'https:') shell.openExternal(url); } catch { } };
+// Vale per ogni finestra, anche quelle aperte dal sito: niente webview, niente file del computer, e i link esterni vanno nel browser.
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('will-attach-webview', (e) => e.preventDefault());
+  const guard = (e, url) => { if (!isLocal(wc) && !/^https:/i.test(url)) e.preventDefault(); };   // la finestra del sito resta sul web (accesso Google, banca)
+  wc.on('will-navigate', guard); wc.on('will-redirect', guard);
+  wc.setWindowOpenHandler(({ url }) => {
+    if (isSite(url)) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { preload: undefined, contextIsolation: true, sandbox: true, nodeIntegration: false } } };
+    outside(url); return { action: 'deny' };
+  });
+});
 function createWindow() {
   const win = mainWin = new BrowserWindow({
     width: 1500, height: 950, minWidth: 1100, minHeight: 720, backgroundColor: '#0b0d12',
@@ -17,14 +33,12 @@ function createWindow() {
   });
   win.on('closed', () => { if (mainWin === win) mainWin = null; });
   win.webContents.on('will-navigate', (e, url) => {
-    if (!url.startsWith('file:')) e.preventDefault();
+    if (!isApp(url)) e.preventDefault();
   });
   // le pagine MixMafia (accesso, collegamento, pagamento) si aprono in una finestra dentro l'app senza preload privilegiato;
   // gli altri link esterni nel browser predefinito
   win.webContents.setWindowOpenHandler(({ url }) => {
-    let parsed = null;
-    try { parsed = new URL(url); } catch {}
-    if (parsed && parsed.protocol === 'https:' && SITE_HOSTS.includes(parsed.hostname)) {
+    if (isSite(url)) {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
@@ -33,7 +47,7 @@ function createWindow() {
         }
       };
     }
-    if (parsed && parsed.protocol === 'https:') shell.openExternal(url);
+    outside(url);
     return { action: 'deny' };
   });
   // finestra chiusa per sbaglio mentre la musica suona: si chiede conferma (senza questo la X non farebbe niente)
@@ -130,7 +144,8 @@ function pollDrives(quiet) {
 app.whenReady().then(() => {
   // console DJ: consente l'accesso MIDI senza chiedere ogni volta (e i pulsanti "Copia": codice della jam, link, scaletta)
   // 'fileSystem' serve a scrivere il backup nel file appena scelto dall'utente: solo per l'app, non per le pagine del sito
-  const allow = new Set(['midi', 'midiSysex', 'clipboard-sanitized-write']);
+  // rete locale: telefono e socio B2B collegati diretti; persistent-storage: la libreria non va cancellata per fare spazio
+  const allow = new Set(['midi', 'midiSysex', 'clipboard-sanitized-write', 'local-network', 'local-network-access', 'persistent-storage']);
   // cuffia: scegliere un'uscita audio e leggerne il nome (il browser lo lega al permesso audio), solo per l'app e mai per la videocamera
   const okPerm = (wc, perm, d, origin) => {
     const local = isLocal(wc) && (!origin || /^file:/.test(origin));

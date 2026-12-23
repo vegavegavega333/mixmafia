@@ -1,4 +1,5 @@
 // Prova end-to-end del lato app: server finto con le stesse risposte delle API vere (firma reale) + Chrome headless.
+import { createRequire } from 'node:module';
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,10 +28,11 @@ const srv = http.createServer(async (req, res) => {
   }
   res.writeHead(200, { 'content-type': 'text/html' }); res.end('<p>collega</p>');
 });
+const { protect } = createRequire(import.meta.url)('../../app/csp.js');
 const BASE = await porta(srv), PORT = +new URL(BASE).port;
 const html = fs.readFileSync(built, 'utf8'), lic = html.replace(/const API = "[^"]*";/, () => `const API = "${BASE}/api";`).replace(/const PUB = \{[\s\S]*?\};/, () => `const PUB = ${JSON.stringify(keys.jwk)};`);
 if (lic === html || !lic.includes(keys.jwk.x)) { console.error('Serve l\'app compilata con --api (vedi sopra)'); process.exit(2); }
-const appFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mmlic-')), 'index.html'); fs.writeFileSync(appFile, lic);
+const appFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mmlic-')), 'index.html'); fs.writeFileSync(appFile, protect(lic, 'app', [BASE]));   // script cambiato dalla prova: impronte rifatte, regole vere
 const listen = () => new Promise((r) => srv.listen(PORT, '127.0.0.1', r)), stop = () => { srv.closeAllConnections(); return new Promise((r) => srv.close(r)); };
 
 const b = await chromium.launch({ args: ['--no-sandbox', '--allow-file-access-from-files'] });

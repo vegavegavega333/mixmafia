@@ -20,14 +20,14 @@ jobs:
   windows:
     needs: test
     runs-on: windows-latest
-    permissions:
-      contents: write   # solo qui: serve per pubblicare nei Release
     env:
       MM_API: https://tvqrqhqhebqvltjiulwx.supabase.co/functions/v1/api
       MM_SITE: https://mixmafia.vercel.app
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - name: Build dell'app con licenza
@@ -42,15 +42,36 @@ jobs:
         shell: bash
         run: |
           npm version "0.1.${{ github.run_number }}" --no-git-tag-version --allow-same-version
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund   # solo le versioni scritte in package-lock.json, con la loro impronta
           npx electron-builder --win nsis --publish never
-      - name: Pubblica nei Release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: MixMafia 0.1.${{ github.run_number }}
-          files: |
+          name: installer
+          path: |
             app/electron/dist/MixMafia-Setup.exe
             app/electron/dist/MixMafia-Setup.exe.blockmap
             app/electron/dist/latest.yml
+          if-no-files-found: error
+          retention-days: 7
+  # Solo questo passaggio può scrivere nel repository, e non esegue codice di altri: chi compila non ha le chiavi per pubblicare.
+  publish:
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: installer
+          path: installer
+      - name: Pubblica nei Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: MixMafia 0.1.${{ github.run_number }}
+          files: |
+            installer/MixMafia-Setup.exe
+            installer/MixMafia-Setup.exe.blockmap
+            installer/latest.yml
           make_latest: true
