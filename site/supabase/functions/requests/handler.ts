@@ -29,7 +29,8 @@ const MAX_PER_SESSION = 2000;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const STATUSES = new Set(['new', 'queued', 'played', 'rejected']);
 
-const clean = (s: unknown, n: number) => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+// via anche i caratteri invisibili o che girano la scritta al contrario, e le pile di accenti che escono dalla riga
+const clean = (s: unknown, n: number) => String(s ?? '').slice(0, 1000).replace(/[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').replace(/(\p{M}{3})\p{M}+/gu, '$1').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 const norm = (s: unknown) => clean(s, 200).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 // titolo per il confronto: se è fatto solo di simboli ("!!!", "???") resta com'è, altrimenti sarebbero tutti uguali
 const normTitle = (s: string) => norm(s) || s.toLowerCase().replace(/\|/g, ' ').trim();
@@ -60,6 +61,19 @@ const clientHash = async (req: Request, client: unknown) => await sha256('mmreq|
 function sessionCode() {
   const b = crypto.getRandomValues(new Uint8Array(6));
   return [...b].map((x) => CODE_ALPHABET[x % CODE_ALPHABET.length]).join('');
+}
+const MAX_BODY = 8000;             // una richiesta vera sta in poche centinaia di caratteri
+async function readBody(req: Request, max: number): Promise<string | null> {
+  if (Number(req.headers.get('content-length') || 0) > max) return null;
+  if (!req.body) return '';
+  const rd = req.body.getReader(), dec = new TextDecoder(); let n = 0, s = '';
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) return s + dec.decode();
+    n += value.length;
+    if (n > max) { await rd.cancel().catch(() => {}); return null; }
+    s += dec.decode(value, { stream: true });
+  }
 }
 const live = (s: any) => s && !s.closed_at && new Date(s.expires_at) > new Date();
 const pub = (r: any) => ({ id: r.id, title: r.title, artist: r.artist, votes: r.votes, status: r.status });
@@ -200,7 +214,12 @@ async function route(req: Request, b: any): Promise<Response> {
 return async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Usa POST' }, 405);
-  try { return await route(req, await req.json().catch(() => ({}))); }
+  try {
+    const raw = await readBody(req, MAX_BODY);
+    if (raw === null) return json({ error: 'Richiesta troppo grande' }, 413);
+    let b: any = null; try { b = JSON.parse(raw); } catch { /* corpo vuoto o non valido */ }
+    return await route(req, b && typeof b === 'object' ? b : {});
+  }
   catch (e) { console.error(e); return json({ error: 'Errore del server' }, 500); }
 };
 }

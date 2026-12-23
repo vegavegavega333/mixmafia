@@ -164,3 +164,11 @@ alter table public.mm_req_votes       enable row level security;
 alter table public.mm_settings        enable row level security;
 alter table public.mm_invite_codes    enable row level security;
 alter table public.mm_redeem_attempts enable row level security;
+
+-- ---------- permessi (uguale a migrations/20261224_permessi.sql, che aggiunge anche la pulizia quotidiana dei codici) ----------
+revoke all on all tables    in schema public from anon, authenticated;
+revoke all on all sequences in schema public from anon, authenticated;
+-- anche le tabelle che si creeranno in futuro nascono chiuse (alle funzioni nuove va sempre tolto l'execute a public, come qui sotto)
+alter default privileges for role postgres in schema public revoke all on tables    from anon, authenticated;
+alter default privileges for role postgres in schema public revoke all on sequences from anon, authenticated;
+alter default privileges for role postgres in schema public revoke execute on functions from anon, authenticated;

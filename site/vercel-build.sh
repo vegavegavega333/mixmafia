@@ -18,5 +18,7 @@ python3 - "$PWA" <<'PY' || node -e 'const f="out/player/index.html",fs=require("
 import sys; f='out/player/index.html'; s=open(f,encoding='utf-8').read(); open(f,'w',encoding='utf-8').write(s.replace('</head>', sys.argv[1]+'</head>',1))
 PY
 node site/tools/versiona.mjs out   # indirizzi con impronta: il browser tiene i file e non li richiede a ogni visita
+node site/tools/csp.mjs out         # per ultimo: script estranei bloccati in ogni pagina
 grep -q 'manifest.webmanifest' out/player/index.html
+grep -q 'Content-Security-Policy' out/player/index.html
 echo "Sito pronto in out/ (player incluso)"

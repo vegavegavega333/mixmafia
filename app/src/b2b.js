@@ -81,6 +81,15 @@ const B2B = (() => {
       by: String(x.by || 'DJ').slice(0, 40), played: !!x.played
     };
   };
+  // i deck del socio guidano il mio SYNC: solo numeri veri e in un campo sensato
+  const numIn = (v, lo, hi, d) => (Number.isFinite(+v) ? clamp(+v, lo, hi) : d), textOf = (s, n) => (typeof s === 'string' || typeof s === 'number' ? String(s).slice(0, n) : '');
+  const cleanDeck = (r) => {
+    if (!r || typeof r !== 'object') return null;
+    const o = { title: textOf(r.title, 200), artist: textOf(r.artist, 200), play: !!r.play };
+    if (r.eff == null) return o;   // brano ancora in analisi: niente tempo né onda
+    return Object.assign(o, { k: textOf(r.k, 200), key: textOf(r.key, 8), kc: safeColor(r.kc), bpm: numIn(r.bpm, 0, 400, 0), eff: numIn(r.eff, 20, 400, 0), dur: numIn(r.dur, 0, 86400, 0),
+      pos: numIn(r.pos, -60, 86400, 0), rate: numIn(r.rate, 0.1, 4, 1), air: !!r.air, beat: numIn(r.beat, -1e6, 1e6, 0), at: numIn(r.at, 0, 1e14, 0) });
+  };
   function close(silent) {
     if (C) { if (partner) C.send('bye', {}, partner.id); C.close(); }
     C = null; partner = null; lastPartner = null; pend = []; clearTimeout(pendT); clearTimeout(findT); goneAt = 0; remote = { A: null, B: null, at: 0 }; waves = {}; sentWave = {};
@@ -115,8 +124,8 @@ const B2B = (() => {
     switch (ev) {
       // il socio pensava di essersi perso (rete) ma per me è ancora dentro: gli ridico benvenuto
       case 'knock': if (S.role === 'host' && p.tok && p.tok === S.ptok) { C.send('welcome', Object.assign(me(), { jam, v: jamV, tok: S.ptok }), from); sentWave = {}; } break;
-      case 'decks': if (p.n != null && remote.n != null && p.n <= remote.n) break; remote = { A: p.A, B: p.B, at: now(), from, n: p.n }; if (bar) paintBar(); break;
-      case 'wave': if (p && p.k) waves[p.d] = p; break;
+      case 'decks': if (p.n != null && remote.n != null && p.n <= remote.n) break; remote = { A: cleanDeck(p.A), B: cleanDeck(p.B), at: now(), from, n: p.n }; if (bar) paintBar(); break;
+      case 'wave': if (p.k && (p.d === 'A' || p.d === 'B') && typeof p.w === 'string' && p.w.length <= 4000) waves[p.d] = { d: p.d, k: textOf(p.k, 200), w: p.w }; break;
       case 'prof': partner.name = String(p.name || 'DJ').slice(0, 40); partner.photo = okPhoto(p.photo); paint(); break;
       case 'jam': if (p.v != null && p.v < jamV) break; jamV = p.v || 0; jam = Array.isArray(p.list) ? p.list.map(cleanJamItem).filter(Boolean).slice(-200) : []; paintJam(); break;  // in ordine: un messaggio vecchio arrivato tardi non sovrascrive
       case 'jop': if (S.role === 'host') jamOp(p, partner); break;

@@ -59,9 +59,9 @@
       <div id="plList" class="tree"></div>
       <input id="plNewName" class="plrename" placeholder="Nome e Invio" hidden>
       <input type="file" id="rbInput" accept=".xml,.vdjfolder,.m3u,.m3u8,.crate,.db,text/xml" multiple hidden>
-      <div class="side-foot" title="Intervallo BPM per l'analisi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/></svg><select id="bpmRange" title="Intervallo BPM per l'analisi (per drum &amp; bass scegli 88–176)">
+      <select id="bpmRange" hidden aria-hidden="true">
         <option value="80">80–160</option><option value="70">70–140</option><option value="88">88–176</option>
-      </select></div>
+      </select>
       <input type="file" id="fileInput" multiple accept="audio/*,.mp3,.wav,.flac,.aiff,.aif,.m4a,.aac,.ogg,.opus" hidden>
       <input type="file" id="folderInput" webkitdirectory multiple hidden>
     </nav>
@@ -82,7 +82,7 @@
           <tbody id="libBody"></tbody>
         </table>
         <div class="emptylib" id="emptyLib">
-          <div class="emptyicon">♪</div><b>Trascina qui la tua musica</b><span>MP3, WAV, FLAC, anche una cartella intera</span><button class="linkbtn" id="emptyBackup">Hai già un backup? Ripristinalo</button>
+          <div class="emptyicon">♪</div><b>Trascina qui la tua musica</b><span>MP3, WAV, FLAC, anche una cartella intera</span><div class="empty-act"><button class="primary" id="emptyFiles">Scegli i brani</button><button id="emptyFolder">Cartella intera</button></div><button class="linkbtn" id="emptyBackup">Hai già un backup? Ripristinalo</button>
         </div>
       </div>
     </div>
@@ -100,8 +100,8 @@
           <div class="am-opt" title="Scala BPM: come nei set open format, il tempo resta fermo a lungo e sale a piccoli passi (+1…3%), in cima passa a metà tempo"><span class="am-k">Energia</span><select id="amEnergy" title="Scala BPM: come nei set open format, il tempo resta fermo a lungo e sale a piccoli passi (+1…3%), in cima passa a metà tempo"><option value="climb" selected>Scala BPM</option><option value="keep">Mantieni</option><option value="up">Sali</option><option value="down">Scendi</option><option value="wave">Onde</option></select></div>
           <div class="am-opt"><span class="am-k">Uscita</span><select id="amPoint"><option value="smart" selected>Automatica</option><option value="break">Break senza bassi</option><option value="chorus">Fine ritornello</option><option value="outro">Outro</option></select></div>
           <div class="am-opt"><span class="am-k">Switch</span><select id="amSwitch"></select></div>
-          <label class="toggle am-opt" title="Completo: dopo ogni transizione carica da solo sul deck libero un brano compatibile (prima la coda, poi BPM simile) e continua finché non lo spegni. Parziale: fa solo le transizioni, il prossimo brano lo carichi tu"><span class="am-k">Modalità</span><span id="amAutoLbl" class="am-v">completo</span><input type="checkbox" id="amAuto" checked><span class="sw"></span></label>
-          <label class="toggle am-opt" title="Set memory: guarda come mixi a mano e usa più spesso i tuoi switch"><span class="am-k">Il tuo stile</span><span id="amLearnInfo" class="learninfo am-v">mixa a mano: imparo da te</span><input type="checkbox" id="amLearn" checked><span class="sw"></span></label>
+          <label class="toggle am-opt" title="Completo: dopo ogni transizione carica da solo sul deck libero un brano compatibile (prima la coda, poi BPM simile) e continua finché non lo spegni. Parziale: fa solo le transizioni, il prossimo brano lo carichi tu"><span class="am-k">Modalità</span><span id="amAutoLbl" class="am-v">Completo</span><input type="checkbox" id="amAuto" checked><span class="sw"></span></label>
+          <label class="toggle am-opt" title="Set memory: guarda come mixi a mano e usa più spesso i tuoi switch"><span class="am-k">Il tuo stile</span><span id="amLearnInfo" class="learninfo am-v">Mixa a mano: imparo da te</span><input type="checkbox" id="amLearn" checked><span class="sw"></span></label>
         </div>
         <div class="am-qh"><span>In coda</span><b id="amCount">0</b><span class="grow"></span><button id="amFill" class="ghost iconb" title="Percorso nuovo: 10 brani scelti insieme" aria-label="Percorso nuovo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h11M4 12h11M4 18h7"/><path d="M18 15v6M15 18h6"/></svg></button><button id="amClear" class="ghost iconb" title="Svuota la coda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button></div>
         <div class="qlist" id="queue"></div>
@@ -129,7 +129,7 @@
   <nav class="st-nav"><div class="st-title">Impostazioni</div>
     <button data-sec="look"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A5.6 5.6 0 0 0 22 9.8C22 5.5 17.5 2 12 2z"/></svg>Aspetto</button>
     <button data-sec="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 6.9H22l-6 4.6 2.3 7L12 16.3 5.7 20.5 8 13.5 2 8.9h7.6z"/></svg>Logo</button>
-    <button data-sec="fx"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Effetti</button>
+    <button data-sec="fx"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Switch</button>
     <button data-sec="live"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.6-2.9 8.2-7 10-4.1-1.8-7-5.4-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>Set</button>
     <button data-sec="rec"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.4" fill="currentColor" stroke="none"/></svg>Registrazione</button>
     <button data-sec="backup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v4H3zM5 9v10h14V9"/><path d="M12 11.5v5M9.8 12.8l4.4 2.4M14.2 12.8l-4.4 2.4"/></svg>Backup</button>
@@ -141,25 +141,6 @@
 <div class="overlay" id="history" hidden><div class="st-box hs-box">
   <nav class="st-nav"><div class="st-title">Storico dei set</div><div class="hs-list"></div></nav>
   <div class="st-main"><button class="st-close xclose" title="Chiudi" aria-label="Chiudi"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button><div class="st-body"></div></div>
-</div></div>
-<div class="overlay" id="help" hidden><div class="box"><button id="helpClose" class="xclose box-x" title="Chiudi" aria-label="Chiudi"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
-  <h2>Come si usa</h2>
-  <div>1. Trascina i brani (o la cartella della chiavetta) nella libreria. Aspetta l'analisi.<br>
-  2. Trascina un brano su un deck, oppure usa i pulsanti <b>A</b> / <b>B</b>.<br>
-  3. <b>SYNC</b> allinea tempo e fase all'altro deck. Il mixer ha gain, EQ a 3 bande con kill, filtro e crossfader.<br>
-  4. <b>Automix</b>: metti brani in scaletta e premi Avvia. Sceglie i punti di uscita e di entrata sulle frasi da 8 battute, sincronizza i BPM e fa lo scambio dei bassi.<br>
-  5. <b>Abbina</b>: per il brano selezionato elenca i brani compatibili, tenendo conto di quanto cambia la tonalità quando li porti allo stesso BPM.<br><br>
-  6. <b>Effetti</b>: scegli tape stop, backspin, beat roll, scratch… e premi <b>Switch ora</b>.<br>
-  7. <b>Voce</b> / <b>Base</b> sul deck: spegni la voce (strumentale) o la base (acapella). Versione beta.<br>
-  8. <b>Disco</b>: trascinalo per lo scratch. Sotto trovi effetti e <b>Roll</b>: passaci sopra per vedere l'elenco completo, rotella o clic per scegliere, tocca o tieni premuto per usarli. Con <b>Su misura per il brano</b> tempo e quantità sono scelti per la canzone, il gate aspetta il punto migliore (tenuto premuto parte subito) e ✱ segna gli effetti adatti al momento. Se cambi la quantità, resta per quel brano; doppio clic sulla manopola torna al consiglio.<br>
-  9. Accanto a play scegli quanto dura lo <b>stop vinile</b>. La freccia che scende vicino al pitch riporta il brano al BPM originale prima del drop.<br>
-  10. <b>Cuffia</b>: il tasto sotto il volume fa sentire il deck solo a te, anche a volume chiuso. Dall'icona in alto scegli dove è collegata e quanto master sentire. In Automix senti il prossimo brano dal punto in cui entrerà.<br>
-  11. <b>Tonalità bloccata</b>: clicca la <b>Key</b> del deck. Il lucchetto si chiude e cambi il tempo senza spostare la tonalità. Con lo scratch e lo stop vinile si apre da solo, poi si richiude. Gli switch dell'Automix suonano come sempre.<br>
-  Il pulsante <b>Libreria</b> in alto rimpicciolisce i deck per vedere più brani.<br>
-  <b>Durante il set</b>: Play/pausa ferma e riprende sempre il brano, anche in Automix. <b>Ferma Automix</b> lascia suonare il brano in onda. CUE funziona solo in pausa. Le protezioni sono in Impostazioni, Set.<br><br>
-  Tasti: <kbd>Spazio</kbd> play/pausa del deck selezionato (lettera con il contorno; il bordo acceso indica il deck in onda) · <kbd>Shift</kbd>+<kbd>Spazio</kbd> l'altro deck · <kbd>←</kbd> <kbd>→</kbd> scegli il deck · <kbd>A</kbd> avvia/ferma Automix · <kbd>M</kbd> mixa ora · <kbd>L</kbd> esci dal loop · <kbd>R</kbd> BPM originale piano piano · <kbd>K</kbd> blocca la tonalità<br>
-  Deck A <kbd>Z</kbd> cue <kbd>X</kbd> play <kbd>C</kbd> sync · Deck B <kbd>,</kbd> cue <kbd>.</kbd> play <kbd>-</kbd> sync · <kbd>Shift</kbd>+clic su un hot cue lo cancella · doppio clic su pitch, fader e crossfader li riporta al centro.</div>
-
 </div></div>
 <script id="parts-src" type="text/plain">/*__PARTS__*/</script>
 <script id="stems-src" type="text/plain">/*__STEMS__*/</script>

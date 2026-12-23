@@ -28,9 +28,8 @@ const Tidy = {
     this.plus(s[0], 'Aggiungi musica', [['addFiles', 'Brani'], ['addFolder', 'Cartella intera']]);
     this.plus($('#plHead .sact'), 'Nuova playlist', [['plNew', 'Playlist'], ['smart', 'Playlist intelligente', () => Smart.open()], ['fdNew', 'Cartella di playlist'], ['rbImport', 'Importa da altri programmi']]);
     // Aiuto sta in fondo alle Impostazioni; Consigli c'era già, in Aspetto
-    $('#coachBtn').hidden = true; const h = $('#helpBtn'), foot = document.createElement('div'), b = document.createElement('div'); h.hidden = true;
-    foot.className = 'st-foot'; b.className = 'st-x'; b.tabIndex = 0; b.setAttribute('role', 'button'); b.textContent = 'Aiuto'; foot.append(b); $('#settings .st-nav').append(foot);
-    b.onclick = () => { $('#settings').hidden = true; h.click(); }; b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); } };
+    $('#coachBtn').hidden = true; const h = $('#helpBtn'), foot = document.createElement('div'), b = document.createElement('button'); h.hidden = true;
+    foot.className = 'st-foot'; b.dataset.sec = 'help'; b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2.9-1.2 1.8"/><path d="M12 16.6v.01"/></svg>Aiuto'; foot.append(b); $('#settings .st-nav').append(foot);
     setTimeout(() => this.tabs()); // dopo che Richieste e Collega hanno aggiunto le loro schede
   },
   // da sette schede a cinque: "Brano" tiene insieme abbinamenti e dettagli, la console MIDI sta dentro "Collega"

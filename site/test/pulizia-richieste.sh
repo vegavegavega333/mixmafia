@@ -14,7 +14,10 @@ create role anon; create role authenticated; create role service_role; create sc
 create schema cron; create table cron.job(jobname text primary key, schedule text, command text);
 create function cron.schedule(n text, s text, c text) returns int language sql as $$ insert into cron.job values(n,s,c) on conflict(jobname) do update set schedule=s,command=c; select 1 $$;
 SQL
+q -c 'alter default privileges in schema public grant all on tables to anon, authenticated' -c 'grant usage on schema public to anon, authenticated, service_role'   # come fa Supabase
 q -f schema.sql >/dev/null
+q -c 'grant all on all tables in schema public to service_role, anon, authenticated'
+for _ in 1 2; do sed '/create extension/d' migrations/20261224_permessi.sql | q >/dev/null; done
 for _ in 1 2; do sed '/create extension/d' pulizia-richieste.sql | q >/dev/null; done   # due volte: si può rieseguire
 q <<'SQL'
 insert into auth.users values('00000000-0000-0000-0000-000000000001');
@@ -25,9 +28,19 @@ insert into mm_requests(session_id,title,name,norm_key,client_hash) select id,'B
 insert into mm_req_votes select id,client_hash from mm_requests;
 SQL
 bad=0; ok() { if [ "$2" = "$3" ]; then echo "OK   $1"; else echo "FAIL $1: '$2' invece di '$3'"; bad=1; fi; }
-ok "un solo lavoro programmato" "$(q -c 'select count(*) from cron.job')" 1
+ok "un lavoro programmato per tipo" "$(q -c 'select count(*) from cron.job')" 2
+ok "tabelle senza permessi per chi non è il server" "$(q -c "select count(*) from pg_tables t, unnest(array['anon','authenticated']) r where schemaname='public' and has_table_privilege(r,'public.'||tablename,'select,insert,update,delete,truncate')")" 0
+ok "il server le usa ancora" "$(q -c "select bool_and(has_table_privilege('service_role','public.'||tablename,'select')) from pg_tables where schemaname='public'")" t
+q -c 'create table prova_futura(id int)'
+ok "anche le tabelle future nascono chiuse" "$(q -c "select has_table_privilege('anon','prova_futura','select') or has_table_privilege('authenticated','prova_futura','select')")" f
+q -c 'drop table prova_futura' -c "insert into mm_device_codes(user_code,device_code_hash,expires_at) values('VECCHIO','a',now()-interval '2 days'),('ATTIVO','b',now()+interval '10 minutes')" \
+  -c "insert into mm_redeem_attempts(user_id,created_at) values('00000000-0000-0000-0000-000000000001',now()-interval '2 days'),('00000000-0000-0000-0000-000000000001',now())"
+q -c "$(q -c "select command from cron.job where jobname='mm-pulizia-codici'")" >/dev/null
+ok "codici scaduti via, quelli attivi restano" "$(q -c "select string_agg(user_code,',') from mm_device_codes")" ATTIVO
+ok "tentativi di oggi ancora contati" "$(q -c 'select count(*) from mm_redeem_attempts')" 1
+ok "il pubblico non può lanciare la pulizia dei codici" "$(q -c "select has_function_privilege('anon','mm_codes_cleanup()','execute') or has_function_privilege('authenticated','mm_codes_cleanup()','execute')")" f
 ok "il pubblico non può lanciarla" "$(q -c "select has_function_privilege('anon','mm_req_cleanup()','execute') or has_function_privilege('authenticated','mm_req_cleanup()','execute')")" f
-ok "cancella le due serate vecchie" "$(q -c "$(q -c 'select command from cron.job')")" 2
+ok "cancella le due serate vecchie" "$(q -c "$(q -c "select command from cron.job where jobname='mm-pulizia-richieste'")")" 2
 ok "restano le altre" "$(q -c "select string_agg(code,',' order by code) from mm_req_sessions")" "APERTA,IERI,LIMITE"
 ok "richieste e codici dei telefoni spariti con la serata" "$(q -c "select string_agg(client_hash,',' order by client_hash) from mm_requests")" "tel-APERTA,tel-IERI,tel-LIMITE"
 ok "voti spariti con la serata" "$(q -c 'select count(*) from mm_req_votes')" 3
