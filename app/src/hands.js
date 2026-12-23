@@ -391,7 +391,7 @@ const Hands = {
   setAmt(d, v) { const f = this.S[d.id].fx; f.amt = clamp(v, 0, 1); f.apply(); this.uiDeck(d); this.mine(d, { amt: f.amt }); },
   resetFx(d) { const f = this.S[d.id].fx; if (!f.song) return this.setAmt(d, 0.5); SongFx.keep(d.track, HAND_FX[f.sel][0], null); f.change(() => { }); f.fit(); f.apply(); this.uiDeck(d); },
   setMode(k, on) { this[k] = on; if (k === 'auto') for (const id of ['A', 'B']) { const f = this.S[id].fx; f.change(() => { }); if (!f.on) f.fit(); this.uiDeck(decks[id]); } this.save(); },
-  setBeat(d) { const f = this.S[d.id].fx, i = f.song && f.song.pat ? 0 : HAND_BEATS.findIndex(x => x[0] === f.beat); f.beat = HAND_BEATS[(i + 1) % HAND_BEATS.length][0]; this.mine(d, { beat: f.beat }); if (f.on && f.song && f.cur.period) f.change(() => { }); else if (f.on) { f.lock(); f.apply(); } else f.fit(); this.uiDeck(d); },
+  setBeat(d, k = 1) { const n = HAND_BEATS.length, f = this.S[d.id].fx, i = f.song && f.song.pat ? 0 : HAND_BEATS.findIndex(x => x[0] === f.beat); f.beat = HAND_BEATS[(i + k + n) % n][0]; this.mine(d, { beat: f.beat }); if (f.on && f.song && f.cur.period) f.change(() => { }); else if (f.on) { f.lock(); f.apply(); } else f.fit(); this.uiDeck(d); },
   fxDown(d) { const h = this.S[d.id]; h.t = performance.now(); if (h.fx.on) { h.fx.stop(); h.t = 0; } else { h.fx.start(); clearTimeout(h.ht); h.ht = setTimeout(() => { if (h.t) h.fx.now(); }, 400); } this.uiDeck(d); },
   fxUp(d) { const h = this.S[d.id]; if (h.t && performance.now() - h.t > 400) h.fx.stop(); h.t = 0; this.uiDeck(d); },
   roll(d, on) { if (on) this.rollStart(d, HAND_ROLLS[this.S[d.id].roll][0]); else this.rollRelease(d); },

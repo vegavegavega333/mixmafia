@@ -71,7 +71,7 @@ function rig(name, saved) {
     const n2 = j.log.length; j.acc.outputs.get('2').send = (x) => j.send(...x); j.decks.A.playing = false; await sleep(150); j.decks.A.playing = true; await sleep(150); ok('eco delle luci (porte virtuali) ignorata', !j.log.slice(n2).includes('toggleA')); }
   // --- configurazione guidata di una console sconosciuta ---
   for (const kind of ['rel', 'pos14', 'pos14b', 'pos7', 'rel2']) {
-    const j = rig('PRIME 2 finta'); await j.Midi.init(true); const M = j.Midi; M.startGuide();
+    const j = rig('Console guidata'); await j.Midi.init(true); const M = j.Midi; M.startGuide();
     let home = 16000;
     const spin = async (ch, turns) => { // un giro, piano-veloce-piano; la posizione riprende da dove si era fermata
       const from = home; let p = from, last = p; const N = 120; const span = kind === 'pos7' ? 360 : 3600;
@@ -97,13 +97,14 @@ function rig(name, saved) {
     }
     ok(kind + ': resta il crossfader', M.learn && M.learn.a === 'xf', M.learn && M.learn.a); sweep(0xB0, 60);
     ok(kind + ': poi le manopole della cuffia', M.learn && M.learn.a === 'hpmix', M.learn && M.learn.a); sweep(0xB0, 61); sweep(0xB0, 62);
+    ok(kind + ': infine la libreria', M.learn && M.learn.a === 'browse', M.learn && M.learn.a); j.send(0xB0, 63, 1); j.send(0x90, 63, 127); j.send(0x90, 63, 0);
     ok(kind + ': finita', !M.guide && !M.learn);
-    const g = (k) => M.maps.get('L:PRIME 2 finta|' + k) || {};
+    const g = (k) => M.maps.get('L:Console guidata|' + k) || {};
     ok(kind + ': comandi giusti', g('144|1').a === 'play' && g('145|2').a === 'cue' && g('145|2').d === 'B' && g('176|8').a === 'rate' && g('176|16').a === 'fader' && g('176|20').a === 'low' && g('144|35').a === 'hot4' && g('144|40').a === 'touch' && g('145|36').a === 'pfl' && g('145|36').d === 'B' && g('176|60').a === 'xf' && g('176|61').a === 'hpmix' && !g('176|61').d && g('176|62').a === 'hpvol' && !g('176|40').a, [...M.maps].map(([k, m]) => k.split('|').slice(1).join('/') + '=' + m.a + (m.d || '')).join(' '));
-    let sum = 0; M.jog = (d, x) => { sum += x * (d.id === 'A' ? 1 : -1000); }; const tpr = M.turn['PRIME 2 finta'];
+    let sum = 0; M.jog = (d, x) => { sum += x * (d.id === 'A' ? 1 : -1000); }; const tpr = M.turn['Console guidata'];
     await spin(0, 1); const fw = sum / tpr; sum = 0; await spin(0, -1); const bw = sum / tpr;
     ok(kind + ': un giro avanti e uno indietro', Math.abs(fw - 1) < 0.08 && Math.abs(bw + 1) < 0.08, fw.toFixed(3) + ' ' + bw.toFixed(3));
-    const again = rig('PRIME 2 finta', JSON.parse(JSON.stringify(j.env.saved))); await again.Midi.init(true); again.send(0x91, 1, 127); ok(kind + ': resta salvata', again.decks.B.playing);
+    const again = rig('Console guidata', JSON.parse(JSON.stringify(j.env.saved))); await again.Midi.init(true); again.send(0x91, 1, 127); ok(kind + ': resta salvata', again.decks.B.playing);
   }
   // --- cuffia: tasti e manopole già pronti sulle console conosciute, e da imparare sulle altre ---
   { const j = rig('DDJ-FLX4'); await j.Midi.init(true); const P = j.env.Phones; j.send(0x91, 84, 127); j.send(0x91, 84, 0); ok('cuffia: tasto del deck B (FLX4)', P.cue.B && !P.cue.A);
