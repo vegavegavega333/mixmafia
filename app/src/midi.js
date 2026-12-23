@@ -369,7 +369,7 @@ const Midi = {
         // stessa convenzione delle mappature di riferimento: valore basso = più veloce
         const r = 1 - v * d.range; if (d._brk) break;
         if (d._nudgeBase) d._nudgeBase = r;
-        d.syncOn = false; if (d._jogBase) { d._jogBase = r; d.rateNow = r; } else { d.rateNow = r; d.setRate(r); } updateDeckUI(d); break;
+        d.syncOn = d._mixed = false; if (d._jogBase) { d._jogBase = r; d.rateNow = r; } else { d.rateNow = r; d.setRate(r); } updateDeckUI(d); break;
       }
     }
   },
