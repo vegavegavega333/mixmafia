@@ -352,7 +352,6 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
 body.browse .deck .full .row{grid-template-columns:auto}body.browse .deck .full .cr{display:none}body.browse .deck .full .sync{flex:none;width:92px}
 @media (max-width:1360px){.deck .full .row{gap:10px}.deck .cl,.deck .cr,.deck .hot,.deck .trio{gap:4px}.deck .hbeat{min-width:30px}}
 .st-foot{margin-top:auto;padding-top:10px;border-top:1px solid var(--line);display:grid;gap:2px}
-.st-x{display:flex;align-items:center;justify-content:space-between;padding:9px 11px;border-radius:9px;font-size:13px;color:var(--dim);cursor:pointer}.st-x:hover{color:var(--text);background:var(--glass2)}
 .tidy-more{flex:none;border-top:1px solid var(--line)}.tidy-more summary{padding:12px 0;cursor:pointer;font-weight:650;color:var(--dim);list-style:none;display:flex;justify-content:space-between;align-items:center}
 .tidy-more summary::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 1.8px 1.8px 0;transform:rotate(45deg);margin:0 6px 4px;transition:transform .2s}.tidy-more[open] summary::after{transform:rotate(-135deg)}
 .tidy-more summary:hover{color:var(--text)}.ab-info .tk.big{display:none}

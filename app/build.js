@@ -9,7 +9,7 @@ const LICENSE=r('license.js').replace("/*__MM_API__*/''",()=>JSON.stringify(API)
 const REQUESTS=r('vendor/qrcode.js')+'\n'+r('requests.js').replace("/*__MM_REQ_API__*/''",()=>JSON.stringify(API?API.replace(/\/api\/?$/,'/requests'):''));
 // Aspetto: ultimo foglio di stile, con carattere e immagine della libreria vuota dentro al file (l'app è un solo HTML)
 const b64=f=>fs.readFileSync(path.join(__dirname,'src','look',f)).toString('base64');
-const LOOK=(r('look/look.css')+r('look/backup.css')).replace('__FONT__',()=>'data:font/woff2;base64,'+b64('archivo-app.woff2')).replace('__VINYL__',()=>'data:image/webp;base64,'+b64('vinile.webp'));
+const LOOK=(r('look/look.css')+r('look/backup.css')+r('look/windows.css')).replace('__FONT__',()=>'data:font/woff2;base64,'+b64('archivo-app.woff2')).replace('__VINYL__',()=>'data:image/webp;base64,'+b64('vinile.webp'));
 const I={
  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6c8 0 7 11 14 11h4"/><path d="m18 14 3 3-3 3"/></svg>',
  brake:'<svg viewBox="0 0 28 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h6c8 0 6 13 18 13"/></svg>',
@@ -41,7 +41,7 @@ const deck=id=>`<div class="deck" id="deck${id}">
  </div>
 </div>`;
 let h=r('index.template.html').replace('/*__CSS__*/',()=>r('style.css')+'\n'+r('requests.css')+'\n'+r('link.css')+'\n'+r('hands.css')).replace('<!--__DECK_A__-->',deck('A')).replace('<!--__DECK_B__-->',deck('B'))
- .replace('/*__PARTS__*/',()=>r('parts-worker.js').replace(/<\/script/gi,'<\\/script')).replace('/*__STEMS__*/',()=>r('stems-worker.js').replace(/<\/script/gi,'<\\/script')).replace('/*__ANALYSIS__*/',()=>r('analysis.js').replace(/<\/script/gi,'<\\/script')).replace('/*__APP__*/',()=>r('app.js').replace('/*__LICENSE__*/',()=>LICENSE).replace('/*__MIDI__*/',()=>r('midi-presets.js')+'\n'+r('midi.js')+'\n'+r('songfx.js')+'\n'+r('phones.js')+'\n'+r('hands.js')+'\n'+r('keylock.js')+'\n'+r('rec.js')+'\n'+REQUESTS+'\n'+r('avatars.js')+'\n'+r('link.js')+'\n'+r('remote.js')+'\n'+r('b2b.js')+'\n'+r('look/automix.js')+'\n'+r('same.js')+'\n'+r('setpath.js')+'\n'+r('smart.js')+'\n'+r('vote-ui.js')+'\n'+r('votes.js')+'\n'+r('look/master.js')+'\n'+r('look/tidy.js')+'\n'+r('backup.js')).replace(/<\/script/gi,'<\\/script'));
+ .replace('/*__PARTS__*/',()=>r('parts-worker.js').replace(/<\/script/gi,'<\\/script')).replace('/*__STEMS__*/',()=>r('stems-worker.js').replace(/<\/script/gi,'<\\/script')).replace('/*__ANALYSIS__*/',()=>r('analysis.js').replace(/<\/script/gi,'<\\/script')).replace('/*__APP__*/',()=>r('app.js').replace('/*__LICENSE__*/',()=>LICENSE).replace('/*__MIDI__*/',()=>r('midi-presets.js')+'\n'+r('midi.js')+'\n'+r('songfx.js')+'\n'+r('phones.js')+'\n'+r('hands.js')+'\n'+r('keylock.js')+'\n'+r('rec.js')+'\n'+REQUESTS+'\n'+r('avatars.js')+'\n'+r('link.js')+'\n'+r('remote.js')+'\n'+r('b2b.js')+'\n'+r('look/automix.js')+'\n'+r('same.js')+'\n'+r('setpath.js')+'\n'+r('smart.js')+'\n'+r('vote-ui.js')+'\n'+r('votes.js')+'\n'+r('look/master.js')+'\n'+r('look/tidy.js')+'\n'+r('look/guide.js')+'\n'+r('backup.js')).replace(/<\/script/gi,'<\\/script'));
 fs.mkdirSync(path.join(__dirname,'dist'),{recursive:true});
 h=h.replace('</style>',()=>LOOK+'\n</style>'); // l'aspetto va sempre per ultimo
 h=h.replace('</style>',()=>r('look/motion.css')+'\n</style>').replace('/*__MOTION__*/',()=>r('look/motion.js')); // animazioni

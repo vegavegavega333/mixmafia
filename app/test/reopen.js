@@ -13,7 +13,7 @@ const open = async (act) => {
 (async () => {
   let r = await open((p) => p.setInputFiles('#fileInput', ['house1', 'reg1'].map((f) => path.join(DIR, f + '.wav')))); ok('prima apertura: analizza i 2 brani', r.analizzati === 2, r);
   r = await open(); ok('riapertura: nessuna rianalisi', r.analizzati === 0, r);
-  r = await open(async (p) => { await p.waitForFunction(() => __dj.lib.tracks.length === 2 && __dj.lib.tracks.every((t) => t.a)); await p.selectOption('#bpmRange', '70'); }); ok('intervallo BPM cambiato: rianalizza una volta', r.analizzati === 2 && r.intervallo === '70', r);
+  r = await open(async (p) => { await p.waitForFunction(() => __dj.lib.tracks.length === 2 && __dj.lib.tracks.every((t) => t.a)); await p.click('#settingsBtn'); await p.click('[data-sec="live"]'); await p.click('[data-k="bpm"] [data-v="70"]'); }); ok('intervallo BPM cambiato: rianalizza una volta', r.analizzati === 2 && r.intervallo === '70', r);
   r = await open(); ok('riapertura: intervallo ricordato, nessuna rianalisi', r.analizzati === 0 && r.intervallo === '70', r);
   fs.rmSync(prof, { recursive: true, force: true }); console.log(bad ? bad + ' errori' : 'TUTTO OK'); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
