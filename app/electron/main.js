@@ -7,22 +7,33 @@ const SITE_HOSTS = ['mixmafia.vercel.app'];
 // aggiornamenti automatici dai Release GitHub: scarica in background e installa alla chiusura
 let autoUpdater = null;
 try { ({ autoUpdater } = require('electron-updater')); } catch { /* in sviluppo senza dipendenze */ }
+let mainWin = null;
+const isLocal = (wc) => !!wc && wc.getURL().startsWith('file:');
 function createWindow() {
-  const win = new BrowserWindow({
+  const win = mainWin = new BrowserWindow({
     width: 1500, height: 950, minWidth: 1100, minHeight: 720, backgroundColor: '#0b0d12',
     title: 'MixMafia ' + app.getVersion(), autoHideMenuBar: true, icon: path.join(__dirname, 'icon.png'),
-    webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') }
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') }
   });
-  // i link esterni (sito MixMafia, collegamento account) si aprono nel browser predefinito
-  // le pagine MixMafia (accesso, collegamento, pagamento) si aprono in una finestra dentro l'app;
+  win.on('closed', () => { if (mainWin === win) mainWin = null; });
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith('file:')) e.preventDefault();
+  });
+  // le pagine MixMafia (accesso, collegamento, pagamento) si aprono in una finestra dentro l'app senza preload privilegiato;
   // gli altri link esterni nel browser predefinito
   win.webContents.setWindowOpenHandler(({ url }) => {
-    let host = '';
-    try { host = new URL(url).hostname; } catch {}
-    if (SITE_HOSTS.includes(host)) {
-      return { action: 'allow', overrideBrowserWindowOptions: { parent: win, modal: true, width: 560, height: 820, autoHideMenuBar: true, backgroundColor: '#0b0d12', title: 'MixMafia', icon: path.join(__dirname, 'icon.png') } };
+    let parsed = null;
+    try { parsed = new URL(url); } catch {}
+    if (parsed && parsed.protocol === 'https:' && SITE_HOSTS.includes(parsed.hostname)) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          parent: win, modal: true, width: 560, height: 820, autoHideMenuBar: true, backgroundColor: '#0b0d12', title: 'MixMafia', icon: path.join(__dirname, 'icon.png'),
+          webPreferences: { preload: undefined, contextIsolation: true, sandbox: true, nodeIntegration: false }
+        }
+      };
     }
-    if (/^https:\/\//.test(url)) shell.openExternal(url);
+    if (parsed && parsed.protocol === 'https:') shell.openExternal(url);
     return { action: 'deny' };
   });
   // finestra chiusa per sbaglio mentre la musica suona: si chiede conferma (senza questo la X non farebbe niente)
@@ -62,21 +73,32 @@ async function scanDrives() {
   if (picked && !list.some(d => d.root === picked)) list.unshift({ root: picked, name: driveName(picked) });
   return list;
 }
+function assertLocal(e) { if (!isLocal(e.sender)) throw new Error('accesso negato'); }
 function inside(root, rel) {
   if (!drives.some(d => d.root === root)) throw new Error('unità non collegata');
   // path.relative e non un confronto di prefissi: la radice di un'unità Windows ("D:\\") finisce già con la barra
-  const p = path.resolve(root, String(rel || '').replace(/^[\\/]+/, '')), out = path.relative(path.resolve(root), p);
+  const base = path.resolve(root), p = path.resolve(root, String(rel || '').replace(/^[\\/]+/, '')), out = path.relative(base, p);
   if (out === '..' || out.startsWith('..' + path.sep) || path.isAbsolute(out)) throw new Error('percorso non valido');
-  return p;
+  // controlla anche i symlink: il percorso reale non deve uscire dalla radice dell'unità
+  try {
+    const rBase = fs.realpathSync(base), rTarget = fs.realpathSync(p), rOut = path.relative(rBase, rTarget);
+    if (rOut === '..' || rOut.startsWith('..' + path.sep) || path.isAbsolute(rOut)) throw new Error('percorso non valido');
+    return rTarget;
+  } catch (err) {
+    if (err && err.message === 'percorso non valido') throw err;
+    return p;
+  }
 }
-ipcMain.handle('usb:drives', async () => { await firstScan; return drives; });
+ipcMain.handle('usb:drives', async (e) => { assertLocal(e); await firstScan; return drives; });
 ipcMain.handle('usb:pick', async (e) => {
+  assertLocal(e);
   const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: 'Scegli la chiavetta o la cartella con i brani', properties: ['openDirectory'] });
   if (r.canceled || !r.filePaths[0]) return null;
   await polling; picked = r.filePaths[0]; await pollDrives(true);
   return drives.find(d => d.root === picked);
 });
 ipcMain.handle('usb:list', async (e, root, rel) => {
+  assertLocal(e);
   const dir = inside(root, rel), out = [];
   for (const d of await fs.promises.readdir(dir, { withFileTypes: true })) {
     if (d.isDirectory()) out.push({ name: d.name, dir: true });
@@ -84,12 +106,15 @@ ipcMain.handle('usb:list', async (e, root, rel) => {
   }
   return out;
 });
-ipcMain.handle('usb:stat', async (e, root, rel) => { const st = await fs.promises.stat(inside(root, rel)); return { size: st.size, mtime: st.mtimeMs }; });
+ipcMain.handle('usb:stat', async (e, root, rel) => { assertLocal(e); const st = await fs.promises.stat(inside(root, rel)); return { size: st.size, mtime: st.mtimeMs }; });
 ipcMain.handle('usb:read', async (e, root, rel, start, end) => {
+  assertLocal(e);
   const p = inside(root, rel);
   if (start == null) return fs.promises.readFile(p);
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) throw new Error('intervallo di lettura non valido');
   const fh = await fs.promises.open(p, 'r');
-  try { const n = Math.max(0, end - start), buf = Buffer.alloc(n); const { bytesRead } = await fh.read(buf, 0, n, start); return buf.subarray(0, bytesRead); } finally { await fh.close(); }
+  try { const n = Math.max(0, Math.min(end, (await fh.stat()).size) - start), buf = Buffer.alloc(n);   // mai più del file: un WAV lungo passa i 64 MB
+    const { bytesRead } = await fh.read(buf, 0, n, start); return buf.subarray(0, bytesRead); } finally { await fh.close(); }
 });
 // Un controllo alla volta. quiet = senza avvisare l'app, che in quei casi legge già il risultato da sola (avvio e scelta a mano).
 let polling = null, firstScan = null;
@@ -97,7 +122,7 @@ function pollDrives(quiet) {
   if (polling) return polling;
   polling = scanDrives().then((list) => {
     if (JSON.stringify(list) === JSON.stringify(drives)) return;
-    drives = list; if (!quiet) for (const w of BrowserWindow.getAllWindows()) w.webContents.send('usb:changed', drives);
+    drives = list; if (!quiet) for (const w of BrowserWindow.getAllWindows()) if (isLocal(w.webContents)) w.webContents.send('usb:changed', drives);
   }).finally(() => { polling = null; });
   return polling;
 }
@@ -105,11 +130,15 @@ function pollDrives(quiet) {
 app.whenReady().then(() => {
   // console DJ: consente l'accesso MIDI senza chiedere ogni volta (e i pulsanti "Copia": codice della jam, link, scaletta)
   // 'fileSystem' serve a scrivere il backup nel file appena scelto dall'utente: solo per l'app, non per le pagine del sito
-  const allow = new Set(['midi', 'midiSysex', 'clipboard-sanitized-write']), mine = (url) => /^file:/.test(url || '');
+  const allow = new Set(['midi', 'midiSysex', 'clipboard-sanitized-write']);
   // cuffia: scegliere un'uscita audio e leggerne il nome (il browser lo lega al permesso audio), solo per l'app e mai per la videocamera
-  const sound = (wc, perm, d) => !!wc && wc.getURL().startsWith('file:') && (perm === 'speaker-selection' || (perm === 'media' && (d.mediaTypes ? d.mediaTypes.length > 0 && d.mediaTypes.every((x) => x === 'audio') : d.mediaType === 'audio')));
-  session.defaultSession.setPermissionRequestHandler((wc, perm, cb, d) => cb(allow.has(perm) || sound(wc, perm, d || {}) || (perm === 'fileSystem' && mine(wc && wc.getURL()))));
-  session.defaultSession.setPermissionCheckHandler((wc, perm, origin, d) => allow.has(perm) || sound(wc, perm, d || {}) || (perm === 'fileSystem' && mine(origin || (wc && wc.getURL()))));
+  const okPerm = (wc, perm, d, origin) => {
+    const local = isLocal(wc) && (!origin || /^file:/.test(origin));
+    if (!local) return false;
+    return allow.has(perm) || perm === 'fileSystem' || perm === 'speaker-selection' || (perm === 'media' && (Array.isArray(d.mediaTypes) ? d.mediaTypes.length > 0 && d.mediaTypes.every((x) => x === 'audio') : d.mediaType === 'audio'));
+  };
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb, d) => cb(okPerm(wc, perm, d || {})));
+  session.defaultSession.setPermissionCheckHandler((wc, perm, origin, d) => okPerm(wc, perm, d || {}, origin));
   firstScan = pollDrives(true); setInterval(pollDrives, 3000);
   createWindow();
   setupUpdates();
@@ -123,7 +152,8 @@ function setupUpdates() {
   let asked = false;
   autoUpdater.on('update-downloaded', async (info) => {
     if (asked) return; asked = true;
-    const win = BrowserWindow.getAllWindows()[0];
+    const win = mainWin && !mainWin.isDestroyed() ? mainWin : BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && isLocal(w.webContents));
+    if (!win) return;
     const { response } = await dialog.showMessageBox(win, {
       type: 'info', buttons: ['Riavvia e aggiorna', 'Più tardi'], defaultId: 0, cancelId: 1,
       title: 'Aggiornamento MixMafia', message: `È pronta MixMafia ${info.version}`,

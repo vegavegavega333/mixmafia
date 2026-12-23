@@ -6,7 +6,6 @@
 <link rel="icon" href="/icon.png"><link rel="stylesheet" href="/style.css">
 <link rel="preload" href="/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-@font-face{font-family:"Archivo";font-weight:100 900;font-stretch:62% 125%;font-display:swap;src:url(/fonts/archivo-latin.woff2) format("woff2")}
 body{min-height:100vh;background:radial-gradient(380px 300px at 0 -40px,rgba(63,162,255,.20),transparent 70%),radial-gradient(380px 300px at 100% -40px,rgba(255,122,61,.18),transparent 70%),#060709;font-family:"Archivo",-apple-system,"Segoe UI",sans-serif}
 .req{max-width:520px;margin:0 auto;padding:18px 20px 60px}
 .req nav{padding:6px 0 26px}.req nav .name{margin-left:auto;font-size:15px}
@@ -30,7 +29,7 @@ body{min-height:100vh;background:radial-gradient(380px 300px at 0 -40px,rgba(63,
 .closed{text-align:center;padding:60px 10px}
 </style>
 </head><body>
-<div class="req">
+<main class="req">
   <nav><img src="/logo.svg" alt="MixMafia"><span class="name">MixMafia</span></nav>
   <div id="main" class="hidden">
     <div class="small" id="evt"></div>
@@ -40,20 +39,22 @@ body{min-height:100vh;background:radial-gradient(380px 300px at 0 -40px,rgba(63,
       <label for="artist">Artista</label><input id="artist" maxlength="80" placeholder="Es. Daddy Yankee">
       <label for="name">Il tuo nome (facoltativo)</label><input id="name" maxlength="30" placeholder="Per farti salutare">
       <div class="row"><button class="btn" id="send">Invia richiesta</button></div>
-      <div class="msg" id="m"></div>
+      <div class="msg" id="m" role="status"></div>
     </form>
     <section class="card" id="mineBox" hidden><h2>Le tue richieste</h2><div id="mine"></div></section>
     <section class="card"><h2>Vota le più richieste</h2><div id="open"></div></section>
     <p class="small" style="text-align:center;margin-top:22px">Il DJ sceglie i brani che stanno bene col momento della serata. Nessuna app da scaricare, nessun account.<br><a href="/privacy">Privacy</a></p>
   </div>
-  <div id="end" class="closed hidden"><h1>Grazie!</h1><p class="small" id="endMsg"></p></div>
-</div>
+  <div id="end" class="closed hidden"><h1>Grazie!</h1><p class="small" id="endMsg" role="status"></p></div>
+  <div id="oops" class="closed hidden" role="alert"><h1>Non si apre</h1><p class="small" id="oopsMsg"></p><button class="btn" type="button" id="again">Riprova</button></div>
+</main>
 <script>
 const $ = (s) => document.querySelector(s);
 const API = 'https://tvqrqhqhebqvltjiulwx.supabase.co/functions/v1/requests';   // Edge Function Supabase "requests"
 const code = (location.pathname.match(/\/r\/([A-Za-z0-9]+)/) || [])[1] || new URLSearchParams(location.search).get('c') || '';
-let client = localStorage.getItem('mm_req_client');
-if (!client) { client = Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, '0')).join(''); localStorage.setItem('mm_req_client', client); }
+// nei browser dentro le altre app la memoria può essere vietata: il codice vale allora finché la pagina è aperta
+let client = null; try { client = localStorage.getItem('mm_req_client'); } catch (e) {}
+if (!client) { client = Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, '0')).join(''); try { localStorage.setItem('mm_req_client', client); } catch (e) {} }
 let paused = false;
 const LABEL = { new: 'In attesa', queued: 'In scaletta', played: 'Suonata!', rejected: 'Non stasera' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -64,23 +65,27 @@ async function api(action, data) {
   return j;
 }
 function msg(t, err) { const m = $('#m'); m.textContent = t || ''; m.classList.toggle('err', !!err); }
-function end(t) { $('#main').classList.add('hidden'); $('#end').classList.remove('hidden'); $('#endMsg').textContent = t; clearInterval(timer); }
+function end(t) { $('#main').classList.add('hidden'); $('#oops').classList.add('hidden'); $('#end').classList.remove('hidden'); $('#endMsg').textContent = t; clearInterval(timer); }
 function row(r, right) { return `<div class="it"><div class="t"><b>${esc(r.title)}</b><span>${esc(r.artist || '')}</span></div>${right}</div>`; }
 async function load() {
   try {
     const j = await api('info');
-    $('#main').classList.remove('hidden');
+    $('#main').classList.remove('hidden'); $('#oops').classList.add('hidden');
     $('#evt').textContent = j.title || '';
     $('#send').disabled = paused = !!j.paused;
     if (j.paused) msg('Il DJ al momento non accetta richieste. Riprova tra poco.');
     else if ($('#m').textContent.startsWith('Il DJ al momento')) msg('');
     $('#mineBox').hidden = !j.mine.length;
-    $('#mine').innerHTML = j.mine.map((r) => row(r, `<span class="st ${r.status}">${LABEL[r.status] || ''}</span>`)).join('');
-    $('#open').innerHTML = j.open.length ? j.open.map((r) => row(r, `<button class="vote${r.voted ? ' on' : ''}" data-id="${esc(r.id)}" ${r.voted ? 'disabled' : ''}>+1&ensp;${r.votes}</button>`)).join('') : '<div class="empty">Ancora nessuna richiesta: sii il primo.</div>';
+    $('#mine').innerHTML = j.mine.map((r) => row(r, `<span class="st ${Object.hasOwn(LABEL, r.status) ? r.status : ''}">${Object.hasOwn(LABEL, r.status) ? LABEL[r.status] : ''}</span>`)).join('');
+    $('#open').innerHTML = j.open.length ? j.open.map((r) => row(r, `<button class="vote${r.voted ? ' on' : ''}" data-id="${esc(r.id)}" ${r.voted ? 'disabled' : ''}>+1&ensp;${Number(r.votes) || 0}</button>`)).join('') : '<div class="empty">Ancora nessuna richiesta: sii il primo.</div>';
   } catch (e) {
     if (e.status === 404 || e.closed) end(e.message);
+    else if ($('#main').classList.contains('hidden')) {   // mai una pagina vuota; se era già aperta resta com'è e riprova da sola
+      $('#oopsMsg').textContent = e.status ? e.message : 'Controlla la connessione del telefono e riprova.'; $('#oops').classList.remove('hidden');
+    }
   }
 }
+$('#again').onclick = async (e) => { const b = e.currentTarget; b.disabled = true; await load(); b.disabled = false; };
 $('#f').onsubmit = async (e) => {
   e.preventDefault();
   $('#send').disabled = true;

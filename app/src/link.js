@@ -33,13 +33,15 @@
     if (!ws || ws.readyState > 1) return renew();
     if (ws.readyState === 0) { if (Date.now() - bornAt > 3000) renew(); return; }
     const w = ws, t = Date.now(); beat();
+    for (const c of chans) if (c.wake) c.wake();
     setTimeout(() => { if (ws === w && heard < t) renew(); }, 1000);
   }
   function sock() {
     if (ws) return;
     clearTimeout(retryT); bornAt = Date.now();
-    try { ws = new WebSocket(rtUrl()); } catch (e) { return later(); }
-    ws.onopen = () => {
+    let w; try { w = ws = new WebSocket(rtUrl()); } catch (e) { return later(); }
+    w.onopen = () => {
+      if (ws !== w) return;
       wsOpen = true; retry = 0; asked = 0; heard = Date.now();
       // se al giro dopo non è ancora arrivata nessuna risposta, il collegamento è morto
       clearInterval(hb); hb = setInterval(() => { if (asked && heard < asked) renew(); else beat(); }, 25000);
@@ -212,7 +214,7 @@
         for (const k of Array.from(this.pcs.keys())) this._closePc(k);
         raw({ topic: this.topic, event: 'phx_leave', ref: String(ref++), join_ref: this.jref, payload: {} });
         chans.delete(this);
-        if (!chans.size && ws) { const w = ws; ws = null; wsOpen = false; clearInterval(hb); w.onclose = null; w.onmessage = null; setTimeout(() => { if (w.readyState <= 1) try { w.close(); } catch (e) { } }, 300); }
+        if (!chans.size && ws) { const w = ws; ws = null; wsOpen = false; clearInterval(hb); w.onopen = null; w.onerror = null; w.onclose = null; w.onmessage = null; setTimeout(() => { if (w.readyState <= 1) try { w.close(); } catch (e) { } }, 300); }
       },
     };
     chans.add(C);

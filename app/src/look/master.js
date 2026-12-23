@@ -50,7 +50,14 @@ const MasterWave = {
   },
   tick(now) {
     if (now - this.last < 38) return; const dt = Math.min(200, now - this.last); this.last = now;
-    const lim = this.peak(now), cv = this.cv || (this.cv = $('#masterWave')), w = cv.clientWidth, hh = cv.clientHeight; if (!w || !hh) return;
+    const cv = this.cv || (this.cv = $('#masterWave'));
+    if (!this._ro && typeof ResizeObserver !== 'undefined') {
+      const upd = () => { this._cw = cv.clientWidth; this._ch = cv.clientHeight; };
+      upd(); this._ro = new ResizeObserver((es) => { const r = es[0]?.contentRect; if (r) { this._cw = Math.round(r.width); this._ch = Math.round(r.height); } else upd(); });
+      this._ro.observe(cv);
+    }
+    const w = this._cw ?? cv.clientWidth, hh = this._ch ?? cv.clientHeight;
+    const lim = this.peak(now); if (!w || !hh) return;
     if (!this.H) this.reset(); const H = this.H;
     this.read('A'); this.read('B'); H.r = Math.max(lim ? 1 : 0, (H.r || 0) * 0.7);
     this.still = H.A.l + H.A.h + H.B.l + H.B.h < 0.01 ? this.still + dt : 0;

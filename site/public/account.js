@@ -41,7 +41,9 @@ $('#authForm').onsubmit = async (e) => {
   } finally { $('#authBtn').disabled = false; }
 };
 $('#google').onclick = async () => {
-  const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo } });
+  const b = $('#google'); b.disabled = true;
+  const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo } }).catch((e) => ({ error: e }));
+  if (error) b.disabled = false;
   if (error) msg($('#authMsg'), /provider is not enabled|Unsupported provider/i.test(error.message) ? 'L\'accesso con Google sarà attivo a breve. Per ora usa l\'email.' : error.message, true);
 };
 $('#forgot').onclick = async (e) => {
@@ -146,7 +148,10 @@ function loadStripe() {
 }
 let lastPlan = null;
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// indirizzi che arrivano dal server: solo https, mai javascript: o altro
+const safeHttps = (u) => { try { const x = new URL(u); return x.protocol === 'https:' ? x.href : ''; } catch { return ''; } };
 function sheet(title, body) {
+  const from = document.activeElement;
   const ov = document.createElement('div'); ov.className = 'pay-ov';
   ov.innerHTML = `<div class="pay card" role="dialog" aria-modal="true" aria-label="${esc(title)}" tabindex="-1">
     <div class="pay-head"><img src="/logo.svg" alt=""><span class="sp"></span><span class="name">MixMafia</span><button class="pay-x" data-x aria-label="Chiudi">×</button></div>
@@ -155,11 +160,22 @@ function sheet(title, body) {
   const box = ov.querySelector('.pay');
   ov.scrollTop = 0; box.focus({ preventScroll: true });
   requestAnimationFrame(() => ov.classList.add('in'));
-  const close = () => { ov.remove(); document.body.classList.remove('noscroll'); };
-  ov.querySelectorAll('[data-x]').forEach((x) => x.addEventListener('click', close));
-  ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
-  ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
-  return { ov, close, m: ov.querySelector('[data-m]'), $: (q) => ov.querySelector(q) };
+  // la pagina sotto non si raggiunge; le finestre della banca (3D Secure) Stripe le aggiunge dopo e restano libere
+  const under = [...document.querySelectorAll('body > .wrap, body > .mm-cookie')]; under.forEach((x) => { x.inert = true; });
+  let closed = false;
+  const close = () => {
+    if (closed) return; closed = true;
+    ov.remove(); document.body.classList.remove('noscroll'); under.forEach((x) => { x.inert = false; });
+    if (from?.isConnected) from.focus({ preventScroll: true });
+  };
+  ov.addEventListener('click', (e) => { if (e.target === ov || e.target.closest('[data-x]')) close(); });
+  ov.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') return close();
+    if (e.key !== 'Tab') return;   // Tab gira dentro la finestra
+    const l = [...box.querySelectorAll('button:not(:disabled),a[href],input,iframe')].filter((x) => x.offsetParent), a = document.activeElement;
+    if (e.shiftKey ? a === l[0] || a === box : a === l.at(-1)) { e.preventDefault(); l.at(e.shiftKey ? -1 : 0).focus(); }
+  });
+  return { ov, close, get closed() { return closed; }, m: ov.querySelector('[data-m]'), $: (q) => ov.querySelector(q) };
 }
 const appearance = { theme: 'night', variables: { colorPrimary: '#a78bfa', colorBackground: '#0e1118', colorText: '#eef0f6', colorDanger: '#ff6b81', borderRadius: '12px', fontFamily: '-apple-system, Segoe UI, Inter, Roboto, sans-serif' } };
 
@@ -178,12 +194,12 @@ async function payModal(mode = 'subscribe', onDone) {
     <div class="row"><button class="btn ghost" data-x>Annulla</button><button class="btn grad" data-ok disabled>${card ? 'Salva carta' : when ? 'Conferma' : 'Abbonati · 12 €'}</button></div>
     ${card ? '' : `<p class="small pay-foot">Confermando accetti i <a href="/termini" target="_blank" rel="noopener">Termini</a> e chiedi di attivare il Pro ${when ? 'appena finisce la prova' : 'subito'}. Hai 14 giorni dal primo pagamento per ripensarci: ti rimborsiamo la parte non usata. <a href="/recesso" target="_blank" rel="noopener">Come fare</a></p>`}
     <p class="small pay-foot">Pagamenti sicuri con Stripe. MixMafia non vede il numero della carta.</p>`);
-  w.ov.querySelectorAll('[data-x]').forEach((x) => x.addEventListener('click', w.close));
   let stripe, elements;
   try {
     const { clientSecret, publishableKey } = await setup;
     if (!publishableKey) throw new Error('I pagamenti non sono ancora attivi.');
     await loadStripe();
+    if (w.closed) return;   // chiusa mentre si caricava
     stripe = window.Stripe(publishableKey);
     elements = stripe.elements({ clientSecret, appearance, locale: 'it' });
     const pe = elements.create('payment', { layout: 'tabs' });
@@ -193,7 +209,7 @@ async function payModal(mode = 'subscribe', onDone) {
   const ok = w.$('[data-ok]');
   ok.onclick = async () => {
     ok.disabled = true; ok.classList.add('busy'); msg(w.m, '');
-    const { error, setupIntent } = await stripe.confirmSetup({ elements, redirect: 'if_required', confirmParams: { return_url: location.origin + '/account' } });
+    const { error, setupIntent } = await stripe.confirmSetup({ elements, redirect: 'if_required', confirmParams: { return_url: location.origin + '/account?mode=' + mode } });
     if (error) { msg(w.m, error.message || 'Carta non valida', true); ok.disabled = false; ok.classList.remove('busy'); return; }
     try {
       const plan = await api('activate', { setupIntent: setupIntent.id, mode });
@@ -230,7 +246,7 @@ function renderBilling() {
       <div class="split"><p>${c ? esc(brand) + (c.last4 ? ' che finisce con ' + esc(c.last4) : '') + (c.exp ? `<span class="hint">Scade ${esc(c.exp)}</span>` : '') : 'Nessuna carta salvata.'}</p>
         ${c ? '<button class="btn ghost sm" type="button" data-card>Cambia carta</button>' : ''}</div></div>
     <div class="block"><h2>Ricevute</h2>
-      ${invoices.length ? `<ul class="inv">${invoices.map((i) => `<li><span>${esc(day(i.date))}</span><span>${esc(money(i.amount, i.currency))}</span><span class="${i.status === 'paid' ? 'dim' : 'warn'}">${esc(state[i.status] || 'In attesa')}</span>${i.pdf ? `<a href="${esc(i.pdf)}" target="_blank" rel="noopener" aria-label="Scarica la ricevuta del ${esc(day(i.date))}">PDF</a>` : '<span></span>'}</li>`).join('')}</ul>`
+      ${invoices.length ? `<ul class="inv">${invoices.map((i) => `<li><span>${esc(day(i.date))}</span><span>${esc(money(i.amount, i.currency))}</span><span class="${i.status === 'paid' ? 'dim' : 'warn'}">${esc(state[i.status] || 'In attesa')}</span>${safeHttps(i.pdf) ? `<a href="${esc(safeHttps(i.pdf))}" target="_blank" rel="noopener" aria-label="Scarica la ricevuta del ${esc(day(i.date))}">PDF</a>` : '<span></span>'}</li>`).join('')}</ul>`
         : '<p>La prima arriva con il primo pagamento.</p>'}</div>`;
   const canCancel = p.plan === 'pro' && p.hasSubscription && p.status !== 'invite';
   $('#billEnd').innerHTML = `<div class="block end">
@@ -254,7 +270,10 @@ function renderBilling() {
   const resume = q('[data-resume]'); if (resume) resume.onclick = () => act('resume', resume);
   q('[data-portal]').onclick = async (e) => {
     e.preventDefault(); err('');
-    try { location.href = (await api('billing', { action: 'portal' })).url; } catch (er) { err(er.message); }
+    try {
+      const url = safeHttps((await api('billing', { action: 'portal' })).url); if (!url) throw new Error('Pagina non disponibile, riprova.');
+      location.href = url;
+    } catch (er) { err(er.message); }
   };
 }
 
@@ -284,8 +303,13 @@ function setSaved(p) {
   if (clean) draft = { ...saved };
   paintMe(); paintDraft();
 }
-$('#djGrid').innerHTML = Av.list.map((a, i) => `<button type="button" data-i="${i}" title="${esc(a.name)}" aria-label="${esc(a.name)}" aria-pressed="false"><img alt="" src="${a.src}"></button>`).join('')
-  + '<button type="button" class="up" data-file title="Carica una foto" aria-label="Carica una foto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 19h14"/></svg></button>';
+// gli avatar pronti: si creano solo aprendo la vista Account
+function buildGrid() {
+  if ($('#djGrid').firstChild) return;
+  $('#djGrid').innerHTML = Av.list.map((a, i) => `<button type="button" data-i="${i}" title="${esc(a.name)}" aria-label="${esc(a.name)}" aria-pressed="false"><img alt="" src="${a.src}"></button>`).join('')
+    + '<button type="button" class="up" data-file title="Carica una foto" aria-label="Carica una foto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 19h14"/></svg></button>';
+  paintDraft();
+}
 $('#djForm').addEventListener('click', (e) => {
   const a = e.target.closest('[data-i]'); if (a) { draft.avatar = Av.list[+a.dataset.i].src; return paintDraft(); }
   if (e.target.closest('[data-file]')) $('#djFile').click();
@@ -371,6 +395,7 @@ async function route() {
   const to = wanted(); if (to === view) return;
   const from = view, seq = ++viewSeq, dir = to === 'home' ? -1 : 1;
   const el = (v) => document.querySelector(`[data-view="${v}"]`);
+  if (to === 'account') buildGrid();
   view = to; document.title = TITLES[to]; msg($('#meMsg'), '');
   menu.items().forEach((a) => (a.getAttribute('href') === '#' + to ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   if (to !== 'account' && !$('#djSave').disabled) { draft = { ...saved }; paintDraft(); }
@@ -388,12 +413,15 @@ let cameFromHome = false;
 document.addEventListener('click', (e) => { const a = e.target.closest('a[href="#account"],a[href="#fatturazione"]'); if (a) cameFromHome = view === 'home'; });
 
 $('#openWeb').onclick = async () => {
+  $('#openWeb').disabled = true;
   try {
     const { device_token } = await api('device', { action: 'web' });
     localStorage.setItem('mm_device', device_token);
-    location.href = '/player/';
-  } catch (e) { msg($('#meMsg'), e.message, true); }
+    location.href = '/player';
+  } catch (e) { msg($('#meMsg'), e.message, true); $('#openWeb').disabled = false; }
 };
+// tornando indietro il browser può riaprire la pagina com'era: i pulsanti devono essere di nuovo vivi
+addEventListener('pageshow', (e) => { if (e.persisted) $('#openWeb').disabled = $('#google').disabled = false; });
 
 let shown = null;
 async function show() {
@@ -407,7 +435,7 @@ async function show() {
   const g = s.user.app_metadata?.provider === 'google';
   mail = s.user.email; nick = s.user.user_metadata?.full_name || mail.split('@')[0];
   $('#how').textContent = g ? 'Google' : 'Email e password';
-  config.then((c) => { if (c.downloadWin) $('#dlWin').href = c.downloadWin; else { $('#dlWin').removeAttribute('href'); $('#dlWin').textContent = 'In arrivo'; } });
+  config.then((c) => { const win = safeHttps(c.downloadWin); if (win) $('#dlWin').href = win; else { $('#dlWin').removeAttribute('href'); $('#dlWin').textContent = 'In arrivo'; } });
   if (saved.avatar) $('#meMenu').classList.remove('hidden');
   paintMe(); paintDraft();
   if (params.has('pay') && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#fatturazione');
@@ -415,12 +443,15 @@ async function show() {
   if (linkMsg) { msg($('#meMsg'), linkMsg); linkMsg = ''; }
   try {
     let p = await api('license');
-    if (p.status === 'none' && !p.trialUsed) p = { ...p, ...(await api('start-trial')) };   // la prova parte alla prima apertura dell'account
+    let wrong = '';   // se uno di questi passi non riesce, l'account si vede lo stesso
+    if (p.status === 'none' && !p.trialUsed) try { p = { ...p, ...(await api('start-trial')) }; } catch (e) { wrong = e.message; }   // la prova parte alla prima apertura dell'account
     if (params.get('setup_intent') && params.get('redirect_status') === 'succeeded') {   // ritorno da una verifica della banca
-      p = { ...p, ...(await api('activate', { setupIntent: params.get('setup_intent') })) };
+      const mode = params.get('mode') === 'card' ? 'card' : 'subscribe';
+      try { p = { ...p, ...(await api('activate', { setupIntent: params.get('setup_intent'), mode })) }; } catch (e) { wrong = e.message; }
       history.replaceState(null, '', '/account' + location.hash);
     }
     renderPlan(p);
+    if (wrong) msg($('#meMsg'), wrong, true);
     if (!p.avatar) {   // nessuna foto scelta: ne parte una a caso tra gli avatar pronti
       p.avatar = Av.random(); api('profile', { avatar: p.avatar }).catch(() => {});
     }

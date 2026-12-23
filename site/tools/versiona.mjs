@@ -2,7 +2,7 @@
 // Così il browser li tiene per sempre (vedi vercel.json) e un file cambiato ha un indirizzo nuovo: mai versioni vecchie.
 import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto';
 const out = path.resolve(process.argv[2] || 'out'), done = new Map();
-const REF = /(["'(,\s])(\/(?:(?:img|fonts|vendor|icons)\/)?[\w.-]+\.(?:css|js|webp|jpg|woff2|svg))(?=["')\s])/g;
+const REF = /(["'(,\s])(\/(?:(?:img|fonts|vendor|icons)\/)?[\w.-]+\.(?:css|js|webp|jpg|png|woff2|svg))(?=["')\s])/g;
 const SKIP = new Set(['/sw.js']);   // il service worker deve avere sempre lo stesso indirizzo
 function stamp(url) {
   if (done.has(url)) return done.get(url);
@@ -18,4 +18,5 @@ function rewrite(f) {
   if (n !== s) fs.writeFileSync(f, n);
 }
 for (const f of fs.readdirSync(out)) if (f.endsWith('.html')) rewrite(path.join(out, f));
+if (fs.existsSync(path.join(out, 'player/index.html'))) rewrite(path.join(out, 'player/index.html'));
 console.log('File con impronta:', [...done.values()].filter((v) => v.includes('?v=')).length);

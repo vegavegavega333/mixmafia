@@ -1,0 +1,138 @@
+// Sicurezza e regole del server, senza browser e senza rete: le vere Edge Function con database, Stripe e accesso finti.
+// uso: node site/test/security.mjs   (Node 22.18 o più nuovo)
+import { registerHooks } from 'node:module';
+import fs from 'node:fs';
+import { fakeDb } from './fake-db.mjs';
+import { newKeys } from './license.mjs';
+
+let bad = 0;
+const ok = (name, cond, extra) => { if (!cond) bad++; console.log((cond ? 'OK   ' : 'FAIL ') + name, cond || extra === undefined ? '' : JSON.stringify(extra)); };
+const quiet = console.error; console.error = () => {};   // gli errori provocati apposta non sporcano l'esito
+const U1 = '00000000-0000-4000-8000-000000000001', U2 = '00000000-0000-4000-8000-000000000002', ADMIN = '00000000-0000-4000-8000-00000000000a';
+const DAY = 864e5, iso = (t) => new Date(t).toISOString(), sha = async (s) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))).toString('hex');
+
+// ---------- funzione "api" ----------
+const keys = await newKeys(), { db, T, down } = fakeDb();
+T.mm_settings.push(...Object.entries({ license_private_key: keys.pem, admin_user_ids: ADMIN, site_url: 'https://sito.test', stripe_mode: 'test', stripe_price_id: 'price_1', stripe_portal_config: 'bpc_1', stripe_webhook_id: 'we_1' }).map(([key, value]) => ({ key, value })));
+const users = { t1: { id: U1, email: 'uno@test.it', email_confirmed_at: 'x' }, t2: { id: U2, email: 'due@test.it', email_confirmed_at: 'x' }, ta: { id: ADMIN, email: 'admin@test.it', email_confirmed_at: 'x' } };
+db.auth = { getUser: async (t) => (users[t] ? { data: { user: users[t] } } : { data: null, error: {} }), admin: { listUsers: async () => ({ data: { users: Object.values(users) } }) } };
+const S = { subs: {}, customers: {}, events: {}, si: {}, paused: [], fail: null, asked: 0 };
+class Stripe {
+  static createFetchHttpClient() {} static createSubtleCryptoProvider() {}
+  customers = { create: async () => ({ id: 'cus_1' }), update: async () => ({}), retrieve: async (id) => S.customers[id] || { id } };
+  subscriptions = { retrieve: async (id) => S.subs[id], create: async () => { if (S.fail) throw S.fail; return (S.subs.sub_new = { id: 'sub_new', status: 'active', customer: 'cus_1', default_payment_method: 'pm_1', metadata: { user_id: U1 } }); }, update: async (id, o) => { if ('pause_collection' in o) S.paused.push(id); return Object.assign(S.subs[id], o); } };
+  setupIntents = { retrieve: async (id) => { S.asked++; return S.si[id]; } };
+  events = { retrieve: async (id) => { if (!S.events[id]) throw new Error('evento sconosciuto'); return S.events[id]; } };
+  billingPortal = { sessions: { create: async () => ({ url: 'https://billing.test' }) } };
+  webhooks = { constructEventAsync: async (raw, sig, secret) => { if (sig !== 'firma-' + secret) throw new Error('firma'); return JSON.parse(raw); } };
+}
+globalThis.__finti = { Stripe, createClient: () => db };
+registerHooks({
+  resolve: (s, c, n) => (s.startsWith('npm:') ? { url: 'finto:' + s, shortCircuit: true } : n(s, c)),
+  load: (u, c, n) => (u.startsWith('finto:') ? { format: 'module', shortCircuit: true, source: /stripe/.test(u) ? 'export default globalThis.__finti.Stripe' : 'export const createClient = globalThis.__finti.createClient' } : n(u, c)),
+});
+const env = { SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'k', STRIPE_SECRET_KEY: 'sk_test_x' }; let serve;
+globalThis.Deno = { env: { get: (k) => env[k] }, serve: (f) => { serve = f; } };
+await import('../supabase/functions/api/index.ts'); const api = serve;
+const call = async (name, body, token, o = {}) => { const r = await api(new Request('https://db.test/functions/v1/api/' + name, { method: 'POST', body: JSON.stringify(body ?? {}), headers: { ...(token ? { authorization: 'Bearer ' + token } : {}), ...o } })); return [r.status, await r.json()]; };
+const get = async (name, method = 'GET') => (await api(new Request('https://db.test/functions/v1/api/' + name, { method }))).status;
+const prof = (id, o) => { const p = T.mm_profiles.find((x) => x.id === id); if (p) Object.assign(p, o); else T.mm_profiles.push({ id, ...o }); };
+
+down.add('mm_settings');
+ok('impostazioni irraggiungibili: errore, non risposte a caso', (await call('license', {}, 't1'))[0] === 500);
+down.clear();
+ok('poi si riprende da sola', (await call('license', {}, 't1'))[0] === 200);
+ok('metodi: GET solo dove si legge', await get('redeem') === 405 && await get('webhook') === 405 && await get('config') === 200 && await get('license') === 401 && await get('license', 'DELETE') === 405);
+ok('percorsi interni di JavaScript non sono rotte', (await call('constructor'))[0] === 404 && (await call('toString'))[0] === 404);
+
+const licOf = async (o) => { prof(U1, { sub_status: null, period_end: null, comp_active: false, comp_until: null, cancel_at_period_end: false, has_payment_method: false, ...o }); return keys.open((await call('license', {}, 't1'))[1].license); };
+const soon = Date.now() + 2 * DAY, left = (l) => Math.round((l.exp - l.iat) / 86400);
+ok('licenza offline: il buono che scade tra 2 giorni vale 2 giorni', left(await licOf({ comp_active: true, comp_until: iso(soon) })) === 2);
+ok('licenza offline: prova senza carta, idem', left(await licOf({ sub_status: 'trialing', period_end: iso(soon) })) === 2);
+ok('licenza offline: disdetta, idem', left(await licOf({ sub_status: 'active', period_end: iso(soon), cancel_at_period_end: true, has_payment_method: true })) === 2);
+ok('licenza offline: chi rinnova da solo tiene 7 giorni', left(await licOf({ sub_status: 'active', period_end: iso(soon), has_payment_method: true })) === 7);
+ok('licenza offline: Free 7 giorni', left(await licOf({ sub_status: 'paused', period_end: iso(Date.now() - DAY) })) === 7);
+prof(U1, { sub_status: null, period_end: null });
+
+ok('admin: solo per gli amministratori', (await call('admin', { action: 'list' }, 't1'))[0] === 403 && (await call('admin', { action: 'list' }, 'ta'))[0] === 200);
+for (const days of ['boh', -5, 0, {}]) ok('buono con durata ' + JSON.stringify(days) + ' rifiutato', (await call('admin', { action: 'create', days }, 'ta'))[0] === 400 && !T.mm_invite_codes.length);
+ok('regalo con durata sbagliata rifiutato', (await call('admin', { action: 'set-invite', userId: U1, mode: 'days', days: 'boh' }, 'ta'))[0] === 400 && (await call('admin', { action: 'set-invite', userId: 'x', mode: 'forever' }, 'ta'))[0] === 400);
+const mk = async (days) => (await call('admin', { action: 'create', days }, 'ta'))[1].codes[0], row = async (c) => { const h = await sha(c.replace(/-/g, '').slice(2)); return T.mm_invite_codes.find((x) => x.code_hash === h); };
+const c30 = await mk(30), c90 = await mk(90), cAll = await mk(null), cRev = await mk(30);
+ok('buono: 90 giorni attivati', (await call('redeem', { code: c90 }, 't1'))[1].inviteDays === 90);
+let r = await call('redeem', { code: c30 }, 't1');
+ok('buono più corto: non si brucia', r[0] === 409 && !(await row(c30)).redeemed_by, r);
+ok('buono già usato da un altro: rifiutato', (await call('redeem', { code: c90 }, 't2'))[0] === 404);
+ok('proprio buono reinviato col Pro attivo: va bene', (await call('redeem', { code: c90 }, 't1'))[0] === 200);
+const u1 = T.mm_profiles.find((x) => x.id === U1), had = u1.comp_until; u1.comp_until = iso(Date.now() - DAY);
+for (let i = 0; i < 4; i++) await call('redeem', { code: 'MM-BBBB-BBBB-BBB' + i }, 't1');
+ok('proprio buono scaduto reinviato: rifiutato, i tentativi restano', (await call('redeem', { code: c90 }, 't1'))[0] === 409 && T.mm_redeem_attempts.filter((x) => x.user_id === U1).length === 4);
+u1.comp_until = had; T.mm_redeem_attempts = T.mm_redeem_attempts.filter((x) => x.user_id !== U1);
+(await row(cRev)).revoked_at = iso(Date.now()); ok('buono annullato: rifiutato', (await call('redeem', { code: cRev }, 't2'))[0] === 404);
+for (let i = 0; i < 3; i++) await call('redeem', { code: 'MM-AAAA-AAAA-AAA' + i }, 't2');
+ok('dopo 5 errori si ferma anche il codice giusto', (await call('redeem', { code: cAll }, 't2'))[0] === 429 && T.mm_redeem_attempts.length === 5);
+down.add('mm_redeem_attempts'); ok('il freno regge anche senza la tabella', (await call('redeem', { code: cAll }, 't2'))[0] === 429); down.clear();
+
+let s = (await call('device', { action: 'start', name: 'PC' }))[1];
+ok('collegamento: prima della conferma aspetta', (await call('device', { action: 'poll', device_code: s.device_code }))[1].pending === true);
+const app = await Promise.all(['t1', 't2'].map((t) => call('device', { action: 'approve', user_code: s.user_code }, t)));
+ok('conferma contemporanea di due account: uno solo', app.filter((x) => x[0] === 200).length === 1, app);
+const polls = await Promise.all([1, 2, 3].map(() => call('device', { action: 'poll', device_code: s.device_code })));
+ok('tre richieste insieme: un solo token', polls.filter((x) => x[1].device_token).length === 1, polls);
+
+ok('billing: azione sconosciuta rifiutata', (await call('billing', { action: 'boh' }, 't1'))[0] === 400);
+ok('activate: identificativo strano mai mandato a Stripe', (await call('activate', { setupIntent: '../x' }, 't1'))[0] === 400 && S.asked === 0);
+S.si.seti_1 = { id: 'seti_1', customer: 'cus_1', status: 'succeeded', payment_method: 'pm_1' };
+S.fail = Object.assign(new Error('No such price: price_segreto'), { type: 'StripeInvalidRequestError' });
+r = await call('activate', { setupIntent: 'seti_1' }, 't1'); ok('activate: gli errori interni di Stripe non escono', r[0] === 402 && !/price/.test(r[1].error), r);
+S.fail = Object.assign(new Error('Carta rifiutata'), { type: 'StripeCardError' });
+r = await call('activate', { setupIntent: 'seti_1' }, 't1'); ok('activate: quelli della carta sì', /Carta rifiutata/.test(r[1].error), r);
+S.fail = null; await call('activate', { setupIntent: 'seti_1' }, 't1'); ok('activate col buono attivo: abbonamento sospeso', S.paused.includes('sub_new'));
+
+const sn = S.subs.sub_new; sn.cancel_at_period_end = true;
+for (const mode of ['card', undefined]) await call('activate', { setupIntent: 'seti_1', mode }, 't1');
+ok('cambiare carta non annulla la disdetta', sn.cancel_at_period_end === true);
+await call('activate', { setupIntent: 'seti_1', mode: 'subscribe' }, 't1'); ok('riattivare sì', sn.cancel_at_period_end === false);
+const P1 = () => T.mm_profiles.find((x) => x.id === U1);
+S.subs.sub_new.default_payment_method = null; S.events.evt_1 = { type: 'customer.subscription.updated', data: { object: { id: 'sub_new' } } };
+await call('webhook', { id: 'evt_1' }); ok('carta tolta: il profilo lo sa', P1().has_payment_method === false);
+S.customers.cus_1 = { id: 'cus_1', invoice_settings: { default_payment_method: 'pm_9' } };
+await call('webhook', { id: 'evt_1' }); ok('carta salvata sul cliente: vale', P1().has_payment_method === true);
+S.customers.cus_1 = { id: 'cus_1' }; S.events.evt_2 = { type: 'customer.updated', data: { object: { id: 'cus_1', invoice_settings: { default_payment_method: 'pm_vecchio' } } } };
+await call('webhook', { id: 'evt_2' }); ok('customer.updated: conta lo stato di adesso, non quello dell\'evento', P1().has_payment_method === false);
+ok('webhook inventato, senza segreto: rifiutato', (await call('webhook', { id: 'evt_falso' }))[0] === 500);
+env.STRIPE_WEBHOOK_SECRET = 'whsec';
+ok('webhook con firma sbagliata o assente: rifiutato', (await call('webhook', { id: 'evt_1' }))[0] === 400 && (await call('webhook', { id: 'evt_1' }, null, { 'stripe-signature': 'x' }))[0] === 400);
+ok('webhook firmato: accettato', (await call('webhook', { id: 'evt_9', ...S.events.evt_1 }, null, { 'stripe-signature': 'firma-whsec' }))[0] === 200);
+ok('foto profilo: solo JPEG in base64', (await call('profile', { avatar: 'data:image/jpeg;base64,AA"onerror=x' }, 't1'))[0] === 400 && (await call('profile', { avatar: 'data:image/jpeg;base64,/9j/4AA=' }, 't1'))[0] === 200);
+
+// ---------- funzione "requests" ----------
+await import('../supabase/functions/requests/index.ts'); const rq = serve;
+const ask = async (b, ip = '1.1.1.1', h = {}) => { const x = await rq(new Request('https://db.test/functions/v1/requests', { method: 'POST', body: JSON.stringify(b), headers: { 'cf-connecting-ip': ip, ...h } })); return [x.status, await x.json()]; };
+const dev = { authorization: 'Bearer mmd_prova' }; T.mm_devices.push({ id: 'd', user_id: U2, token_hash: await sha('mmd_prova') });
+prof(U2, { sub_status: null, comp_active: false }); ok('QR: senza Pro niente serata', (await ask({ action: 'open' }, '9', dev))[0] === 402);
+prof(U2, { comp_active: true, comp_until: iso(Date.now() - DAY) }); ok('QR: buono scaduto, niente serata', (await ask({ action: 'open' }, '9', dev))[0] === 402);
+prof(U2, { comp_until: iso(soon) }); r = await ask({ action: 'open', title: 'Sabato' }, '9', dev); ok('QR: col buono valido si apre', r[0] === 200, r);
+const { code, dj_key } = r[1]; let n = 0;
+const send = async (title, artist = '') => { n++; return (await ask({ action: 'send', code, client: 'c' + n, title, artist }, '10.0.0.' + n))[1]; };
+const g = await send('Gasolina', 'Daddy Yankee');
+ok('refuso nell\'artista: stesso brano', (await send('gasolina', 'daddy yanke')).id === g.id);
+ok('artista diverso con le stesse prime lettere: altro brano', (await send('Gasolina', 'Daddy Longlegs')).id !== g.id);
+const jp = await send('夜に駆ける'); ok('titoli in altri alfabeti non si confondono', (await send('千本桜')).id !== jp.id && (await send('夜に駆ける')).id === jp.id);
+const ex = await send('!!!'); ok('titoli di soli simboli non si confondono', (await send('???')).id !== ex.id && (await send('!!!')).id === ex.id);
+ok('voto con id inventato', (await ask({ action: 'vote', code, client: 'z', id: "x' or 1" }))[0] === 404 && (await ask({ action: 'mark', dj_key, id: 'x', status: 'played' }))[0] === 400);
+ok('voto doppio: contato una volta', (await ask({ action: 'vote', code, client: 'z', id: g.id }))[1].ok && (await ask({ action: 'vote', code, client: 'z', id: g.id }))[1].already && T.mm_requests.find((x) => x.id === g.id).votes === 3);
+down.add('mm_req_votes'); ok('voto con database giù: errore, non "già votato"', (await ask({ action: 'vote', code, client: 'y', id: g.id }))[0] === 500); down.clear();
+await ask({ action: 'mark', dj_key, id: g.id, status: 'rejected' });
+r = (await ask({ action: 'info', code, client: 'c1' }, '10.0.0.1'))[1]; ok('chi l\'ha chiesta vede che è stata scartata, gli altri non la votano', r.mine[0]?.status === 'rejected' && !r.open.some((x) => x.id === g.id), r);
+ok('l\'indirizzo falso nell\'intestazione non cambia chi sei', (await ask({ action: 'info', code, client: 'c1' }, '10.0.0.1', { 'x-forwarded-for': '6.6.6.6' }))[1].mine.length === 1);
+let first429 = 0; for (let i = 1; i <= 45 && !first429; i++) if ((await ask({ action: 'send', code, client: 'spam' + i, title: 'Brano ' + i }, '66.6.6.6'))[0] === 429) first429 = i;
+ok('raffica dalla stessa rete fermata dopo 40', first429 === 41, first429);
+
+// ---------- configurazione ----------
+const v = JSON.parse(fs.readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8')), H = Object.fromEntries(v.headers.find((h) => h.source === '/(.*)').headers.map((h) => [h.key, h.value]));
+ok('intestazioni di sicurezza su tutto il sito', H['X-Frame-Options'] === 'DENY' && H['X-Content-Type-Options'] === 'nosniff' && /frame-ancestors 'none'/.test(H['Content-Security-Policy']));
+ok('il microfono resta permesso al player (serve alla scelta della cuffia)', /microphone=\(self\)/.test(H['Permissions-Policy']));
+const sql = fs.readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), tabs = [...sql.matchAll(/create table if not exists public\.(\w+)/g)].map((m) => m[1]);
+ok('RLS su tutte le tabelle', tabs.length >= 9 && tabs.every((t) => new RegExp(`alter table public\\.${t}\\s+enable row level security`).test(sql)), tabs);
+console.error = quiet; console.log(bad ? bad + ' problemi' : 'tutto a posto'); process.exit(bad ? 1 : 0);

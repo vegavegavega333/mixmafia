@@ -2,23 +2,22 @@
    Si carica per ultimo. Regole da rispettare: niente backdrop-filter, niente sfocature, niente animazioni infinite
    (il PC scalda); tutto qui è disegno statico. */
 @font-face{font-family:"Archivo MM";font-weight:500 800;font-stretch:62% 100%;font-display:block;src:url(__FONT__) format("woff2")}
-:root{--num:"Archivo MM","SF Pro Display","Segoe UI",sans-serif;--glass:#101217;--panel:#101217;--line:rgba(255,255,255,.065);--dim:#a3a8b4;--faint:#7b818e}
+:root{--num:"Archivo MM","SF Pro Display","Segoe UI",sans-serif;--glass:#101217;--panel:#101217;--line:rgba(255,255,255,.065);--dim:#a3a8b4;--faint:#878e9c}
 body.bg-image{--glass:rgba(14,16,21,.86)}
 
 /* superfici: piene, con la luce che arriva dal lato del deck */
 .deck,.mixer,.panel,.side,.waves{border-radius:14px;box-shadow:inset 0 1px 0 rgba(255,255,255,.045),0 8px 22px -14px #000}
 .deck{border-color:var(--line)}
-#deckA{background-image:radial-gradient(420px 260px at 0 0,color-mix(in srgb,var(--a) 13%,transparent),transparent 72%)}
-#deckB{background-image:radial-gradient(420px 260px at 100% 0,color-mix(in srgb,var(--b) 12%,transparent),transparent 72%)}
-.mixer{background-image:linear-gradient(180deg,rgba(255,255,255,.035),transparent 38%)}
-.waves{background:#07080b}
+body:not(.deckbg-solid):not(.deckbg-clear):not(.deckbg-tint) .deck[id="deckA"]{background-image:radial-gradient(420px 260px at 0 0,color-mix(in srgb,var(--a) 13%,transparent),transparent 72%)}
+body:not(.deckbg-solid):not(.deckbg-clear):not(.deckbg-tint) .deck[id="deckB"]{background-image:radial-gradient(420px 260px at 100% 0,color-mix(in srgb,var(--b) 12%,transparent),transparent 72%)}
+body:not(.deckbg-solid):not(.deckbg-clear) .mixer{background-image:linear-gradient(180deg,rgba(255,255,255,.035),transparent 38%)}
+body:not(.deckbg-solid) .waves{background:#07080b}
 
 /* numeri da leggere al volo, stretti e pesanti come sul display di un lettore */
-.stat .v,.db,.deck .elapsed,.pitchv{font-family:var(--num);font-stretch:75%;font-variant-numeric:tabular-nums}
+.stat .v,.deck .elapsed,.pitchv{font-family:var(--num);font-stretch:75%;font-variant-numeric:tabular-nums}
 .stat .v{font-size:25px;font-weight:700;letter-spacing:0;line-height:1}
 .stat .v.key{font-size:18px}
 .pitchv,.deck .elapsed{font-size:14px;font-weight:600}
-.db{font-weight:650;font-size:14px}
 .deck .title{font-size:16px}
 .seg.mini button,.hot .pad,.hbeat{font-family:var(--num);font-stretch:88%;font-variant-numeric:tabular-nums}
 .hot .pad{font-size:14px}
@@ -65,7 +64,7 @@ th{background:#14161c}
 .am-go{display:flex;gap:8px}
 #tab-automix .am-go button{height:46px;border-radius:12px;font-size:15px;font-weight:650;white-space:nowrap}
 #tab-automix #amToggle{flex:1;display:flex;align-items:center;justify-content:center;gap:10px;padding:0 12px;font-size:17px;font-weight:750;font-stretch:80%;transition:background .3s var(--ease),color .3s var(--ease),transform .12s var(--ease)}
-.am-star{width:22px;height:22px;flex:none;transition:transform .55s cubic-bezier(.34,1.45,.5,1)}
+.am-star{width:22px;height:22px;flex:none;will-change:transform;transition:transform .55s cubic-bezier(.34,1.45,.5,1)}
 #amToggle:not(.on):hover .am-star{transform:rotate(60deg)}
 #tab-automix #amToggle.on{background:#1d2027;color:var(--text);border-color:var(--line2)}
 #tab-automix .am-go button:active{transform:scale(.97)}
@@ -79,12 +78,11 @@ th{background:#14161c}
 .am-t em{font-style:normal;font-weight:750;font-size:13px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:var(--c);box-shadow:inset 0 0 0 1.5px var(--c)}
 .am-t[data-d="A"]{--c:var(--a)}.am-t[data-d="B"]{--c:var(--b)}
 .am-t.now em{background:var(--c);color:#0a0b0f}
-.am-bar{position:relative;display:flex;align-items:center;gap:10px;padding-left:51px}
-.am-bar::before{content:"";flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.1)}
-.am-bar i{position:absolute;left:51px;right:0;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--a),#a78bfa,var(--b));transform:scaleX(0);transform-origin:0 50%}
+.am-bar{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding-left:51px}
+.am-bar::before{content:"";grid-area:1/1;height:4px;border-radius:2px;background:rgba(255,255,255,.1)}
+.am-bar i{grid-area:1/1;width:100%;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--a),#a78bfa,var(--b));transform:scaleX(0);transform-origin:0 50%;will-change:transform}
 .am-bar.ba i{background:linear-gradient(90deg,var(--b),#a78bfa,var(--a))}
 .am-left{order:2;font-weight:700;font-stretch:78%;font-size:16px;font-variant-numeric:tabular-nums;min-width:38px;text-align:right}
-.am-bar{display:grid;grid-template-columns:minmax(0,1fr) auto}.am-bar i{position:static;grid-area:1/1;width:100%}.am-bar::before{grid-area:1/1}
 .am-chips .chip{font-size:12.5px;padding:3px 10px;border:0;background:rgba(255,255,255,.06)}.am-chips .chip.strong{background:rgba(255,255,255,.13)}
 .am-entry{gap:0}.am-entry .seg{flex:1}
 /* quando cambia brano la scheda che arriva sale al posto di quella che esce */
@@ -122,7 +120,8 @@ th{background:#14161c}
 .am-menu{position:fixed;z-index:60;padding:5px;border-radius:12px;background:#1a1d25;box-shadow:0 18px 44px -10px #000,inset 0 0 0 1px rgba(255,255,255,.08);overflow:auto;transform-origin:50% 0;animation:amMenu .22s var(--ease);transition:opacity .13s,transform .13s}
 .am-menu.up{transform-origin:50% 100%}.am-menu.bye{opacity:0;transform:scale(.97);pointer-events:none}
 .am-menu button{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:32px;padding:0 11px;border:0;border-radius:8px;background:none;color:var(--dim);font-size:13.5px;font-weight:600;text-align:left}
-.am-menu button:hover,.am-menu button:focus{background:rgba(255,255,255,.08);color:#fff;outline:0}
+.am-menu button:hover,.am-menu button:focus{background:rgba(255,255,255,.08);color:#fff}
+.am-menu button:focus-visible{outline:2px solid rgba(255,255,255,.55);outline-offset:-2px}
 .am-menu [aria-selected=true]{color:#fff}.am-menu [aria-selected=true]::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--ok)}
 @keyframes amMenu{from{opacity:0;transform:scale(.95) translateY(-4px)}}
 
@@ -353,7 +352,6 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
 body.browse .deck .full .row{grid-template-columns:auto}body.browse .deck .full .cr{display:none}body.browse .deck .full .sync{flex:none;width:92px}
 @media (max-width:1360px){.deck .full .row{gap:10px}.deck .cl,.deck .cr,.deck .hot,.deck .trio{gap:4px}.deck .hbeat{min-width:30px}}
 .st-foot{margin-top:auto;padding-top:10px;border-top:1px solid var(--line);display:grid;gap:2px}
-.st-x{display:flex;align-items:center;justify-content:space-between;padding:9px 11px;border-radius:9px;font-size:13px;color:var(--dim);cursor:pointer}.st-x:hover{color:var(--text);background:var(--glass2)}
 .tidy-more{flex:none;border-top:1px solid var(--line)}.tidy-more summary{padding:12px 0;cursor:pointer;font-weight:650;color:var(--dim);list-style:none;display:flex;justify-content:space-between;align-items:center}
 .tidy-more summary::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 1.8px 1.8px 0;transform:rotate(45deg);margin:0 6px 4px;transition:transform .2s}.tidy-more[open] summary::after{transform:rotate(-135deg)}
 .tidy-more summary:hover{color:var(--text)}.ab-info .tk.big{display:none}

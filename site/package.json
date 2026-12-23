@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "keys": "node tools/gen-license-key.mjs",
-    "test": "node test/license-roundtrip.mjs"
+    "test": "node test/security.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",

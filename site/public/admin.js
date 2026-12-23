@@ -14,7 +14,7 @@ function inviteSelect(u) {
   const cur = !u.invite ? '' : !u.inviteUntil ? 'forever' : String(u.inviteDays || '');
   const opts = [['', 'Nessun buono'], ['forever', 'Senza scadenza'], ['30', '30 giorni'], ['90', '3 mesi'], ['365', '1 anno']];
   if (cur && !opts.some(([v]) => v === cur)) opts.push([cur, cur + ' giorni']);
-  return `<select data-u="${esc(u.id)}" data-cur="${esc(cur)}">${opts.map(([v, t]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+  return `<select data-u="${esc(u.id)}" data-cur="${esc(cur)}">${opts.map(([v, t]) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
 }
 const row = (ini, cls, main, end) => `<div class="row ${cls}">${ini}<div class="w">${main}</div>${end}</div>`;
 function render(d) {
@@ -70,22 +70,25 @@ document.addEventListener('click', async (e) => {
   const tb = e.target.closest('[role=tab]');
   if (tb) { for (const t of document.querySelectorAll('.tabs2 [role=tab]')) { t.setAttribute('aria-selected', t === tb); $('#' + t.getAttribute('aria-controls')).hidden = t !== tb; } slide(tb.parentNode); return; }
   const cp = e.target.closest('[data-copy]');
-  if (cp) { const ok = await navigator.clipboard.writeText(cp.dataset.copy).then(() => true, () => false);
+  if (cp) { const ok = await (async () => { try { await navigator.clipboard.writeText(cp.dataset.copy); return true; } catch { return false; } })();   // clipboard può mancare del tutto
     if (!ok) return say('Il browser non lascia copiare: seleziona il codice a mano.', true);
     cp.textContent = 'Copiato'; setTimeout(() => { cp.textContent = 'Copia'; }, 2500); return; }
   const rv = e.target.closest('[data-rev]');
   if (rv) {
-    if (!rv.dataset.sure) { rv.dataset.sure = 1; rv.textContent = 'Sicuro?'; rv.classList.add('sure2'); setTimeout(() => { delete rv.dataset.sure; rv.textContent = 'Annulla'; rv.classList.remove('sure2'); }, 4000); return; }
-    rv.disabled = true; run({ action: 'revoke-code', id: rv.dataset.rev }, 'Buono annullato.');
+    // la conferma è un secondo clic voluto: un doppio clic veloce non annulla niente
+    if (rv.dataset.sure && Date.now() - rv.dataset.sure < 500) return;
+    if (!rv.dataset.sure) { rv.dataset.sure = Date.now(); rv.textContent = 'Sicuro?'; rv.classList.add('sure2'); setTimeout(() => { delete rv.dataset.sure; rv.textContent = 'Annulla'; rv.classList.remove('sure2'); }, 4000); return; }
+    rv.disabled = true; if (!(await run({ action: 'revoke-code', id: rv.dataset.rev }, 'Buono annullato.'))) rv.disabled = false;
   }
 });
-document.addEventListener('change', (e) => {
+document.addEventListener('change', async (e) => {
   const s = e.target.closest('select[data-u]');
   if (!s || s.value === s.dataset.cur) return;
-  const v = s.value || 'off';
-  run(v === 'off' ? { action: 'set-invite', userId: s.dataset.u, mode: 'off' }
+  const v = s.value || 'off'; s.disabled = true;
+  const done = await run(v === 'off' ? { action: 'set-invite', userId: s.dataset.u, mode: 'off' }
     : v === 'forever' ? { action: 'set-invite', userId: s.dataset.u, mode: 'forever' }
     : { action: 'set-invite', userId: s.dataset.u, mode: 'days', days: +v }, v === 'off' ? 'Buono tolto. Le app collegate se ne accorgono alla prossima connessione.' : 'Buono aggiornato. Le app collegate se ne accorgono alla prossima connessione.');
+  if (!done) { s.value = s.dataset.cur; s.disabled = false; }   // non salvato: il menu torna alla scelta vera
 });
 
 (async () => {

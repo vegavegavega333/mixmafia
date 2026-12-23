@@ -129,14 +129,18 @@
   }
   function modal() {
     const w = document.createElement('div');
+    w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-label', 'Collega MixMafia');
     w.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(5,6,10,.72);display:flex;align-items:center;justify-content:center';
-    w.innerHTML = `<div style="background:#12151d;border:1px solid #232836;border-radius:18px;padding:28px;width:min(420px,92vw);color:#eef0f6;font:15px/1.5 system-ui,sans-serif;text-align:center">
+    w.innerHTML = `<div style="background:var(--panel,#12151d);border:1px solid var(--line2,#232836);border-radius:18px;padding:28px;width:min(420px,92vw);color:var(--text,#eef0f6);font:15px/1.5 system-ui,sans-serif;text-align:center">
       <div style="font-size:20px;font-weight:650;margin-bottom:6px">Collega MixMafia</div>
-      <div class="t" style="color:#8a91a5">Si è aperto il sito MixMafia: accedi o iscriviti e conferma questo codice.</div>
-      <div class="c" style="font:700 32px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:4px;margin:20px 0;padding:16px;border:1px dashed #232836;border-radius:12px">····-····</div>
+      <div class="t" style="color:var(--dim,#8a91a5)">Si è aperto il sito MixMafia: accedi o iscriviti e conferma questo codice.</div>
+      <div class="c" style="font:700 32px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:4px;margin:20px 0;padding:16px;border:1px dashed var(--line2,#232836);border-radius:12px">····-····</div>
       <div style="display:flex;gap:10px;justify-content:center"><button class="o pill-btn">Riapri il sito</button><button class="x pill-btn">Chiudi</button></div></div>`;
     document.body.append(w);
-    const close = () => { linking = false; w.remove(); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    const close = () => { linking = false; document.removeEventListener('keydown', onKey, true); w.remove(); };
+    document.addEventListener('keydown', onKey, true);
+    w.onclick = (e) => { if (e.target === w) close(); };
     w.querySelector('.x').onclick = close;
     return { code: w.querySelector('.c'), text: w.querySelector('.t'), open: w.querySelector('.o'), close };
   }

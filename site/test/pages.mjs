@@ -1,11 +1,10 @@
 // Pagine legali, supporto e piè di pagina: link e ancore esistono, piè di pagina uguale ovunque, modulo di recesso, niente scorrimento laterale.
 // uso: bash site/vercel-build.sh && node site/test/pages.mjs   (SHOT=cartella salva le immagini)
-import http from 'node:http';import fs from 'node:fs';import path from 'node:path';import {createRequire} from 'node:module';
-const {chromium}=createRequire(import.meta.url)('playwright');
-const OUT=new URL('../../out',import.meta.url).pathname,P=8914,B='http://127.0.0.1:'+P;
+import http from 'node:http';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';import {chromium,porta} from './browser.mjs';
+const OUT=fileURLToPath(new URL('../../out',import.meta.url));let B='http://x';
 const T={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png','.webp':'image/webp'};
 const file=u=>{let f=path.join(OUT,u);if(fs.existsSync(f)&&fs.statSync(f).isDirectory())f=path.join(f,'index.html');if(!path.extname(f))f+='.html';return fs.existsSync(f)?f:null};
-const srv=http.createServer((q,r)=>{const f=file(new URL(q.url,B).pathname);if(!f){r.writeHead(404);return r.end()}r.writeHead(200,{'content-type':T[path.extname(f)]||'application/octet-stream'});r.end(fs.readFileSync(f))}).listen(P);
+const srv=http.createServer((q,r)=>{const f=file(new URL(q.url,B).pathname);if(!f){r.writeHead(404);return r.end()}r.writeHead(200,{'content-type':T[path.extname(f)]||'application/octet-stream'});r.end(fs.readFileSync(f))});B=await porta(srv);
 let bad=0;const ok=(c,m,x)=>{if(!c)bad++;console.log(c?'OK  ':'FAIL',m,c?'':x??'')};
 const PAGES=['index','guida','assistenza','termini','licenza','recesso','privacy','cookie','licenze'],read=p=>fs.readFileSync(file('/'+p),'utf8');
 const foot=PAGES.map(p=>read(p).match(/<footer[\s\S]*<\/footer>/)?.[0]);

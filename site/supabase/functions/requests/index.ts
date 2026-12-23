@@ -26,8 +26,11 @@ async function userFromDevice(req: Request) {
   return data && !data.revoked_at ? { id: data.user_id as string } : null;
 }
 async function isPro(userId: string) {
-  const { data } = await db.from('mm_profiles').select('sub_status').eq('id', userId).maybeSingle();
-  return PRO.has(data?.sub_status || '');
+  const { data, error } = await db.from('mm_profiles').select('sub_status,comp_active,comp_until').eq('id', userId).maybeSingle();
+  if (error) throw error;
+  // Pro anche con un buono ancora valido (stessa regola di planFromProfile nella funzione "api")
+  const invite = !!data?.comp_active && (!data.comp_until || new Date(data.comp_until) > new Date());
+  return invite || PRO.has(data?.sub_status || '');
 }
 
 Deno.serve(makeHandler({ db, isPro, site, userFromDevice }));

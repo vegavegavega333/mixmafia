@@ -14,7 +14,7 @@
     },
   };
   function update() {
-    document.querySelectorAll('[data-install]').forEach((b) => { b.hidden = standalone || !deferred; });
+    document.querySelectorAll('[data-install],[data-install-row]').forEach((b) => { b.hidden = standalone || !deferred; });
     document.querySelectorAll('[data-install-ios]').forEach((b) => { b.hidden = standalone || !ios; });
     document.dispatchEvent(new Event('mm-install'));
   }
@@ -25,7 +25,7 @@
   if (location.pathname.startsWith('/player') && !standalone) {
     addEventListener('DOMContentLoaded', () => {
       const b = document.createElement('button'); b.dataset.install = ''; b.hidden = true; b.textContent = 'Installa MixMafia';
-      b.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:9999;border:0;border-radius:999px;padding:10px 18px;font:600 14px -apple-system,Segoe UI,Inter,sans-serif;color:#fff;cursor:pointer;background:linear-gradient(90deg,#3fa2ff,#a78bfa,#ff7a3d);box-shadow:0 8px 24px rgba(0,0,0,.4)';
+      b.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:9999;border:0;border-radius:999px;padding:10px 18px;font:600 14px -apple-system,Segoe UI,Inter,sans-serif;color:#0b0d12;cursor:pointer;background:linear-gradient(90deg,#3fa2ff,#a78bfa,#ff7a3d);box-shadow:0 8px 24px rgba(0,0,0,.4)';
       document.body.append(b); update();
     });
   }

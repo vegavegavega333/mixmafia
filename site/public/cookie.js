@@ -11,7 +11,7 @@
     const p = d.querySelector('p'); p.style.margin = '0'; p.style.flex = '1';
     d.querySelector('a').style.color = '#a78bfa';
     const b = d.querySelector('button');
-    b.style.cssText = 'border:0;border-radius:999px;padding:9px 16px;font:600 14px inherit;font-family:inherit;cursor:pointer;color:#0b0d12;background:#fff;white-space:nowrap';
+    b.style.cssText = 'border:0;border-radius:999px;padding:9px 16px;font-weight:600;font-size:14px;font-family:inherit;cursor:pointer;color:#0b0d12;background:#fff;white-space:nowrap';
     b.onclick = () => { try { localStorage.setItem(KEY, '1'); } catch (e) {} d.remove(); };
     document.body.append(d);
   };

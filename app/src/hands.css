@@ -48,7 +48,6 @@
 body.browse .deck .pitch,body.browse .deck .row.hands{display:none!important}
 body.browse .disc{width:76px;height:76px}body.browse .deck .disc .badge{width:26px;height:26px;margin:-13px 0 0 -13px}
 body.layout-compact .disc{width:104px;height:104px}
-@media (max-width:1360px){.disc{width:108px;height:108px}.dhead{gap:11px}.deck .chipbtn{padding:4px 8px}.hot .pad{width:36px}}
+@media (max-width:1360px){.disc{width:108px;height:108px}.dhead{gap:11px}.deck .chipbtn{padding:4px 8px}.hot .pad{width:36px}.hprev,.hnext{width:40px}.rollcar .hprev,.rollcar .hnext{width:26px}.fxcar .hsel{width:72px}.rollcar .hsel{width:58px}}
 .deck .elapsed{min-width:0;font-variant-numeric:tabular-nums}
 .dhead .top{min-height:52px}
-@media (max-width:1360px){.hprev,.hnext{width:40px}.rollcar .hprev,.rollcar .hnext{width:26px}.fxcar .hsel{width:72px}.rollcar .hsel{width:58px}}

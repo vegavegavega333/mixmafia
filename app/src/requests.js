@@ -131,6 +131,7 @@ const Requests = (() => {
     $('#tab-mashup').after(body);
     tabBtn.onclick = () => { showTab('requests'); seenNew = new Set(reqs.filter((r) => r.status === 'new').map((r) => r.id)); badge(); render(); };
     body.addEventListener('click', onClick);
+    body.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('.rq-qr')) { e.preventDefault(); bigQr(); } });
   }
   const visible = () => body && !body.hidden;
   function badge() {
@@ -155,7 +156,7 @@ const Requests = (() => {
       const pct = x.c ? Math.round(x.c.score * 100) : null;
       const lib_ = t && (t.title !== r.title || t.artist !== r.artist) ? `<div class="hint">→ ${escapeHtml(t.artist ? t.artist + ' – ' : '')}${escapeHtml(t.title)}</div>` : '';
       const st = r.status === 'queued' ? 'In coda' : r.status === 'played' ? 'Suonata' : r.status === 'rejected' ? 'Scartata' : '', svg = AutomixUI.svg;
-      const bt = (a, tt, face) => `<button class="qb" data-rq="${a}" data-id="${r.id}" title="${tt}" aria-label="${tt}">${face}</button>`;
+      const bt = (a, tt, face) => `<button class="qb" data-rq="${a}" data-id="${escapeHtml(r.id)}" title="${tt}" aria-label="${tt}">${face}</button>`;
       const btns = kind === 'done' ? bt('new', 'Rimetti tra le richieste', svg('M4 9h10a5 5 0 0 1 0 10H8M8 5L4 9l4 4'))
         : (t ? bt('queue', 'Aggiungi alla coda dell\'Automix', svg('M12 5v14M5 12h14')) + bt('A', 'Carica sul deck A', '<em class="da">A</em>') + bt('B', 'Carica sul deck B', '<em class="db_">B</em>') : bt('find', 'Cerca in libreria', svg('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16 16l4.5 4.5')))
           + '<span class="grow"></span>' + bt('played', 'Segna come suonata', svg('M5 12.5l4.5 4.5L19 7.5')) + bt('rejected', 'Scarta (il pubblico vede &quot;Non stasera&quot;)', svg('M7 7l10 10M17 7L7 17'));
@@ -165,7 +166,7 @@ const Requests = (() => {
         <div class="rq-acts">${btns}</div></div>`;
     };
     const sec = (title, list, kind, empty) => `<div class="rq-sec"><div class="rq-h">${title} <span>${list.length}</span></div>${list.length ? list.map((x) => item(x, kind)).join('') : empty ? `<div class="hint">${empty}</div>` : ''}</div>`;
-    body.innerHTML = `<div class="rq-head"><div class="rq-qr" data-rq="big" title="QR a schermo intero">${qrSvg(S.url, 3, 2)}</div>
+    body.innerHTML = `<div class="rq-head"><div class="rq-qr" data-rq="big" role="button" tabindex="0" aria-label="QR a schermo intero" title="QR a schermo intero">${qrSvg(S.url, 3, 2)}</div>
         <div class="rq-info"><b>${escapeHtml(S.title || 'Richieste aperte')}</b><div class="rq-url">${escapeHtml(S.url.replace(/^https?:\/\//, ''))}</div>
         <div class="rq-btns"><button class="qb" data-rq="big" title="QR a schermo intero" aria-label="QR a schermo intero">${AutomixUI.svg('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5')}</button><button class="qb" data-rq="pause" title="${S.paused ? 'Riapri le richieste' : 'Metti in pausa le richieste'}" aria-label="${S.paused ? 'Riapri' : 'Pausa'}">${AutomixUI.svg(S.paused ? 'M8 5.5v13l10-6.5z' : 'M9 6v12M15 6v12')}</button><button class="qb rq-end${sureTill ? ' sure' : ''}" data-rq="close" title="Chiudi le richieste della serata">${AutomixUI.svg('M7 7l10 10M17 7L7 17')}${sureTill ? 'Confermi?' : 'Termina'}</button></div></div></div>
       ${S.paused ? '<div class="hint warn">In pausa: il pubblico non può inviare nuove richieste.</div>' : ''}

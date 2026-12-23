@@ -211,11 +211,11 @@ class HandFx {
     if (!this.on) return; this.on = false; clearInterval(this.tm); const u = this.cur, now = ctx.currentTime; this.cur = null;
     this.dry.gain.setTargetAtTime(1, now, 0.012); u.inp.gain.setTargetAtTime(0, now, 0.01);
     if (u.tail < 1) u.out.gain.setTargetAtTime(0, now, 0.012);
-    setTimeout(() => { for (const s of u.src) { try { s.stop(); } catch (e) { } s.disconnect(); } if (u.lfoSrc) { u.lfoSrc.stop(); u.lfoSrc.disconnect(); } try { this.d.ch.fader.disconnect(u.inp); } catch (e) { } u.nodes.forEach(n => n.disconnect()); }, u.tail * 1000 + 100);
+    setTimeout(() => { for (const s of u.src) { try { s.stop(); } catch (e) { } s.disconnect(); } if (u.lfoSrc) { try { u.lfoSrc.stop(); } catch (e) { } u.lfoSrc.disconnect(); } try { this.d.ch.fader.disconnect(u.inp); } catch (e) { } u.nodes.forEach(n => n.disconnect()); }, u.tail * 1000 + 100);
   }
   // prende tempo, quantità e carattere consigliati per il brano (o quelli lasciati a mano l'ultima volta)
-  fit() {
-    const s = Hands.auto ? SongFx.fx(this.d, HAND_FX[this.sel][0]) : null; this.song = s;
+  fit(idle) {
+    const s = Hands.auto ? SongFx.fx(this.d, HAND_FX[this.sel][0], idle) : null; this.song = s;
     if (s) { this.amt = s.amt; this.beat = s.beat; } else { const m = Hands.S[this.d.id].man; this.amt = m.amt; this.beat = m.beat; }
   }
   change(fn) { const was = this.on; if (was) this.stop(); fn(); if (was) this.start(); }
@@ -234,7 +234,7 @@ const Hands = {
     })();
   },
   // cambia sorgente senza buchi: la vecchia suona fino all'istante in cui parte la nuova
-  fadeSrc(s, when) { if (!s) return; s.onended = () => s.disconnect(); if (s._g) { s._g.gain.setValueAtTime(1, when); s._g.gain.linearRampToValueAtTime(0, when + 0.005); } try { s.stop(when + 0.006); } catch (e) { } },
+  fadeSrc(s, when) { if (!s) return; s.onended = () => { if (typeof Deck._dropSrc === 'function') Deck._dropSrc(s); else s.disconnect(); }; if (s._g) { s._g.gain.setValueAtTime(1, when); s._g.gain.linearRampToValueAtTime(0, when + 0.005); } try { s.stop(when + 0.006); } catch (e) { } },
   swap(d, when, pos) {
     this.fadeSrc(d.src, when); d.src = null;
     d.rateNow = d.rate; this._mine = true; try { d.play(when, pos); } finally { this._mine = false; }
@@ -402,7 +402,7 @@ const Hands = {
     name(q.fxN, HAND_FX[f.sel][1], what === 'fx'); name(q.rollN, HAND_ROLLS[h.roll][1], what === 'roll'); const Z = (i) => HAND_LOOPS[i] ? HAND_LOOPS[i][1] : ''; name(q.loopN, Z(h.loop), what === 'loop'); name(q.loopP, Z(h.loop - 1), what === 'loop'); name(q.loopX, Z(h.loop + 1), what === 'loop');
     name(q.fxP, HAND_FX[(f.sel + n - 1) % n][1], what === 'fx'); name(q.fxX, HAND_FX[(f.sel + 1) % n][1], what === 'fx'); name(q.rollP, R(h.roll - 1), what === 'roll'); name(q.rollX, R(h.roll + 1), what === 'roll');
     q.beat.classList.toggle('song', !!(f.song && !f.song.mine)); q.amt.classList.toggle('song', !!(f.song && !f.song.mine)); FxPop.sync(d);
-    q.fx.classList.toggle('on', h.fx.on); q.fx.setAttribute('aria-pressed', h.fx.on); q.beat.textContent = f.song && f.song.pat ? '✱' : HAND_BEATS.find(x => x[0] === h.fx.beat)[1];
+    q.fx.classList.toggle('on', h.fx.on); q.fx.setAttribute('aria-pressed', h.fx.on); q.beat.textContent = f.song && f.song.pat ? '✱' : (HAND_BEATS.find(x => x[0] === h.fx.beat) || ['', String(h.fx.beat)])[1];
     q.beat.classList.toggle('na', /reverb|crush/.test(HAND_FX[h.fx.sel][0]));
     q.amt.dataset.v = h.fx.amt; knobRender(q.amt);
     q.brk.classList.toggle('on', h.brake > 0); q.brk.style.setProperty('--f', Math.min(1, Math.sqrt(h.brake / 4)) * 100 + '%'); q.brkV.textContent = h.brake ? String(h.brake).replace('.', ',') + 's' : 'off';
@@ -418,7 +418,7 @@ const Hands = {
       const bk = d._back ? Math.round((d._back.x || 0) * 50) * 2 : -1; if (h.bk !== bk) { h.bk = bk; h.q.back.classList.toggle('on', bk >= 0); h.q.back.style.setProperty('--f', Math.max(0, bk) + '%'); }
       // conto alla rovescia del gate e consigli che seguono il brano (solo a effetto spento, una volta al secondo)
       const f = h.fx, w = f.armed && d.playing && d.a ? Math.max(1, Math.ceil(f.cur.from - d.beatOf(d.pos))) : 0; if (h.wt !== w) { h.wt = w; h.q.fx.classList.toggle('arm', w > 0); h.q.wait.textContent = w || ''; }
-      if (h.sa !== d.a || (d.playing && !f.on && this.auto && performance.now() - (h.st || 0) > 1000)) { h.sa = d.a; h.st = performance.now(); if (!f.on) { const a0 = f.amt, b0 = f.beat, s0 = !!f.song; f.fit(); if (f.song && f.song.ir) SongFx.ir(d, f.song.ir); if (a0 !== f.amt || b0 !== f.beat || s0 !== !!f.song) this.uiDeck(d); } }
+      if (h.sa !== d.a || (d.playing && !f.on && this.auto && performance.now() - (h.st || 0) > 1000)) { h.sa = d.a; h.st = performance.now(); if (!f.on) { const a0 = f.amt, b0 = f.beat, s0 = !!f.song; f.fit(true); if (f.song && f.song.ir) SongFx.ir(d, f.song.ir); if (a0 !== f.amt || b0 !== f.beat || s0 !== !!f.song) this.uiDeck(d); } }
       f.tick();
     }
   },
@@ -455,7 +455,7 @@ const Hands = {
     this.loadWorklet();
     document.addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input[type=search],input[type=text],input:not([type]),select,textarea')) return;
-      const k = e.key.toLowerCase();
+      const k = (e.key || '').toLowerCase();
       if (k === 'l') this.loopOff(focusDeck.loop || !focusDeck.other.loop ? focusDeck : focusDeck.other); else if (k === 'r') this.bpmBack(focusDeck); else if (k === 'k') Keylock.toggle(focusDeck);
     });
   }

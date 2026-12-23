@@ -12,7 +12,7 @@ Sito pubblico + API per iscrizione, prova Pro di 30 giorni, abbonamento Stripe d
 ## Architettura
 | Pezzo | Dove | Cosa fa |
 |---|---|---|
-| `public/` | Vercel (statico) | Landing, `/account`, `/collega`, `/player/` (web player) |
+| `public/` | Vercel (statico) | Landing, `/account`, `/collega`, `/player` (web player) |
 | `api/` | Vercel Functions | `start-trial`, `billing` (Checkout / portale), `webhook`, `license`, `device`, `config` |
 | `supabase/schema.sql` | Supabase | Login (email, Google) e tabelle `mm_profiles`, `mm_devices`, `mm_device_codes` |
 | Stripe | Stripe | Abbonamento con prova senza carta (`trial_settings.end_behavior.missing_payment_method = pause`), Checkout, portale clienti |
@@ -38,8 +38,18 @@ Edge Function Supabase `requests` (`supabase/functions/requests/`: `index.ts` co
 Il DJ apre una serata dall'app (serve il token dispositivo di un account Pro), riceve un codice di 6 caratteri e una chiave segreta che resta nell'app. Il pubblico non ha account: un id casuale nel telefono + IP fanno da limite (max 3 richieste in attesa, una ogni 20 s). Stessa canzone chiesta due volte = +1. Serata valida al massimo 12 ore.
 Test: `node app/build.js && node site/test/requests-e2e.mjs app/dist/index.html` (logica vera della funzione con database finto in memoria, telefono e app in Chrome headless).
 
+## Database e webhook
+- Database già esistente: esegui `supabase/migrations/20261223_hardening.sql` **prima** di pubblicare le funzioni. Si può rieseguire e non cambia i dati.
+- Webhook Stripe: se `STRIPE_WEBHOOK_SECRET` (o `stripe_webhook_secret` in `mm_settings`) è impostato, la firma è obbligatoria. Un segreto sbagliato fa rifiutare tutti gli eventi. Senza segreto la funzione rilegge l'evento da Stripe.
+
 ## Test
-`node test/fake-and-e2e.mjs <chiave-privata.pem> <dist/index.html>` avvia un server finto con firme vere e controlla nell'app: Free all'avvio, codice di collegamento, Pro in prova, Free a fine prova, Pro da abbonato, licenza manomessa rifiutata, offline con licenza valida, dispositivo scollegato. Le chiamate vere a Stripe e Supabase vanno provate con le chiavi di test.
+I test nel browser usano `playwright` o `playwright-core`; con `CHROME` si indica un browser già installato.
+
+- `node site/test/security.mjs`: regole e sicurezza delle Edge Function (`api`, `requests`) con database e Stripe finti. Non serve il browser.
+- `bash site/vercel-build.sh && node site/test/sicurezza-ui.mjs`: dati ostili, errori di rete, finestra di pagamento, pannello admin.
+- `account-ui.mjs`, `reset-ui.mjs`, `pages.mjs`, `speed.mjs`: pagine del sito. `speed.mjs` misura i tempi, va lanciato da solo.
+
+`node site/test/fake-and-e2e.mjs [app/dist/index.html]` (app compilata con `--api`, chiavi di prova create sul momento) avvia un server finto con firme vere e controlla nell'app: Free all'avvio, codice di collegamento, Pro in prova, Free a fine prova, Pro da abbonato, licenza manomessa rifiutata, offline con licenza valida, dispositivo scollegato. Le chiamate vere a Stripe e Supabase vanno provate con le chiavi di test.
 
 ## Da sapere prima del lancio
 - Senza certificato di firma del codice Windows mostra l'avviso SmartScreen al primo avvio dell'.exe.

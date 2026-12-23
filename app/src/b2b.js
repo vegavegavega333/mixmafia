@@ -70,9 +70,20 @@ const B2B = (() => {
     clearInterval(pingT); let pk = 0; pingT = setInterval(() => { if (!partner) { pk = 0; return; } pk++; if (pk < 150 || pk % 3 === 0) C.ping(partner.id); }, 400);
     paint();
   }
+  const safeColor = (s) => (typeof s === 'string' && /^#[0-9a-f]{3,6}$/i.test(s)) ? s : '#888';
+  const safeJ = (s) => (typeof s === 'string' && /^[a-z0-9_]{1,24}$/i.test(s)) ? s : ('j' + Math.random().toString(36).slice(2, 10));
+  const cleanJamItem = (x) => {
+    if (!x || typeof x !== 'object') return null;
+    const bpm = Number(x.bpm);
+    return {
+      j: safeJ(x.j), title: String(x.title || '').slice(0, 120), artist: String(x.artist || '').slice(0, 120),
+      bpm: Number.isFinite(bpm) && bpm > 0 ? bpm : 0, key: String(x.key || '').slice(0, 8), kc: safeColor(x.kc),
+      by: String(x.by || 'DJ').slice(0, 40), played: !!x.played
+    };
+  };
   function close(silent) {
     if (C) { if (partner) C.send('bye', {}, partner.id); C.close(); }
-    C = null; partner = null; lastPartner = null; pend = []; clearTimeout(pendT); goneAt = 0; remote = { A: null, B: null, at: 0 }; waves = {}; sentWave = {};
+    C = null; partner = null; lastPartner = null; pend = []; clearTimeout(pendT); clearTimeout(findT); goneAt = 0; remote = { A: null, B: null, at: 0 }; waves = {}; sentWave = {};
     clearInterval(timer); clearInterval(pingT); timer = pingT = null;
     if (!silent) { S = null; sessionStorage.removeItem(K.sess); sessionStorage.removeItem(K.jam); jam = []; }
     for (const d of [decks.A, decks.B]) if (d._b2b) { d._b2b = null; d.syncOn = false; updateDeckUI(d); }
@@ -97,7 +108,7 @@ const B2B = (() => {
     if (S.role === 'guest' && ev === 'welcome') {
       partner = { id: from, name: String(p.name || 'DJ').slice(0, 40), photo: okPhoto(p.photo) };
       const back = !!S.tok; S.tok = String(p.tok || ''); save();
-      jam = Array.isArray(p.jam) ? p.jam : []; jamV = p.v || 0; status = ''; toast((back ? 'Di nuovo nella jam di ' : 'Sei nella jam di ') + partner.name);
+      jam = Array.isArray(p.jam) ? p.jam.map(cleanJamItem).filter(Boolean).slice(-200) : []; jamV = p.v || 0; status = ''; toast((back ? 'Di nuovo nella jam di ' : 'Sei nella jam di ') + partner.name);
       C.send('prof', me(), from); burst(from); paint(); return;
     }
     if (!partner || from !== partner.id) return;
@@ -107,7 +118,7 @@ const B2B = (() => {
       case 'decks': if (p.n != null && remote.n != null && p.n <= remote.n) break; remote = { A: p.A, B: p.B, at: now(), from, n: p.n }; if (bar) paintBar(); break;
       case 'wave': if (p && p.k) waves[p.d] = p; break;
       case 'prof': partner.name = String(p.name || 'DJ').slice(0, 40); partner.photo = okPhoto(p.photo); paint(); break;
-      case 'jam': if (p.v != null && p.v < jamV) break; jamV = p.v || 0; jam = p.list || []; paintJam(); break;  // in ordine: un messaggio vecchio arrivato tardi non sovrascrive
+      case 'jam': if (p.v != null && p.v < jamV) break; jamV = p.v || 0; jam = Array.isArray(p.list) ? p.list.map(cleanJamItem).filter(Boolean).slice(-200) : []; paintJam(); break;  // in ordine: un messaggio vecchio arrivato tardi non sovrascrive
       case 'jop': if (S.role === 'host') jamOp(p, partner); break;
       case 'bye': toast(partner.name + ' è uscito dalla jam'); if (S.role === 'host') { S.ptok = null; lastPartner = null; save(); } if (S.role === 'guest') { partner = null; status = 'La stanza è stata chiusa.'; close(true); S = null; sessionStorage.removeItem(K.sess); } else { partner = null; } paint(); break;
     }
@@ -219,7 +230,10 @@ const B2B = (() => {
   function jamItem(t) { const v = linkTrack(t); return { j: S.role[0] + (jamSeq++) + '_' + Math.random().toString(36).slice(2, 6), title: v.title, artist: v.artist, bpm: v.bpm, key: v.key, kc: v.kc, dur: v.dur, by: me().name, byMe: null, played: false }; }
   function jamOp(op, who) {
     const i = jam.findIndex((x) => x.j === op.j);
-    if (op.op === 'add' && op.item && !jam.some((x) => x.j === op.item.j)) { const it = Object.assign({}, op.item, { by: String((who && who.name) || op.item.by || 'DJ').slice(0, 40), played: false }); jam.splice(op.to != null ? clamp(op.to, 0, jam.length) : jam.length, 0, it); }
+    if (op.op === 'add' && op.item) {
+      const it = cleanJamItem(Object.assign({}, op.item, { by: (who && who.name) || op.item.by || 'DJ', played: false }));
+      if (it && !jam.some((x) => x.j === it.j)) jam.splice(op.to != null ? clamp(op.to, 0, jam.length) : jam.length, 0, it);
+    }
     else if (op.op === 'move' && i >= 0) { const [x] = jam.splice(i, 1); jam.splice(clamp(op.to | 0, 0, jam.length), 0, x); }
     else if (op.op === 'rm' && i >= 0) jam.splice(i, 1);
     else if (op.op === 'played' && i >= 0) jam[i].played = true;
@@ -265,12 +279,24 @@ const B2B = (() => {
     const L = jam.filter((x) => !x.played); if (L.length < 3) return null;
     const R = rAir(), cur = [decks.A, decks.B].find((d) => d.track && Remote.audible(d));
     const start = cur ? linkTrack(cur.track) : R ? { bpm: R.bpm, key: R.key } : null;
-    const cost = (arr) => { let c = 0, prev = start; for (const x of arr) { if (prev) c += pairCost(prev, x); prev = x; } return c; };
-    const base = cost(L); let best = null;
-    for (let i = 0; i < L.length; i++) for (let j = 0; j < L.length; j++) {
-      if (i === j || j === i + 1) continue;
-      const a = L.slice(), [x] = a.splice(i, 1); a.splice(j > i ? j - 1 : j, 0, x);
-      const g = base - cost(a); if (g > 0.3 && (!best || g > best.g)) best = { g, it: L[i], to: j > i ? j - 1 : j, after: (j > i ? L[j - 1] : L[j - 1]) || null, before: L[j] || null };
+    const pc = (a, b) => (a && b ? pairCost(a, b) : 0);
+    const n = L.length;
+    // calcolo delta locale O(1) per coppia (i, to) -> O(n^2) totale invece di O(n^3)
+    const adj = new Float64Array(n);
+    for (let k = 0; k < n; k++) adj[k] = pc(k ? L[k - 1] : start, L[k]);
+    let best = null;
+    for (let i = 0; i < n; i++) {
+      const x = L[i], pI = i ? L[i - 1] : start, nI = i + 1 < n ? L[i + 1] : null;
+      const oldRm = adj[i] + (nI ? adj[i + 1] : 0), newRm = pc(pI, nI);
+      for (let to = 0; to < n; to++) {
+        if (to === i) continue;
+        const after = to === 0 ? start : L[to <= i ? to - 1 : to];
+        const before = to < i ? L[to] : (to + 1 < n ? L[to + 1] : null);
+        const oldIns = before ? pc(after, before) : 0;
+        const newIns = pc(after, x) + (before ? pc(x, before) : 0);
+        const g = (oldRm + oldIns) - (newRm + newIns);
+        if (g > 0.3 && (!best || g > best.g)) best = { g, it: x, to, after: to === 0 ? null : after, before };
+      }
     }
     return best;
   }
@@ -295,7 +321,7 @@ const B2B = (() => {
       el.classList.toggle('empty', !r); el.classList.toggle('air', !!(r && r.play && r.air)); el.classList.toggle('play', !!(r && r.play));
       if (!r) { if (el._k !== '-') { el._k = '-'; el.querySelector('.bb-t').textContent = 'Deck vuoto'; el.querySelector('.bb-s').textContent = ''; el.querySelector('.bb-bpm').textContent = '--.-'; el.querySelector('.bb-rem').textContent = ''; clearWave(el); } continue; }
       const k = r.title + '|' + r.key + '|' + r.eff;
-      if (el._k !== k) { el._k = k; el.querySelector('.bb-t').textContent = r.title || '—'; el.querySelector('.bb-s').innerHTML = `${escapeHtml(r.artist || '')}${r.key ? ` <span class="keychip" style="background:${escapeHtml(r.kc || '#888')}">${escapeHtml(r.key)}</span>` : ''}`; el.querySelector('.bb-bpm').textContent = r.eff ? r.eff.toFixed(1) : '--.-'; }
+      if (el._k !== k) { const eff = Number(r.eff); el._k = k; el.querySelector('.bb-t').textContent = r.title || '—'; el.querySelector('.bb-s').innerHTML = `${escapeHtml(r.artist || '')}${r.key ? ` <span class="keychip" style="background:${safeColor(r.kc)}">${escapeHtml(r.key)}</span>` : ''}`; el.querySelector('.bb-bpm').textContent = Number.isFinite(eff) && eff > 0 ? eff.toFixed(1) : '--.-'; }
       const n = rNow(r); const pos = n ? n.pos : r.pos || 0, rem = Math.max(0, ((r.dur || 0) - pos) / Math.max(0.5, r.rate || 1));
       const rt = fmtDur(rem); if (el._r !== rt) { el._r = rt; el.querySelector('.bb-rem').textContent = '-' + rt; }
       drawWave(el, src, r, pos);
@@ -310,8 +336,9 @@ const B2B = (() => {
       cv._k = k; cv._img = document.createElement('canvas'); cv._img.width = W; cv._img.height = H;
       const g = cv._img.getContext('2d');
       if (w && w.k === r.k) {
-        const b = atob(w.w), N = b.length / 3, col = getComputedStyle(el).getPropertyValue('--c').trim() || '#b08cff';
-        for (let x = 0; x < W; x++) { const i = Math.floor(x * N / W) * 3, l = b.charCodeAt(i) / 255, m = b.charCodeAt(i + 1) / 255, h = b.charCodeAt(i + 2) / 255; const a = Math.max(l, m * 0.8, h * 0.6) * H * 0.46; g.fillStyle = col; g.globalAlpha = 0.85; g.fillRect(x, H / 2 - a, 1, a * 2); g.globalAlpha = 0.5; g.fillStyle = '#fff'; const hh = h * H * 0.22; g.fillRect(x, H / 2 - hh, 1, hh * 2); }
+        let b = ''; try { b = atob(w.w); } catch (e) { b = ''; }
+        const N = b.length / 3, col = getComputedStyle(el).getPropertyValue('--c').trim() || '#b08cff';
+        if (N >= 1) for (let x = 0; x < W; x++) { const i = Math.floor(x * N / W) * 3, l = b.charCodeAt(i) / 255, m = b.charCodeAt(i + 1) / 255, h = b.charCodeAt(i + 2) / 255; const a = Math.max(l, m * 0.8, h * 0.6) * H * 0.46; g.fillStyle = col; g.globalAlpha = 0.85; g.fillRect(x, H / 2 - a, 1, a * 2); g.globalAlpha = 0.5; g.fillStyle = '#fff'; const hh = h * H * 0.22; g.fillRect(x, H / 2 - hh, 1, hh * 2); }
       } else { g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, H / 2 - 1, W, 2); }
     }
     const f = r.dur ? clamp(pos / r.dur, 0, 1) : 0, px = Math.round(f * W);
@@ -332,7 +359,7 @@ const B2B = (() => {
       ${status ? `<div class="hint warn">${escapeHtml(status)}</div>` : ''}</div>`;
     const lk = { direct: ['ok', 'Diretto'], relay: ['ok2', 'Via internet'], connecting: ['wait', 'Mi collego…'], offline: ['bad', 'Senza rete'] }[link] || ['wait', ''];
     let h = `<div class="cn-sec bb-sec"><div class="cn-h">${LINK_ICONS.b2b}<b>B2B</b>${partner ? avs([me(), partner]) : ''}<span class="cn-live">${partner ? 'in jam' : 'aperta'}</span></div>`;
-    if (S.role === 'host') h += `<div class="bb-code"><span>Codice della jam</span><b data-cn="bCopy" title="Copia">${escapeHtml(fmtCode(S.code))}</b></div>`;
+    if (S.role === 'host') h += `<div class="bb-code"><span>Codice della jam</span><b data-cn="bCopy" role="button" tabindex="0" title="Copia">${escapeHtml(fmtCode(S.code))}</b></div>`;
     if (!partner) {
       h += S.role === 'host' ? `<div class="hint">Di' il codice al socio: lo scrive in <i>Collega → B2B</i> sul suo PC, preme Entra ed è dentro.</div>` : `<div class="cn-peer muted"><span class="cn-dot wait"></span><span class="grow">${escapeHtml(status || 'In attesa…')}</span></div>`;
     } else {
@@ -347,10 +374,10 @@ const B2B = (() => {
     sugg = suggest();
     const avatarOf = (it) => Profile.avatar({ name: it.by, photo: it.by === me().name ? me().photo : partner && it.by === partner.name ? partner.photo : '' }, 'sm');
     const row = (it, i) => {
-      const t = mine(it), sg = sugg && sugg.it.j === it.j;
-      return `<div class="bb-ji${it.played ? ' done' : ''}" data-j="${it.j}">${avatarOf(it)}<div class="bb-jt"><b>${escapeHtml(it.title)}</b><span>${escapeHtml(it.artist || '')}</span></div>
+      const t = mine(it), sg = sugg && sugg.it.j === it.j, bpm = Number(it.bpm);
+      return `<div class="bb-ji${it.played ? ' done' : ''}" data-j="${escapeHtml(it.j)}">${avatarOf(it)}<div class="bb-jt"><b>${escapeHtml(it.title)}</b><span>${escapeHtml(it.artist || '')}</span></div>
         ${sg ? `<button class="bb-sg" data-cn="bSug" title="Starebbe meglio ${sugg.after ? 'dopo «' + escapeHtml(sugg.after.title) + '»' : 'in cima'}: BPM e tonalità più vicini. Tocca per spostarlo."><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${sugg.to < i ? 'M12 19V5M6 11l6-6 6 6' : 'M12 5v14M6 13l6 6 6-6'}"/></svg></button>` : ''}
-        <span class="bb-jm">${it.bpm ? it.bpm.toFixed(0) : '--'}${it.key ? ` <span class="keychip" style="background:${escapeHtml(it.kc || '#888')}">${escapeHtml(it.key)}</span>` : ''}</span>
+        <span class="bb-jm">${Number.isFinite(bpm) && bpm > 0 ? bpm.toFixed(0) : '--'}${it.key ? ` <span class="keychip" style="background:${safeColor(it.kc)}">${escapeHtml(it.key)}</span>` : ''}</span>
         ${it.played ? '' : t ? `<span class="bb-ja"><button data-cn="bLoad" data-d="A" data-id="${t.id}" title="Carica sul deck A">A</button><button data-cn="bLoad" data-d="B" data-id="${t.id}" title="Carica sul deck B">B</button></span>` : '<span class="bb-no" title="Non è nella tua libreria: lo suona il socio">—</span>'}
         ${it.played ? '' : `<button class="ghost bb-x" data-cn="bRm" title="Togli">×</button><span class="bb-h" title="Trascina per spostare"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 9h14M5 15h14"/></svg></span>`}</div>`;
     };

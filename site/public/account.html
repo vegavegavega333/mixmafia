@@ -24,6 +24,7 @@
     </div>
   </nav>
 
+  <main>
   <!-- accesso / iscrizione -->
   <section id="auth" class="auth hidden">
     <div class="auth-glow" aria-hidden="true"></div>
@@ -34,7 +35,7 @@
         <button type="button" role="tab" data-mode="signup">Iscriviti</button>
         <span class="auth-pill" aria-hidden="true"></span>
       </div>
-      <h2 id="authTitle">Bentornato</h2>
+      <h1 id="authTitle">Bentornato</h1>
       <p class="auth-sub" id="authSub">Accedi per riprendere da dove avevi lasciato.</p>
       <button id="google" class="btn google" type="button">
         <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
@@ -47,7 +48,7 @@
         <input id="pw" type="password" autocomplete="current-password" minlength="8" placeholder="Almeno 8 caratteri" required>
         <button class="btn grad auth-go" id="authBtn" type="submit">Accedi</button>
       </form>
-      <div class="msg" id="authMsg"></div>
+      <div class="msg" id="authMsg" role="status"></div>
       <ul class="auth-perks" id="authPerks">
         <li>30 giorni di Pro gratis, senza carta</li>
         <li>Automix, abbinamenti e registrazione del mix</li>
@@ -63,7 +64,7 @@
     <div class="auth-glow" aria-hidden="true"></div>
     <div class="auth-card">
       <div class="auth-brand"><img src="/logo.svg" alt=""><span>MixMafia</span></div>
-      <h2 id="resetTitle">Scegli la nuova password</h2>
+      <h1 id="resetTitle">Scegli la nuova password</h1>
       <p class="auth-sub" id="resetSub"></p>
       <form id="resetForm">
         <input id="resetMail" type="email" autocomplete="username" readonly hidden>
@@ -77,7 +78,7 @@
   </section>
 
   <!-- area personale: si apre sulle cose che servono per suonare, il resto sta nel menu della foto -->
-  <main id="me" class="me hidden">
+  <div id="me" class="me hidden">
     <section class="view" data-view="home" aria-labelledby="hHome" hidden>
       <h1 id="hHome" tabindex="-1">Ciao<span data-hello></span></h1>
       <button id="openWeb" class="launch" type="button">
@@ -86,7 +87,7 @@
       </button>
       <p class="hint">Funziona in Chrome o Edge, senza installare niente.</p>
       <div class="lines">
-        <div class="line" data-install hidden><div><h2>Installa come app</h2><p>La trovi tra i programmi del computer, in una finestra tutta sua. Si aggiorna da sola.</p></div><button class="btn ghost sm" type="button" data-install hidden>Installa</button></div>
+        <div class="line" data-install-row hidden><div><h2>Installa come app</h2><p>La trovi tra i programmi del computer, in una finestra tutta sua. Si aggiorna da sola.</p></div><button class="btn ghost sm" type="button" data-install hidden>Installa</button></div>
         <div class="line" data-install-ios hidden><div><h2>Su iPhone e iPad</h2><p>Tocca Condividi e poi "Aggiungi alla schermata Home".</p></div></div>
         <div class="line"><div><h2>App per Windows</h2><p>Al primo avvio mostra un codice da confermare qui. Puoi collegare fino a 3 computer.</p></div><a id="dlWin" class="btn ghost sm" href="#">Scarica</a></div>
         <div class="line"><div><h2 id="homePlan"><span class="sk"></span></h2><p id="homePlanTxt"><span class="sk w"></span></p></div><a class="btn ghost sm" href="#fatturazione" id="homePlanBtn">Fatturazione</a></div>
@@ -131,10 +132,11 @@
       <div id="billEnd"></div>
     </section>
     <div class="msg" id="meMsg" role="status"></div>
+  </div>
   </main>
   <nav class="mini-legal" aria-label="Supporto e note legali"><a href="/guida">Guida</a><a href="/assistenza">Assistenza</a><a href="/termini">Termini</a><a href="/licenza">Licenza</a><a href="/recesso">Recesso</a><a href="/privacy">Privacy</a><a href="/cookie">Cookie</a></nav>
 </div>
-<script src="/avatars.js"></script>
+<script src="/avatars.js" defer></script>
 <script type="module" src="/account.js"></script>
 <script src="/cookie.js" defer></script>
 </body></html>

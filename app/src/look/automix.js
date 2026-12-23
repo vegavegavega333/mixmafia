@@ -29,7 +29,7 @@ const AutomixUI = {
   bind(sel, paint) {
     const pd = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
     Object.defineProperty(sel, 'value', { configurable: true, get() { return pd.get.call(this); }, set(v) { pd.set.call(this, v); paint(); } });
-    sel.addEventListener('change', paint); new MutationObserver(paint).observe(sel, { childList: true });
+    sel.addEventListener('change', paint); new MutationObserver(paint).observe(sel, { childList: true, attributes: true, subtree: true, attributeFilter: ['hidden'] });
     sel.classList.add('am-src'); sel.tabIndex = -1; sel.setAttribute('aria-hidden', 'true'); paint();
   },
   set(sel, v) { if (sel.value === v) return; sel.value = v; sel.dispatchEvent(new Event('change')); },
@@ -115,12 +115,13 @@ const AutomixUI = {
     // si riscrive solo quando cambia qualcosa di vero; tempo e barra si aggiornano a parte
     if (el._h !== h) {
       el._h = h; el.innerHTML = h; el.classList.add('live'); el.classList.toggle('swap', el._k !== key); el._k = key; this.covers(el);
+      el._left = el.querySelector('.am-left'); el._bar = el.querySelector('.am-bar i');
     }
-    const t = el.querySelector('.am-left'), i = el.querySelector('.am-bar i');
+    const t = el._left, i = el._bar;
     if (t && t.textContent !== txt) t.textContent = txt;
     const x = (Math.round(clamp(prog, 0, 1) * 250) / 250).toFixed(3); if (i && i._x !== x) { i._x = x; i.style.transform = `scaleX(${x})`; }
     // l'asterisco sul tasto fa uno scatto a ogni battuta
-    if (O && O.a && O.playing) { const b = Math.floor(O.beatOf(O.pos) / 4); if (b !== this.beat) { this.beat = b; this.turn = (this.turn || 0) + 60; $('#amToggle .am-star').style.transform = `rotate(${this.turn}deg)`; } }
+    if (O && O.a && O.playing) { const b = Math.floor(O.beatOf(O.pos) / 4); if (b !== this.beat) { this.beat = b; this.turn = (this.turn || 0) + 60; const st = this._star || (this._star = $('#amToggle .am-star')); if (st) st.style.transform = `rotate(${this.turn}deg)`; } }
   },
   bar: (d) => `<div class="am-bar${d === 'B' ? ' ba' : ''}"><i></i><span class="am-left"></span></div>`,
 

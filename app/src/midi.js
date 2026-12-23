@@ -94,7 +94,7 @@ const Midi = {
     for (const id of [...this.inputs.keys()]) if (!seen.has(id)) { const i = this.inputs.get(id); this.inputs.delete(id); toast('Console scollegata: ' + i.name); }
     // uscita con lo stesso nome: serve per le luci
     const outs = [...(this.access.outputs ? this.access.outputs.values() : [])].filter(o => o.state !== 'disconnected');
-    for (const i of this.inputs.values()) { const o = outs.find(x => x.name === i.name) || null; if (o !== i.out) { i.out = o; i.led.clear(); } }
+    for (const i of this.inputs.values()) { i.noteMap = null; const o = outs.find(x => x.name === i.name) || null; if (o !== i.out) { i.out = o; i.led.clear(); } }
     clearInterval(this.ledT); this.ledT = [...this.inputs.values()].some(i => i.out) ? setInterval(() => this.leds(), 60) : null;
     this.renderPanel();
   },
@@ -120,9 +120,11 @@ const Midi = {
   },
   // luci: quasi tutte le console accendono il tasto che riceve indietro la sua stessa nota. Si manda solo ciò che cambia.
   leds(off) {
+    if (!this.lights && !off) return;
     for (const i of this.inputs.values()) {
       if (!i.out) continue;
-      for (const [k, m] of this.noteMap(i)) {
+      if (!i.noteMap) i.noteMap = this.noteMap(i);
+      for (const [k, m] of i.noteMap) {
         const v = this.lit(m.a, m.d ? decks[m.d] : focusDeck || decks.A); if (v == null) continue;
         const x = v && this.lights && !off ? 127 : 0; if ((i.led.get(k) || 0) === x) continue;
         i.led.set(k, x); i.echo.set(k, { v: x, t: performance.now() });
@@ -348,6 +350,7 @@ const Midi = {
     // lo stesso comando preso prima da un altro tasto di questa console non serve più
     for (const [k, m] of [...this.maps]) if (G && k.startsWith('L:' + info.name + '|') && m.a === L.a && (m.d || null) === (L.d || null)) this.maps.delete(k);
     for (const [key, x] of list) { this.maps.set('L:' + key, { a: L.a, d: L.d, ...x }); if (G) G.used.add(key); }
+    for (const i of this.inputs.values()) i.noteMap = null;
     if (G) G.done[G.i] = list.map((x) => x[0]);
     this.save(); this.arm(null); if (!G) toast(`Imparato: ${L.label}`);
     if (G) this.guideGo(1); else this.renderPanel();
@@ -395,7 +398,7 @@ const Midi = {
     const s = G.steps[G.i]; this.arm(s.a, s.d, s.t); this.renderPanel();
   },
   endGuide() { const n = Object.keys(this.guide.done).length; this.guide = null; this.arm(null); this.renderPanel(); toast(n ? `Console pronta: ${n} comandi imparati` : 'Nessun comando imparato'); },
-  clearLearned() { for (const k of [...this.maps.keys()]) if (k.startsWith('L:')) this.maps.delete(k); this.save(); this.renderPanel(); toast('Mappature imparate cancellate'); },
+  clearLearned() { for (const k of [...this.maps.keys()]) if (k.startsWith('L:')) this.maps.delete(k); for (const i of this.inputs.values()) i.noteMap = null; this.save(); this.renderPanel(); toast('Mappature imparate cancellate'); },
   renderPanel(msg) {
     const el = $('#midiPanel'); if (!el) return;
     const devs = [...this.inputs.values()];
@@ -409,16 +412,16 @@ const Midi = {
     }
     if (msg) h += `<div class="hint warn">${msg}</div>`;
     if (!this.access && !msg && this.blockedHere()) h += `<div class="hint warn">${this.blockedMsg()}</div>`;
-    else if (!this.access) h += `<button id="midiOn" class="big">Attiva le console MIDI</button><div class="hint">Il browser ti chiederà il permesso di usare i dispositivi MIDI.</div>`;
+    else if (!this.access) h += `<button id="midiOn" class="primary">Attiva le console MIDI</button><div class="hint">Il browser ti chiederà il permesso di usare i dispositivi MIDI.</div>`;
     else if (!devs.length) h += '<div class="hint">Nessuna console collegata. Collegala via USB: la riconosco da sola.</div>';
     for (const i of devs) h += `<div class="mdev"><b>${escapeHtml(i.name)}</b><span class="${i.preset ? 'ok' : 'hint'}">${i.preset ? 'Mappata in automatico (' + escapeHtml(i.preset.name) + ')' : 'Non riconosciuta: configurala qui sotto'}</span></div>`;
-    if (this.access && devs.length) h += `<button id="midiGuide" class="${devs.some(i => !i.preset) ? 'big' : ''}">Configura passo per passo</button>`;
+    if (this.access && devs.length) h += `<button id="midiGuide" class="${devs.some(i => !i.preset) ? 'primary' : ''}">Configura passo per passo</button>`;
     if (this.access) {
       h += `<div class="hint" id="midiLast">${escapeHtml(this.last || 'Muovi un controllo della console per vederlo qui.')}</div>`;
-      h += `<label class="hint"><input type="checkbox" id="midiInv" ${this.invertPitch ? 'checked' : ''}> inverti il pitch (se il cursore va al contrario)</label>`;
-      h += `<label class="hint"><input type="checkbox" id="midiSoft" ${this.soft ? 'checked' : ''}> aggancio morbido: fader e pitch non fanno saltare il suono se a schermo il valore è diverso</label>`;
-      if (devs.some(i => i.out)) h += `<label class="hint"><input type="checkbox" id="midiLed" ${this.lights ? 'checked' : ''}> accendi le luci dei tasti sulla console</label>`;
-      h += this.calib ? `<div class="hint"><b>Gira un piatto di un giro esatto, senza fermarti, poi premi Fatto.</b> Tacche: <span id="jogN">0</span></div><button id="jogCal" class="big">Fatto</button>` : '<button id="jogCal" title="Fa corrispondere un giro del piatto a un giro del disco: serve per uno scratch preciso">Calibra piatto per lo scratch</button>';
+      h += `<label class="toggle hint"><input type="checkbox" id="midiInv" ${this.invertPitch ? 'checked' : ''}><span class="sw"></span><span>inverti il pitch (se il cursore va al contrario)</span></label>`;
+      h += `<label class="toggle hint"><input type="checkbox" id="midiSoft" ${this.soft ? 'checked' : ''}><span class="sw"></span><span>aggancio morbido: fader e pitch non fanno saltare il suono se a schermo il valore è diverso</span></label>`;
+      if (devs.some(i => i.out)) h += `<label class="toggle hint"><input type="checkbox" id="midiLed" ${this.lights ? 'checked' : ''}><span class="sw"></span><span>accendi le luci dei tasti sulla console</span></label>`;
+      h += this.calib ? `<div class="hint"><b>Gira un piatto di un giro esatto, senza fermarti, poi premi Fatto.</b> Tacche: <span id="jogN">0</span></div><button id="jogCal" class="primary">Fatto</button>` : '<button id="jogCal" title="Fa corrispondere un giro del piatto a un giro del disco: serve per uno scratch preciso">Calibra piatto per lo scratch</button>';
       h += `<div class="sideh">Impara (MIDI learn)</div><div class="hint">${this.learn ? `<b>${this.learn.a === 'jog' ? 'Gira il piatto in avanti di un giro' : MIDI_ABS.has(this.learn.a) && this.learn.a !== 'brake' ? 'Muovi da un estremo all\'altro' : 'Premi sulla console'}: ${escapeHtml(this.learn.label)}</b><span id="midiCapN"></span>` : 'Clicca un comando, poi muovi il controllo sulla console.'}</div>`;
       h += '<div class="mlearn">' + ['A', 'B'].map(id => `<div><div class="hint">Deck ${id}</div>` + MIDI_ACTIONS.map(([a, l]) => `<button data-ml="${a}" data-md="${id}" class="${this.learn && this.learn.a === a && this.learn.d === id ? 'on' : ''}">${l}</button>`).join('') + '</div>').join('') +
         `<div class="wide"><div class="hint">Cuffia</div>` + MIDI_PHONES.map(([a, l, d]) => `<button data-ml="${a}"${d ? ` data-md="${d}"` : ''} class="${this.learn && this.learn.a === a && (this.learn.d || '') === (d || '') ? 'on' : ''}">${l}</button>`).join('') + '</div>' +

@@ -6,7 +6,7 @@
 // playlist, cue, voti e storico si scrivono in una transazione sola (o tutto o niente) e si può tornare a com'era prima.
 // Chi aggiunge un'impostazione in localStorage la metta in LS; quello che sta in IndexedDB "meta" entra da solo.
 const Backup = {
-  V: 1, EXT: '.mixmafia', UNDO: 7 * 864e5,
+  V: 1, EXT: '.mixmafia', UNDO: 7 * 864e5, MAX_LINE: 64 * 1024 * 1024, // MAX_LINE: per riga, non in tutto (le analisi si leggono una alla volta, con migliaia di brani passano i 100 MB)
   LS: ['mmSettings', 'mmHands', 'mmFxSong', 'mmTree', 'mmQuantize', 'mmBpmRange', 'mmLearn', 'mmCoach', 'mmPhones', 'mmKeylock'],
   SKIP: new Set(['__usbHandle', '__before', '__moved', '__bgimg']), // legati a questo computer, oppure scritti a parte (__bgimg)
   FREE: new Set(['name', 'title', 'artist', 'key', 'keys', 'a', 'b', 'dev']), // nomi scritti da persone o file: la pagina li protegge già
@@ -42,7 +42,7 @@ const Backup = {
     const r = f.stream().pipeThrough(count).pipeThrough(new DecompressionStream('gzip')).pipeThrough(new TextDecoderStream()).getReader();
     for (;;) {
       const { value, done } = await r.read(); if (done) break;
-      const p = (buf + value).split('\n'); buf = p.pop(); for (const s of p) { await each(s, i++); await this.rest(); } if (p.length) tick(Math.min(1, got / f.size));
+      const p = (buf + value).split('\n'); buf = p.pop(); if (buf.length > this.MAX_LINE) throw new Error('backup troppo grande'); for (const s of p) { await each(s, i++); await this.rest(); } if (p.length) tick(Math.min(1, got / f.size));
     }
     if (buf) throw new Error('file tagliato');
   },

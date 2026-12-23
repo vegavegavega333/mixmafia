@@ -18,7 +18,7 @@ const Votes = {
     if (v > 0) r.how = how || null; else if (r.how && r.how.style === st) r.how = null;
     r.at = Date.now(); this.put(a, b, Object.keys(r.s).length ? r : null); this.save();
     // proprio la coppia che sta per suonare: si rifà il piano
-    const O = Automix.lead, I = O && O.other; if (Automix.on && Automix.plan && O.track && I.track && this.id(O.track.key) === a && this.id(I.track.key) === b) Automix.replan(true);
+    const O = Automix.lead, I = O && O.other; if (Automix.on && Automix.plan && O && I && O.track && I.track && this.id(O.track.key) === a && this.id(I.track.key) === b) Automix.replan(true);
   },
   of(a, b, st) { const r = this.get(this.id(a), this.id(b)); return (r && r.s[st || '']) || 0; },
   downs(a, b) { const r = this.get(this.id(a), this.id(b)); return r ? Object.values(r.s).filter((x) => x < 0).length : 0; },

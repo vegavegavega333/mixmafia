@@ -8,7 +8,7 @@ on:
     paths: ['app/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 # una versione alla volta: con due modifiche ravvicinate resta "latest" sempre la più nuova
 concurrency:
   group: app-windows
@@ -20,6 +20,8 @@ jobs:
   windows:
     needs: test
     runs-on: windows-latest
+    permissions:
+      contents: write   # solo qui: serve per pubblicare nei Release
     env:
       MM_API: https://tvqrqhqhebqvltjiulwx.supabase.co/functions/v1/api
       MM_SITE: https://mixmafia.vercel.app

@@ -1,5 +1,5 @@
 name: Test
-# Prova l'app a ogni proposta di modifica (pull request) e prima di ogni build Windows (windows.yml lo richiama).
+# Prova l'app e il sito a ogni proposta di modifica (pull request) e prima di ogni build Windows (windows.yml lo richiama).
 on:
   pull_request:
   workflow_call:
@@ -28,3 +28,35 @@ jobs:
       - run: node app/test/all.js
         env:
           CHROME: /usr/bin/google-chrome
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CHROME: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Strumenti dei test
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/t" playwright-core@1
+          echo "NODE_PATH=$RUNNER_TEMP/t/node_modules" >> "$GITHUB_ENV"
+      - name: Server e database
+        run: |
+          node site/test/security.mjs
+          bash site/test/pulizia-richieste.sh
+      - name: Richieste QR (app senza licenza)
+        run: node app/build.js && node site/test/requests-e2e.mjs app/dist/index.html
+      - run: bash site/vercel-build.sh
+      - name: Licenza nell'app
+        run: node site/test/fake-and-e2e.mjs app/dist/index.html
+      - name: Pagine del sito
+        run: |
+          node site/test/pages.mjs
+          node site/test/account-ui.mjs
+          node site/test/reset-ui.mjs
+          node site/test/sicurezza-ui.mjs
+      - name: Tempi (informativo, un server lento non blocca la proposta)
+        continue-on-error: true
+        run: node site/test/speed.mjs

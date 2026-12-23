@@ -3,7 +3,7 @@
   "short_name": "MixMafia",
   "description": "Software DJ con automix, abbinamenti tra brani e due deck.",
   "id": "/player/",
-  "start_url": "/player/",
+  "start_url": "/player",
   "scope": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone"],

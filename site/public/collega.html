@@ -7,13 +7,14 @@
 </head><body>
 <div class="wrap">
   <nav><a href="/"><img src="/logo.svg" alt="MixMafia"></a><span class="sp"></span><button class="btn ghost sm" data-install hidden>Installa app</button><span class="name">MixMafia</span></nav>
-  <section class="box card">
-    <h2>Collega l'app</h2>
+  <main class="box card">
+    <h1>Collega l'app</h1>
     <p class="small">Controlla che il codice sia lo stesso che vedi nell'app MixMafia, poi conferma.</p>
+    <label for="code">Codice che vedi nell'app</label>
     <input id="code" class="code" maxlength="9" placeholder="XXXX-XXXX" autocomplete="off">
     <div class="row"><button id="ok" class="btn grad">Collega questo computer</button></div>
-    <div class="msg" id="m"></div>
-  </section>
+    <div class="msg" id="m" role="status"></div>
+  </main>
 </div>
 <script type="module">
 import { $, session, api, msg } from '/mm.js';

@@ -30,8 +30,32 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const STATUSES = new Set(['new', 'queued', 'played', 'rejected']);
 
 const clean = (s: unknown, n: number) => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
-const norm = (s: unknown) => clean(s, 200).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-const ip = (req: Request) => (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'x';
+const norm = (s: unknown) => clean(s, 200).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+// titolo per il confronto: se è fatto solo di simboli ("!!!", "???") resta com'è, altrimenti sarebbero tutti uguali
+const normTitle = (s: string) => norm(s) || s.toLowerCase().replace(/\|/g, ' ').trim();
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// distanza tra due scritte (quante lettere cambiare)
+function edits(a: string, b: string) {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+// stesso artista: mancante, uguale, con un'aggiunta in fondo ("daddy yankee feat snow") o con un refuso ("daddy yanke")
+const sameArtist = (a: string, b: string) => !a || !b || a === b || a.startsWith(b + ' ') || b.startsWith(a + ' ') || edits(a, b) <= Math.min(2, Math.floor(Math.min(a.length, b.length) / 5));
+// l'IP lo scrive la rete davanti alla funzione; x-forwarded-for, che chiunque può mandare, solo se manca il resto
+const ip = (req: Request) => (req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0]).trim() || 'x';
+// Freno alle raffiche per IP, in memoria. È largo apposta: in un locale tutto il pubblico può uscire dallo stesso Wi-Fi.
+const BURST = { send: 40, vote: 200 }, burst = new Map();
+function tooFast(req: Request, action: 'send' | 'vote') {
+  const now = Date.now(), k = action + '|' + ip(req);
+  if (burst.size > 5000) for (const [x, v] of burst) if (now - v.t > 60e3) burst.delete(x);
+  let v = burst.get(k); if (!v || now - v.t > 60e3) burst.set(k, v = { n: 0, t: now });
+  return ++v.n > BURST[action];
+}
 const clientHash = async (req: Request, client: unknown) => await sha256('mmreq|' + clean(client, 64) + '|' + ip(req));
 function sessionCode() {
   const b = crypto.getRandomValues(new Uint8Array(6));
@@ -88,6 +112,7 @@ async function route(req: Request, b: any): Promise<Response> {
     }
     if (b.action === 'mark') {
       if (!STATUSES.has(b.status)) return json({ error: 'Stato non valido' }, 400);
+      if (!UUID.test(String(b.id))) return json({ error: 'Richiesta non valida' }, 400);
       const { error } = await db.from('mm_requests').update({ status: b.status, updated_at: new Date().toISOString() }).eq('id', b.id).eq('session_id', s.id);
       if (error) throw error;
       return json({ ok: true });
@@ -105,25 +130,35 @@ async function route(req: Request, b: any): Promise<Response> {
   const ch = await clientHash(req, b.client);
 
   if (b.action === 'info') {
-    const { data: rows } = await db.from('mm_requests').select('id,title,artist,votes,status,client_hash')
-      .eq('session_id', s.id).in('status', ['new', 'queued', 'played']).order('votes', { ascending: false }).limit(200);
-    const { data: myVotes } = await db.from('mm_req_votes').select('request_id').eq('client_hash', ch);
+    // le mie si chiedono a parte: così vedo anche quelle scartate e quelle con pochi voti
+    const [{ data: rows, error: e1 }, { data: mine, error: e2 }] = await Promise.all([
+      db.from('mm_requests').select('id,title,artist,votes,status').eq('session_id', s.id).eq('status', 'new').order('votes', { ascending: false }).limit(30),
+      db.from('mm_requests').select('id,title,artist,votes,status').eq('session_id', s.id).eq('client_hash', ch).order('created_at', { ascending: false }).limit(20),
+    ]);
+    if (e1 || e2) throw e1 || e2;
+    const ids = (rows || []).map((r) => r.id);
+    const { data: myVotes } = ids.length ? await db.from('mm_req_votes').select('request_id').eq('client_hash', ch).in('request_id', ids) : { data: [] };
     const voted = new Set((myVotes || []).map((v) => v.request_id));
     return json({
       title: s.title, paused: !!s.paused,
-      open: (rows || []).filter((r) => r.status === 'new').slice(0, 30).map((r) => ({ ...pub(r), voted: voted.has(r.id) })),
-      mine: (rows || []).filter((r) => r.client_hash === ch).map((r) => pub(r)),
+      open: (rows || []).map((r) => ({ ...pub(r), voted: voted.has(r.id) })),
+      mine: (mine || []).map((r) => pub(r)),
     });
   }
 
   if (s.paused) return json({ error: 'Il DJ al momento non accetta richieste' }, 423);
 
+  if ((b.action === 'vote' || b.action === 'send') && tooFast(req, b.action)) return json({ error: 'Troppe richieste da questa rete. Riprova tra un minuto.' }, 429);
+
   if (b.action === 'vote') {
+    if (!UUID.test(String(b.id))) return json({ error: 'Richiesta non più disponibile' }, 404);
     const { data: r } = await db.from('mm_requests').select('id,votes,status').eq('id', b.id).eq('session_id', s.id).maybeSingle();
     if (!r || r.status !== 'new') return json({ error: 'Richiesta non più disponibile' }, 404);
     const { error } = await db.from('mm_req_votes').insert({ request_id: r.id, client_hash: ch });
-    if (error) return json({ ok: true, already: true });
-    await db.rpc('mm_req_vote', { rid: r.id });
+    if (error?.code === '23505') return json({ ok: true, already: true });   // voto già dato
+    if (error) throw error;
+    const { error: e2 } = await db.rpc('mm_req_vote', { rid: r.id });
+    if (e2) throw e2;
     return json({ ok: true });
   }
 
@@ -139,16 +174,15 @@ async function route(req: Request, b: any): Promise<Response> {
 
     // stesso brano già chiesto da altri e ancora in attesa: diventa un +1
     // (stesso titolo; artista uguale, mancante o quasi uguale: "daddy yanke" = "Daddy Yankee")
-    const key = norm(title) + '|' + norm(artist);
+    const tKey = normTitle(title), aKey = norm(artist), key = tKey + '|' + aKey;
     const { data: waiting } = await db.from('mm_requests').select('id,norm_key').eq('session_id', s.id).eq('status', 'new').limit(500);
     const same = (waiting || []).find((r) => {
       const [t, a] = r.norm_key.split('|');
-      if (t !== norm(title)) return false;
-      const b2 = norm(artist);
-      return !a || !b2 || a === b2 || a.slice(0, 5) === b2.slice(0, 5);
+      return t === tKey && sameArtist(a || '', aKey);
     });
     if (same) {
       const { error } = await db.from('mm_req_votes').insert({ request_id: same.id, client_hash: ch });
+      if (error && error.code !== '23505') throw error;
       if (!error) await db.rpc('mm_req_vote', { rid: same.id });
       return json({ ok: true, id: same.id, merged: true });
     }

@@ -1,6 +1,7 @@
 // Home: asterischi del logo in metallo (render 3D) sparsi per tutta la pagina, ognuno con il suo movimento lento.
 (() => {
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // chi chiede meno movimento o risparmia dati non scarica le immagini degli asterischi (465 KB)
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || (navigator.connection && navigator.connection.saveData)) return;
   let seed = 11;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   if (!document.body.classList.contains('home')) return;
@@ -9,9 +10,9 @@
   const layer = document.createElement('div');
   layer.className = 'ast-layer'; layer.setAttribute('aria-hidden', 'true');
   // zone da lasciare sempre libere: loghi, scritte, link e pulsanti (più il margine del movimento)
-  const KEEP = 'header, footer, h1, h2, h3, a, .btn, button, .price, p, li, dt, dd, small, .shot, [data-keep], .plan.pro';
+  const KEEP = 'header, footer, h1, h2, h3, a, .btn, button, .price, p, li, small, [data-keep], .plan.pro';
   const place = () => {
-    layer.textContent = '';
+    io.disconnect(); layer.textContent = '';
     const H = document.documentElement.scrollHeight, W = document.documentElement.clientWidth;
     const sy = scrollY, small = W < 700, pad = small ? 14 : 44, move = small ? 20 : 55;
     const busy = [...document.querySelectorAll(KEEP)].map((el) => el.getBoundingClientRect())
@@ -47,7 +48,6 @@
   const start = () => { document.body.prepend(layer); place(); (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => { seed = 11; place(); }); };
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', start); else start();
   let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { seed = 11; place(); }, 300); });
-  if (reduce) layer.classList.add('still');
 })();
 
 // L'asterisco sul vinile gira: è un video corto, caricato solo su schermi larghi e fermo quando non si vede.

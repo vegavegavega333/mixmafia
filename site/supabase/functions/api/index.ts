@@ -20,7 +20,11 @@ let _settings: Record<string, string> | null = null;
 let _settingsAt = 0;
 async function settings(): Promise<Record<string, string>> {
   if (_settings && Date.now() - _settingsAt < 60e3) return _settings;
-  const { data } = await db.from('mm_settings').select('key,value');
+  const { data, error } = await db.from('mm_settings').select('key,value');
+  if (error) {   // database irraggiungibile: valgono le ultime impostazioni lette, mai un elenco vuoto
+    if (_settings) return _settings;
+    throw error;
+  }
   const loaded: Record<string, string> = Object.fromEntries((data || []).map((r) => [r.key, r.value]));
   _settings = loaded;
   _settingsAt = Date.now();
@@ -46,7 +50,7 @@ function licenseKey() {
     const pem = s.license_private_key.replace(/\\n/g, '\n').replace(/-----[^-]+-----/g, '').replace(/\s/g, '');
     const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
     return crypto.subtle.importKey('pkcs8', der, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
-  }));
+  }).catch((e) => { _key = null; throw e; }));   // un errore passeggero non deve restare in memoria
 }
 async function signLicense(payload: unknown) {
   const body = b64u(enc.encode(JSON.stringify(payload)));
@@ -117,22 +121,26 @@ function planFromProfile(p: any) {
     until: p?.period_end ? Math.floor(new Date(p.period_end).getTime() / 1000) : null,
   };
 }
+// carta salvata sul cliente (vale anche per gli abbonamenti che non ne hanno una propria)
+async function customerHasCard(id: string) {
+  const c: any = await stripe().customers.retrieve(id);
+  return !c.deleted && !!(c.invoice_settings?.default_payment_method || c.default_source);
+}
 async function syncSubscription(sub: any) {
   const customerId = typeof sub.customer === 'string' ? sub.customer : sub.customer?.id;
   const end = sub.status === 'trialing' && sub.trial_end ? sub.trial_end : (sub.items?.data?.[0]?.current_period_end ?? sub.current_period_end ?? null);
   const row: Record<string, unknown> = {
     sub_id: sub.id, sub_status: sub.status, period_end: end ? new Date(end * 1000).toISOString() : null,
-    cancel_at_period_end: !!sub.cancel_at_period_end, has_payment_method: !!(sub.default_payment_method || sub.default_source),
+    cancel_at_period_end: !!sub.cancel_at_period_end, has_payment_method: !!(sub.default_payment_method || sub.default_source) || await customerHasCard(customerId),
     updated_at: new Date().toISOString(),
   };
   if (sub.trial_end) row.trial_used = true;
   const uid = sub.metadata?.user_id;
-  const sel = db.from('mm_profiles').select('id,sub_id,sub_status,has_payment_method');
+  const sel = db.from('mm_profiles').select('id,sub_id,sub_status');
   const { data: prof } = await (uid ? sel.eq('id', uid) : sel.eq('stripe_customer_id', customerId)).maybeSingle();
   if (!prof) return;
   // un evento in ritardo di un vecchio abbonamento non sovrascrive quello nuovo ancora valido
   if (prof.sub_id && prof.sub_id !== sub.id && PRO.has(prof.sub_status) && !PRO.has(sub.status)) return;
-  if (prof.has_payment_method) row.has_payment_method = true;
   const { error } = await db.from('mm_profiles').update(row).eq('id', prof.id);
   if (error) throw error;
 }
@@ -142,7 +150,8 @@ async function syncSubscription(sub: any) {
 // Crea prodotto + prezzo 12 €/mese, configurazione del portale clienti e webhook, e li salva in mm_settings.
 let _setup: Promise<void> | null = null;
 async function putSetting(key: string, value: string) {
-  await db.from('mm_settings').upsert({ key, value });
+  const { error } = await db.from('mm_settings').upsert({ key, value });
+  if (error) throw error;
   if (_settings) _settings[key] = value;
 }
 function ensureStripe() {
@@ -177,17 +186,23 @@ function ensureStripe() {
     });
     await putSetting('stripe_price_id', price.id);
     await putSetting('stripe_portal_config', portal.id);
+    // Stripe dà il segreto della firma solo quando crea il webhook. Per un webhook già esistente quello vecchio potrebbe non valere più.
+    if (hook.secret) await putSetting('stripe_webhook_secret', hook.secret);
+    else if (hook.id !== s.stripe_webhook_id && s.stripe_webhook_secret) await putSetting('stripe_webhook_secret', '');
     await putSetting('stripe_webhook_id', hook.id);
     await putSetting('stripe_mode', mode);
   })().catch((e) => { _setup = null; throw e; }));
 }
 
 async function licenseFor(user: { id: string; email?: string }) {
-  const info = planFromProfile(await getProfile(user.id));
+  const p = await getProfile(user.id), info = planFromProfile(p);
   const now = Math.floor(Date.now() / 1000);
-  const p = await getProfile(user.id);
+  // Se il Pro ha una fine certa (buono, prova senza carta, disdetta) la licenza offline finisce lì.
+  // Con il rinnovo automatico no: chi paga non deve restare senza Pro a metà serata perché è offline o il webhook tarda.
+  const ends = info.plan === 'pro' && info.until && (info.invite || info.cancelAtPeriodEnd || (info.trial && !info.hasPaymentMethod));
+  const exp = ends ? Math.min(now + LICENSE_TTL, info.until!) : now + LICENSE_TTL;
   const name = p.dj_name || null, avatar = p.avatar || null;
-  const license = await signLicense({ v: 1, sub: user.id, plan: info.plan, status: info.status, trial: info.trial, until: info.until, name, iat: now, exp: now + LICENSE_TTL });
+  const license = await signLicense({ v: 1, sub: user.id, plan: info.plan, status: info.status, trial: info.trial, until: info.until, name, iat: now, exp });
   const admin = ((await settings()).admin_user_ids || '').split(',').map((x) => x.trim()).includes(user.id);
   return { ...info, email: user.email, name, avatar, license, ...(admin ? { admin: true } : {}) };
 }
@@ -201,10 +216,29 @@ async function syncInvitePause(userId: string) {
   try { await stripe().subscriptions.update(p.sub_id, { pause_collection: pause as any }); } catch (e) { console.error('pausa abbonamento', e); }
 }
 const normCode = (c: unknown) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^MM(?=[A-Z0-9]{12}$)/, '');
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Tentativi sbagliati di riscattare un buono: contati nel database (le istanze della funzione sono tante e durano poco).
+// Il conto in memoria resta come riserva se la tabella non c'è o non risponde.
+const TRY_WINDOW = 15 * 60e3, MAX_TRIES = 5;
 const failures = new Map<string, { n: number; t: number }>();
+const recent = (id: string) => { const f = failures.get(id); return f && Date.now() - f.t < TRY_WINDOW ? f.n : 0; };
+async function redeemTries(userId: string) {
+  const { count } = await db.from('mm_redeem_attempts').select('id', { count: 'exact', head: true }).eq('user_id', userId).gt('created_at', new Date(Date.now() - TRY_WINDOW).toISOString());
+  return Math.max(count || 0, recent(userId));
+}
+async function redeemFailed(userId: string) {
+  failures.set(userId, { n: recent(userId) + 1, t: Date.now() });
+  const { error } = await db.from('mm_redeem_attempts').insert({ user_id: userId });
+  if (error) console.error('tentativi buono', error);
+}
+async function redeemClear(userId: string) {
+  failures.delete(userId);
+  await db.from('mm_redeem_attempts').delete().eq('user_id', userId);
+}
 
 // --- rotte ---
-const routes: Record<string, (req: Request, b: any) => Promise<Response>> = {
+const routes: Record<string, (req: Request, b: any, raw: string) => Promise<Response>> = {
   async config() {
     let stripeReady = false;
     try { await ensureStripe(); stripeReady = true; } catch (e) { console.error('setup Stripe', e); }
@@ -237,6 +271,7 @@ const routes: Record<string, (req: Request, b: any) => Promise<Response>> = {
   async billing(req, b) {
     const user = await userFromSession(req);
     if (!user) return json({ error: 'Accesso richiesto' }, 401);
+    if (b.action !== 'portal' && b.action !== 'subscribe') return json({ error: 'Azione non valida' }, 400);
     await ensureStripe();
     const p = await getProfile(user.id);
     const customer = await ensureCustomer(user, p);
@@ -245,7 +280,6 @@ const routes: Record<string, (req: Request, b: any) => Promise<Response>> = {
       const s = await stripe().billingPortal.sessions.create({ customer, return_url: back, configuration: (await settings()).stripe_portal_config });
       return json({ url: s.url });
     }
-    if (b.action !== 'subscribe') return json({ error: 'Azione non valida' }, 400);
     const s = await stripe().checkout.sessions.create({
       mode: 'subscription', customer, line_items: [{ price: (await settings()).stripe_price_id, quantity: 1 }],
       subscription_data: { metadata: { user_id: user.id } }, allow_promotion_codes: true,
@@ -254,17 +288,28 @@ const routes: Record<string, (req: Request, b: any) => Promise<Response>> = {
     return json({ url: s.url });
   },
 
-  // Webhook Stripe: invece della firma rilegge l'evento da Stripe con la chiave segreta (un evento falso non esiste lì).
-  async webhook(_req, b) {
+  // Webhook Stripe: se c'è il segreto (STRIPE_WEBHOOK_SECRET o mm_settings) controlla la firma;
+  // altrimenti rilegge l'evento da Stripe con la chiave segreta (un evento falso non esiste lì).
+  async webhook(req, b, raw) {
     if (typeof b.id !== 'string' || !b.id.startsWith('evt_')) return json({ error: 'Evento non valido' }, 400);
     await ensureStripe();
-    const ev: any = await stripe().events.retrieve(b.id);
+    const secret = Deno.env.get('STRIPE_WEBHOOK_SECRET') || (await settings()).stripe_webhook_secret;
+    let ev: any;
+    if (secret) {
+      try { ev = await stripe().webhooks.constructEventAsync(raw, req.headers.get('stripe-signature') || '', secret, undefined, Stripe.createSubtleCryptoProvider()); }
+      catch (e) { console.error('firma webhook', e); return json({ error: 'Firma non valida' }, 400); }
+    } else ev = await stripe().events.retrieve(b.id);
     const o = ev.data.object;
     if (ev.type.startsWith('customer.subscription.')) await syncSubscription(await stripe().subscriptions.retrieve(o.id));
     else if (ev.type === 'checkout.session.completed' && o.subscription) await syncSubscription(await stripe().subscriptions.retrieve(o.subscription));
     else if (ev.type === 'customer.updated') {
-      const has = !!(o.invoice_settings?.default_payment_method || o.default_source);
-      await db.from('mm_profiles').update({ has_payment_method: has, updated_at: new Date().toISOString() }).eq('stripe_customer_id', o.id);
+      // lo stato di adesso, non quello dell'evento: gli eventi possono arrivare in ritardo o in disordine
+      const { data: prof } = await db.from('mm_profiles').select('id,sub_id').eq('stripe_customer_id', o.id).maybeSingle();
+      if (prof) {
+        const has = await customerHasCard(o.id) || !!(prof.sub_id && (await stripe().subscriptions.retrieve(prof.sub_id)).default_payment_method);
+        const { error } = await db.from('mm_profiles').update({ has_payment_method: has, updated_at: new Date().toISOString() }).eq('id', prof.id);
+        if (error) throw error;
+      }
     }
     return json({ received: true });
   },
@@ -284,18 +329,19 @@ const routes: Record<string, (req: Request, b: any) => Promise<Response>> = {
   async activate(req, b) {
     const user = await userFromSession(req);
     if (!user) return json({ error: 'Accesso richiesto' }, 401);
+    if (!/^seti_[A-Za-z0-9]+$/.test(String(b.setupIntent || ''))) return json({ error: 'Carta non confermata' }, 400);
     await ensureStripe();
     const p = await getProfile(user.id);
     const customer = await ensureCustomer(user, p);
-    const si = await stripe().setupIntents.retrieve(String(b.setupIntent || ''));
+    const si = await stripe().setupIntents.retrieve(String(b.setupIntent));
     if (si.customer !== customer || si.status !== 'succeeded' || !si.payment_method) return json({ error: 'Carta non confermata' }, 400);
     const pm = typeof si.payment_method === 'string' ? si.payment_method : si.payment_method.id;
     await stripe().customers.update(customer, { invoice_settings: { default_payment_method: pm } });
     let sub: any = p.sub_id ? await stripe().subscriptions.retrieve(p.sub_id) : null;
     try {
       if (sub && ['trialing', 'active', 'past_due', 'unpaid'].includes(sub.status)) {
-        // solo cambio carta: non tocca una disdetta già programmata
-        sub = await stripe().subscriptions.update(sub.id, b.mode === 'card' ? { default_payment_method: pm } : { default_payment_method: pm, cancel_at_period_end: false });
+        // una disdetta programmata si annulla solo se chi paga l'ha chiesto davvero ('subscribe'), mai cambiando carta
+        sub = await stripe().subscriptions.update(sub.id, b.mode === 'subscribe' ? { default_payment_method: pm, cancel_at_period_end: false } : { default_payment_method: pm });
       } else if (sub && sub.status === 'paused') {
         await stripe().subscriptions.update(sub.id, { default_payment_method: pm });
         sub = await stripe().subscriptions.resume(sub.id);
@@ -306,10 +352,12 @@ const routes: Record<string, (req: Request, b: any) => Promise<Response>> = {
         }, { idempotencyKey: 'sub-' + si.id });
       }
     } catch (e: any) {
-      return json({ error: e?.message ? 'Pagamento non riuscito: ' + e.message : 'Pagamento non riuscito' }, 402);
+      // solo i messaggi della banca sulla carta: gli altri parlano della nostra configurazione
+      console.error('activate', e);
+      return json({ error: e?.type === 'StripeCardError' && e.message ? 'Pagamento non riuscito: ' + e.message : 'Pagamento non riuscito. Riprova tra poco.' }, 402);
     }
-    await db.from('mm_profiles').update({ has_payment_method: true }).eq('id', user.id);
     await syncSubscription(sub);
+    if (p.comp_active) await syncInvitePause(user.id);   // col buono attivo anche il nuovo abbonamento resta sospeso
     return json(planFromProfile(await getProfile(user.id)));
   },
 
@@ -360,7 +408,7 @@ const routes: Record<string, (req: Request, b: any) => Promise<Response>> = {
     if ('name' in b) row.dj_name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 40) || null;
     if ('avatar' in b) {
       const a = b.avatar ? String(b.avatar) : null;
-      if (a && (!a.startsWith('data:image/jpeg;base64,') || a.length > 60000)) return json({ error: 'Foto non valida o troppo grande' }, 400);
+      if (a && (a.length > 60000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(a))) return json({ error: 'Foto non valida o troppo grande' }, 400);
       row.avatar = a;
     }
     await getProfile(user.id);
@@ -373,27 +421,35 @@ const routes: Record<string, (req: Request, b: any) => Promise<Response>> = {
   async redeem(req, b) {
     const user = (await userFromDevice(req)) || (await userFromSession(req));
     if (!user) return json({ error: 'Collega prima MixMafia al tuo account' }, 401);
-    const f = failures.get(user.id);
-    if (f && f.n >= 5 && Date.now() - f.t < 15 * 60e3) return json({ error: 'Troppi tentativi: riprova tra 15 minuti' }, 429);
+    if (await redeemTries(user.id) >= MAX_TRIES) return json({ error: 'Troppi tentativi: riprova tra 15 minuti' }, 429);
     const code = normCode(b.code);
     const { data: row } = code ? await db.from('mm_invite_codes').select('*').eq('code_hash', await sha256(code)).maybeSingle() : { data: null };
     if (!row || row.revoked_at || (row.redeemed_by && row.redeemed_by !== user.id)) {
-      failures.set(user.id, { n: (f && Date.now() - f.t < 15 * 60e3 ? f.n : 0) + 1, t: Date.now() });
+      await redeemFailed(user.id);
       return json({ error: 'Codice non valido o già usato' }, 404);
     }
-    if (!row.redeemed_by) {
-      const { data: took } = await db.from('mm_invite_codes').update({ redeemed_by: user.id, redeemed_at: new Date().toISOString() })
-        .eq('id', row.id).is('redeemed_by', null).select('id');
-      if (!took?.length) return json({ error: 'Codice già usato' }, 409);
-      const p = await getProfile(user.id);
+    const p = await getProfile(user.id);
+    if (row.redeemed_by) {
+      // il proprio codice reinviato (per esempio dopo un errore di rete): vale solo se il Pro è attivo, e non azzera i tentativi
+      const on = p.comp_active && (!p.comp_until || new Date(p.comp_until) > new Date());
+      if (!on) return json({ error: 'Hai già usato questo codice' }, 409);
+    } else {
+      // prima si guarda se serve: un codice che non allunga niente resta libero
       const newUntil = row.days ? new Date(Date.now() + row.days * 864e5) : null;
       const keep = p.comp_active && (!p.comp_until || (newUntil && new Date(p.comp_until) > newUntil));
-      if (!keep) {
-        await db.from('mm_profiles').update({ comp_active: true, comp_until: newUntil?.toISOString() ?? null, comp_days: row.days ?? null, comp_since: new Date().toISOString(), comp_note: row.note, updated_at: new Date().toISOString() }).eq('id', user.id);
-        await syncInvitePause(user.id);
+      if (keep) return json({ error: 'Hai già un buono che dura di più. Questo codice resta valido: puoi usarlo dopo o darlo a qualcun altro.' }, 409);
+      const { data: took, error: e1 } = await db.from('mm_invite_codes').update({ redeemed_by: user.id, redeemed_at: new Date().toISOString() })
+        .eq('id', row.id).is('redeemed_by', null).is('revoked_at', null).select('id');
+      if (e1) throw e1;
+      if (!took?.length) return json({ error: 'Codice già usato' }, 409);
+      const { error: e2 } = await db.from('mm_profiles').update({ comp_active: true, comp_until: newUntil?.toISOString() ?? null, comp_days: row.days ?? null, comp_since: new Date().toISOString(), comp_note: row.note, updated_at: new Date().toISOString() }).eq('id', user.id);
+      if (e2) {   // il Pro non è partito: il codice torna libero
+        await db.from('mm_invite_codes').update({ redeemed_by: null, redeemed_at: null }).eq('id', row.id).eq('redeemed_by', user.id);
+        throw e2;
       }
+      await syncInvitePause(user.id);
+      await redeemClear(user.id);
     }
-    failures.delete(user.id);
     return json(await licenseFor(user));
   },
 
@@ -405,8 +461,10 @@ const routes: Record<string, (req: Request, b: any) => Promise<Response>> = {
     if (!admins.includes(user.id)) return json({ error: 'Non autorizzato' }, 403);
     const now = new Date().toISOString();
     if (b.action === 'create') {
-      const count = Math.min(20, Math.max(1, Number(b.count) || 1));
-      const days = b.days ? Math.min(3650, Math.max(1, Math.floor(Number(b.days)))) : null;
+      const count = Math.min(20, Math.max(1, Math.floor(Number(b.count)) || 1));
+      const forever = b.days === undefined || b.days === null || b.days === '';
+      if (!forever && !(Number(b.days) >= 1)) return json({ error: 'Durata non valida' }, 400);   // mai "per sempre" per sbaglio
+      const days = forever ? null : Math.min(3650, Math.floor(Number(b.days)));
       const note = String(b.note || '').slice(0, 80) || null;
       const codes: string[] = [];
       for (let i = 0; i < count; i++) {
@@ -419,13 +477,17 @@ const routes: Record<string, (req: Request, b: any) => Promise<Response>> = {
       return json({ codes });   // il codice in chiaro si vede solo adesso: nel database resta solo l'impronta
     }
     if (b.action === 'revoke-code') {
-      await db.from('mm_invite_codes').update({ revoked_at: now }).eq('id', String(b.id)).is('redeemed_by', null);
+      const { error } = await db.from('mm_invite_codes').update({ revoked_at: now }).eq('id', String(b.id)).is('redeemed_by', null);
+      if (error) throw error;
     } else if (b.action === 'set-invite') {
       const uid = String(b.userId || '');
+      if (!UUID.test(uid)) return json({ error: 'Utente non valido' }, 400);
+      if (!['off', 'forever', 'days'].includes(b.mode) || (b.mode === 'days' && !(Number(b.days) >= 1))) return json({ error: 'Durata non valida' }, 400);
       const row = b.mode === 'off' ? { comp_active: false }
         : b.mode === 'forever' ? { comp_active: true, comp_until: null, comp_days: null, comp_since: now }
-        : (() => { const d = Math.max(1, Math.floor(Number(b.days) || 30)); return { comp_active: true, comp_until: new Date(Date.now() + d * 864e5).toISOString(), comp_days: d, comp_since: now }; })();
-      await db.from('mm_profiles').upsert({ id: uid, ...row, updated_at: now });
+        : (() => { const d = Math.min(3650, Math.floor(Number(b.days))); return { comp_active: true, comp_until: new Date(Date.now() + d * 864e5).toISOString(), comp_days: d, comp_since: now }; })();
+      const { error } = await db.from('mm_profiles').upsert({ id: uid, ...row, updated_at: now });
+      if (error) throw error;
       await syncInvitePause(uid);
     } else if (b.action !== 'list') return json({ error: 'Azione non valida' }, 400);
     // elenco aggiornato
@@ -461,11 +523,14 @@ const routes: Record<string, (req: Request, b: any) => Promise<Response>> = {
     }
     if (b.action === 'poll') {
       if (!b.device_code) return json({ error: 'device_code mancante' }, 400);
-      const { data: row } = await db.from('mm_device_codes').select('*').eq('device_code_hash', await sha256(b.device_code)).maybeSingle();
+      const { data: row } = await db.from('mm_device_codes').select('*').eq('device_code_hash', await sha256(String(b.device_code))).maybeSingle();
       if (!row || new Date(row.expires_at) < new Date()) return json({ error: 'Codice scaduto' }, 410);
       if (!row.user_id) return json({ pending: true });
-      await db.from('mm_device_codes').delete().eq('user_code', row.user_code);
-      return json({ device_token: await issueDeviceToken(row.user_id, row.name, 'desktop') });
+      // chi cancella la riga prende il token: due richieste insieme non ne ricevono due
+      const { data: took, error } = await db.from('mm_device_codes').delete().eq('user_code', row.user_code).not('user_id', 'is', null).select('user_id,name');
+      if (error) throw error;
+      if (!took?.length) return json({ error: 'Codice scaduto' }, 410);
+      return json({ device_token: await issueDeviceToken(took[0].user_id, took[0].name, 'desktop') });
     }
     const user = await userFromSession(req);
     if (!user) return json({ error: 'Accesso richiesto' }, 401);
@@ -474,7 +539,10 @@ const routes: Record<string, (req: Request, b: any) => Promise<Response>> = {
       const { data: row } = await db.from('mm_device_codes').select('user_code,expires_at,user_id').eq('user_code', code).maybeSingle();
       if (!row || new Date(row.expires_at) < new Date()) return json({ error: 'Codice non valido o scaduto' }, 404);
       if (row.user_id && row.user_id !== user.id) return json({ error: 'Codice già usato' }, 409);
-      await db.from('mm_device_codes').update({ user_id: user.id }).eq('user_code', code);
+      // il controllo si ripete nella scrittura: nessuno può prendersi il codice tra la lettura e qui
+      const { data: took, error } = await db.from('mm_device_codes').update({ user_id: user.id }).eq('user_code', code).or('user_id.is.null,user_id.eq.' + user.id).select('user_code');
+      if (error) throw error;
+      if (!took?.length) return json({ error: 'Codice già usato' }, 409);
       return json({ ok: true });
     }
     if (b.action === 'web') return json({ device_token: await issueDeviceToken(user.id, 'Web player', 'web') });
@@ -482,14 +550,18 @@ const routes: Record<string, (req: Request, b: any) => Promise<Response>> = {
   },
 };
 
+const GET_OK = new Set(['config', 'license']);   // le sole letture senza effetti
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   const name = new URL(req.url).pathname.split('/').filter(Boolean).pop() || '';
-  const fn = routes[name];
+  const fn = Object.hasOwn(routes, name) ? routes[name] : null;
   if (!fn) return json({ error: 'Non trovato' }, 404);
+  if (req.method !== 'POST' && !(req.method === 'GET' && GET_OK.has(name))) return json({ error: 'Metodo non valido' }, 405);
   try {
-    const b = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
-    return await fn(req, b);
+    const raw = req.method === 'POST' ? await req.text() : '';
+    let b: any = {};
+    try { b = JSON.parse(raw); } catch { /* corpo vuoto o non valido */ }
+    return await fn(req, b && typeof b === 'object' ? b : {}, raw);
   } catch (e) {
     console.error(e);
     return json({ error: 'Errore del server' }, 500);

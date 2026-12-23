@@ -209,7 +209,7 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation:none!important}}
 </style>
 </head><body>
-<div class="wrap" id="app"></div>
+<main class="wrap" id="app"></main>
 <div class="sheet-bg" id="shbg"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shT">
   <div class="sh-h" id="shH"><h2 id="shT">Aggiungi alla coda</h2><button class="ib" id="shX" aria-label="Chiudi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -226,6 +226,8 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (s) => { if (!isFinite(s) || s < 0) s = 0; const m = Math.floor(s / 60), r = Math.floor(s % 60); return m + ':' + (r < 10 ? '0' : '') + r; };
   const room = (location.hash || '').slice(1).replace(/[^a-z0-9]/g, '');
+  // quello che arriva dal collegamento non è fidato: i numeri devono essere numeri, i colori colori
+  const num = (v) => (Number.isFinite(+v) ? +v : 0), hex = (c) => (/^#[0-9a-f]{3,8}$/i.test(c) ? c : '');
   const app = $('#app');
   const ic = (d, w = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const I = {
@@ -338,7 +340,7 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
     got(p) {
       const k = this.key(p.id, p.big), x = this.out.get(k); if (x) { clearTimeout(x.t); this.out.delete(k); this.fly--; }
       if (p.img && !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(p.img)) p.img = '';
-      this.m.set(k, p); document.querySelectorAll(`[data-art="${k}"]`).forEach((e) => this.paint(e)); if (p.big) wave(true); this.pump();
+      this.m.set(k, p); document.querySelectorAll(`[data-art="${CSS.escape(k)}"]`).forEach((e) => this.paint(e)); if (p.big) wave(true); this.pump();
     },
     paint(e) { const a = this.m.get(e.dataset.art); e.classList.toggle('none', !(a && a.img)); e.style.backgroundImage = a && a.img ? `url(${a.img})` : ''; },
     set(e, t, big) { const k = t ? this.key(t.id, big) : ''; if (e.dataset.art !== k) { e.dataset.art = k; this.paint(e); } if (t) this.want(t.id, big); },
@@ -355,8 +357,8 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
     g.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-55%) scale(.94)' }], { duration: 200, easing: 'cubic-bezier(.5,0,.8,.5)', fill: 'both' }).onfinish = () => g.remove();
     e.animate([{ opacity: 0, transform: 'translateY(55%) scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 480, delay: 70, easing: VoteUI.SPRING, fill: 'backwards' });
   }
-  const kc = (t) => t && t.key ? `<span class="key" style="--k:${esc(t.kc)}">${esc(t.key)}</span>` : '';
-  const meta = (t, extra) => `<span class="cut">${esc(t.artist || (t.bpm ? '' : extra || ''))}</span>${t.bpm ? `<span>${t.bpm.toFixed(0)}</span>` : ''}${kc(t)}`;
+  const kc = (t) => t && t.key ? `<span class="key" ${hex(t.kc) ? ` style="--k:${t.kc}"` : ''}>${esc(t.key)}</span>` : '';
+  const meta = (t, extra) => `<span class="cut">${esc(t.artist || (t.bpm ? '' : extra || ''))}</span>${num(t.bpm) ? `<span>${num(t.bpm).toFixed(0)}</span>` : ''}${kc(t)}`;
   const age = () => (Date.now() - recv) / 1000;
   const dPos = (d) => Math.min(d.dur || 1e9, d.pos + (d.play ? age() * d.rate : 0));
   // il ritardo della rete varia di qualche decimo: se il conto torna si tiene quello di prima, così i secondi non saltellano
@@ -387,7 +389,7 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
       if (id._k && id._k !== k) { id.classList.remove('new'); void id.offsetWidth; id.classList.add('new'); }
       id._k = k; leadId = L.id;
       put('#ttl', L.t.title); put('#art', L.t.artist || ''); Art.set($('#cov'), L.t, true);
-      put('#bpm', L.bpm ? L.bpm.toFixed(1) : ''); put('#key', kc(L.t), true);
+      put('#bpm', num(L.bpm) ? num(L.bpm).toFixed(1) : ''); put('#key', kc(L.t), true);
     }
     // prossimo
     const nt = tr ? (S.decks.find((d) => d.id === tr.i) || {}).t : am.plan && am.plan.next, nx = $('#nxt'); nx.classList.toggle('no', !nt);
@@ -416,16 +418,16 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
       const el = $('#dk' + d.id), busy = !!d.air || !!(tr && (tr.o === d.id || tr.i === d.id));
       el.classList.toggle('on', !!d.air); el.classList.toggle('none', !d.t);
       put(el.querySelector('b'), d.t ? d.t.title : 'Deck vuoto');
-      put(el.querySelector('.m'), d.t ? `<span>${(d.bpm || d.t.bpm).toFixed(1)}</span>${kc(d.t)}${d.air ? '<span>In onda</span>' : ''}` : '<span>Scegli un brano</span>', true);
+      put(el.querySelector('.m'), d.t ? `${num(d.bpm || d.t.bpm) ? `<span>${num(d.bpm || d.t.bpm).toFixed(1)}</span>` : ''}${kc(d.t)}${d.air ? '<span>In onda</span>' : ''}` : '<span>Scegli un brano</span>', true);
       Art.set(el.querySelector('.cov'), d.t, false);
       const pb = el.querySelector('.play'); put(pb, d.play ? I.pause : I.play, true); pb.disabled = !d.t; pb.setAttribute('aria-label', (d.play ? 'Pausa' : 'Play') + ' deck ' + d.id + ', tieni premuto');
       el.querySelector('.ld').disabled = busy;
     }
     // coda
-    const q = $('#q'), Q = S.q || [], sig = JSON.stringify(Q.map((t) => [t.id, t.title, t.bpm, t.key]));
+    const q = $('#q'), Q = S.q || [], sig = JSON.stringify(Q.map((t) => [t.id, t.title, t.artist, t.bpm, t.key]));
     if (!dragging && q._sig !== sig) {
       const had = q._ids; q._sig = sig; q._ids = new Set(Q.map((t) => t.id));
-      q.innerHTML = Q.map((t) => `<li class="row qi${had && !had.has(t.id) ? ' in' : ''}" data-id="${t.id}"><i class="cov none" data-t="${t.id}"></i><div class="tx"><b class="cut">${esc(t.title)}</b><div class="m">${meta(t)}</div></div><button class="ib bare" data-rm="${t.id}" aria-label="Togli ${esc(t.title)} dalla coda">${I.x}</button><span class="handle" aria-hidden="true">${I.handle}</span></li>`).join('');
+      q.innerHTML = Q.map((t) => `<li class="row qi${had && !had.has(t.id) ? ' in' : ''}" data-id="${num(t.id)}"><i class="cov none" data-t="${num(t.id)}"></i><div class="tx"><b class="cut">${esc(t.title)}</b><div class="m">${meta(t)}</div></div><button class="ib bare" data-rm="${num(t.id)}" aria-label="Togli ${esc(t.title)} dalla coda">${I.x}</button><span class="handle" aria-hidden="true">${I.handle}</span></li>`).join('');
       Art.fill(q);
     }
     $('#qv').hidden = !!Q.length; put('#qv', am.full ? 'Vuota. L\'Automix sceglie da solo brani con BPM simile.' : 'Vuota. Aggiungi i brani che vuoi suonare dopo.');
@@ -784,7 +786,7 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
     sheet = mode; back = document.activeElement;
     put('#shT', mode === 'queue' ? 'Aggiungi alla coda' : 'Carica sul deck ' + mode);
     $('#shQ').value = ''; $('#res').innerHTML = ''; $('#res').scrollTop = 0; $('#shL').textContent = 'Stanno bene adesso';
-    document.body.classList.add('open'); app.inert = true; find('');
+    document.body.classList.add('open'); app.inert = true; $('#shX').focus({ preventScroll: true }); find('');   // non sul campo: aprirebbe subito la tastiera
   }
   function closeSheet() { document.body.classList.remove('open'); app.inert = false; sheet = null; $('#shQ').blur(); $('#sheet').style.transform = ''; if (back) back.focus({ preventScroll: true }); }
   $('#shX').onclick = closeSheet; $('#shbg').onclick = closeSheet;
@@ -802,8 +804,8 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
   function showRes(p) {
     if (!sheet || p.q !== $('#shQ').value) return;
     const deck = sheet !== 'queue';
-    $('#res').innerHTML = p.list.length ? p.list.map((t) => `<div class="row ri"><i class="cov none" data-t="${t.id}"></i><div class="tx"><b class="cut">${esc(t.title)}</b><div class="m">${meta(t, 'In analisi')}${t.fit >= 70 ? `<span class="fit">${Math.min(100, t.fit)}%</span>` : ''}</div></div>
-      ${deck ? `<button class="ib" data-act="load" data-id="${t.id}" aria-label="Carica ${esc(t.title)} sul deck ${sheet}">${I.load}</button>` : `<button class="ib bare" data-act="qnext" data-id="${t.id}" aria-label="Suona ${esc(t.title)} dopo questo">${I.next}</button><button class="ib" data-act="qadd" data-id="${t.id}" aria-label="Metti ${esc(t.title)} in coda">${I.plus}</button>`}</div>`).join('')
+    $('#res').innerHTML = Array.isArray(p.list) && p.list.length ? p.list.map((t) => `<div class="row ri"><i class="cov none" data-t="${num(t.id)}"></i><div class="tx"><b class="cut">${esc(t.title)}</b><div class="m">${meta(t, 'In analisi')}${t.fit >= 70 ? `<span class="fit">${Math.min(100, t.fit)}%</span>` : ''}</div></div>
+      ${deck ? `<button class="ib" data-act="load" data-id="${num(t.id)}" aria-label="Carica ${esc(t.title)} sul deck ${sheet}">${I.load}</button>` : `<button class="ib bare" data-act="qnext" data-id="${num(t.id)}" aria-label="Suona ${esc(t.title)} dopo questo">${I.next}</button><button class="ib" data-act="qadd" data-id="${num(t.id)}" aria-label="Metti ${esc(t.title)} in coda">${I.plus}</button>`}</div>`).join('')
       : `<p class="void">${p.q ? 'Nessun brano con questo nome.' : 'Cerca un brano per titolo o artista.'}</p>`;
     Art.fill($('#res'));
   }

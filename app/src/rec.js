@@ -47,11 +47,12 @@ const Rec = {
   fname(m) { const d = new Date(m.start), p = (n) => String(n).padStart(2, '0'); return `mix-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${m.part > 1 ? '-parte' + m.part : ''}.${m.ext}`; },
   secs(m) { return m.wav ? m.bytes / 4 / m.sr : (m.at - m.start) / 1000; },
   // ---------- registrare ----------
+  get on() { return !!this.cur; },
   async toggle() {
     if (this.busy) return;
     if (!this.cur) return this.start(1);
     // fermare è in due tocchi: un clic per sbaglio non deve chiudere la registrazione della serata
-    if (performance.now() - this.armed > 3000) { this.armed = performance.now(); this.paint(); return; }
+    if (!this.armed || performance.now() - this.armed > 3000) { this.armed = performance.now(); this.paint(); return; }
     return this.stop();
   },
   async start(part) {

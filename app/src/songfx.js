@@ -80,7 +80,7 @@ const SongFx = {
   },
 
   // ---- effetti: tempo, quantità e carattere per questo brano, adesso ----
-  fx(d, id) {
+  fx(d, id, idle) {
     const s = this.of(d); if (!s) return null; const a = s.a, bpm = d.effBpm(), v = this.voice(d) > 0.35, D = s.dense, r = { amt: 0.5, beat: 1, tip: '' };
     if (id === 'echo') { r.beat = v ? (bpm > 105 ? 1 : 0.5) : s.style === 'trap' ? (bpm > 115 ? 1 : 0.5) : 0.75; r.amt = 0.6 - 0.3 * D; r.tip = `${beatLabel(r.beat)} beat, ${v ? 'segue la voce' : 'segue il ritmo'}`; }
     else if (id === 'reverb') {
@@ -90,7 +90,7 @@ const SongFx = {
       r.amt = 0.62 - 0.28 * D; r.tip = `${rt < 1.5 ? 'camera' : rt < 2.3 ? 'sala' : 'arena'}, coda di ${rt.toFixed(1).replace('.', ',')} s`;
     } else if (id === 'flanger') { r.beat = bpm > 115 ? 2 : 1; r.amt = 0.68 - 0.3 * s.bright; r.tip = `onda da ${r.beat * 4} beat`; }
     else if (id === 'phaser') { r.beat = bpm > 115 ? 2 : 1; r.amt = 0.45 + 0.25 * D; r.tip = `onda da ${r.beat * 4} beat`; }
-    else if (id === 'gate') { const p = this.pattern(d, Math.floor(d.beatOf(d.pos))); r.pat = p; r.amt = v ? 0.6 : 0.75; r.tip = `ritmo ${p.name}, punto migliore`; }
+    else if (id === 'gate') { const p = idle ? (d._gatePat && d._gatePat.a === a ? d._gatePat.p : GATE_PATS[0]) : this.pattern(d, Math.floor(d.beatOf(d.pos))); r.pat = p; r.amt = v ? 0.6 : 0.75; r.tip = idle ? 'ritmo su misura' : `ritmo ${p.name}, punto migliore`; }
     else if (id === 'wah') {
       const pc = a.key ? a.key.pc : 0; let f = 32.703 * Math.pow(2, pc / 12) * d.rate; while (f < 190) f *= 2; r.f = f;
       r.beat = s.style === 'trap' && bpm > 115 ? 2 : 1; r.amt = v ? 0.45 : 0.6; r.tip = `accordato in ${a.key ? a.key.name : 'Do'}`;
@@ -118,8 +118,11 @@ const SongFx = {
 
   // ---- gate: ritmo e punto d'attacco ----
   pattern(d, k) {
-    const a = d.a, [, m, h] = this.groove(d, a.barOffset + Math.floor((k - a.barOffset) / 4) * 4, 6), g = this.accents(m, h);
-    let best = GATE_PATS[0], bs = -9; for (const p of GATE_PATS) { const s = this.corr(g, p.p) + p.bias; if (s > bs) { bs = s; best = p; } } return best;
+    const a = d.a, bar = Math.floor((k - a.barOffset) / 4);
+    if (d._gatePat && d._gatePat.a === a && d._gatePat.bar === bar) return d._gatePat.p;
+    const [, m, h] = this.groove(d, a.barOffset + bar * 4, 6), g = this.accents(m, h);
+    let best = GATE_PATS[0], bs = -9; for (const p of GATE_PATS) { const s = this.corr(g, p.p) + p.bias; if (s > bs) { bs = s; best = p; } }
+    d._gatePat = { a, bar, p: best }; return best;
   },
   // entro 8 beat: la battuta (o mezza battuta) con più suono tenuto da tagliare. Finisce da solo sul drop
   gatePoint(d) {
