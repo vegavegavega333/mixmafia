@@ -8,7 +8,7 @@ const { chromium } = require('playwright'), path = require('path'), fs = require
     await p.goto('file://' + path.resolve(__dirname, '../dist/index.html')); await p.setInputFiles('#fileInput', fs.readdirSync(DIR).filter(f => f.endsWith('.wav')).sort().slice(0, 5).map(f => path.join(DIR, f)));
     await p.waitForFunction(() => __dj.lib.tracks.length === 5 && __dj.lib.tracks.every(t => t.a), null, { timeout: 90000 }); return p;
   };
-  const left = (p) => p.evaluate(() => document.querySelectorAll('#motion > *').length);
+  const left = (p) => p.evaluate(() => document.querySelectorAll('#motion > *,.mo-edge').length);
   const p = await open(), q = await open({ reducedMotion: 'reduce' });
 
   // caricamento: la copertina vola mentre il file si legge, il disco nuovo compare all'atterraggio, i clic passano sempre
@@ -18,6 +18,9 @@ const { chromium } = require('playwright'), path = require('path'), fs = require
     while (h.track !== T[1] && performance.now() - t0 < 6000) await new Promise(r => setTimeout(r, 10)); return { fly, ready: Math.round(ready), held, hit: !!hit, end: h.track === T[1] };
   });
   ok('la copertina parte subito e il disco cambia quando atterra', L.fly === 1 && L.held && L.end, L); ok('i comandi restano cliccabili', L.hit);
+  // all'impatto il disco affonda e poi rimbalza più grande, senza lineette attorno
+  const watch = (p, id, until) => p.evaluate(async ([id, until]) => { const D = __dj.decks[id].el.querySelector('.disc'), t0 = performance.now(), m = [1]; let rays = 0; while (performance.now() - t0 < until) { m.push(new DOMMatrix(getComputedStyle(D).transform).a); rays = Math.max(rays, document.querySelectorAll('.mo-ray').length); await new Promise(r => setTimeout(r, 8)); } const lo = m.indexOf(Math.min(...m)), hi = m.indexOf(Math.max(...m)); return { lo: +m[lo].toFixed(3), hi: +m[hi].toFixed(3), order: lo < hi, end: +m.at(-1).toFixed(3), rays }; }, [id, until]);
+  await p.waitForTimeout(900); p.evaluate(() => __dj.decks.A.load(__dj.lib.tracks[0])); const W = await watch(p, 'A', 2300); ok('la copertina si schianta e rimbalza, senza lineette', W.lo < 0.93 && W.hi > 1.06 && W.order && W.end === 1 && !W.rays, W);
   await p.waitForTimeout(1300); ok('dopo il caricamento non resta niente', await left(p) === 0);
   // tre caricamenti di fila e un file rotto: vale l'ultimo, nessun resto
   await p.evaluate(async () => { const d = __dj.decks.B, T = __dj.lib.tracks; d.load(T[2]); d.load(T[3]); await d.load(T[4]); const x = Object.assign({}, T[0], { id: 999, file: new File(['x'], 'rotto.mp3'), key: 'x', name: 'rotto.mp3' }); await d.load(x); });
@@ -25,15 +28,18 @@ const { chromium } = require('playwright'), path = require('path'), fs = require
 
   // switch vero dell'Automix: si carica negli ultimi 4 beat, il colpo è sul drop
   const S = await p.evaluate(async () => {
-    const M = __dj.Motion, ev = []; for (const k of ['charge', 'strike']) { const f = M[k]; M[k] = function (w, i) { ev.push([k, +((__dj.ctx.currentTime - w.drop) / w.bd).toFixed(2), +(__dj.ctx.currentTime - w.drop).toFixed(3)]); return f.call(this, w, i); }; }
+    const M = __dj.Motion, ev = []; window.EDGE = []; { const f = M.edges, mix = document.querySelector('#mixer').getBoundingClientRect(); M.edges = function (w, p) { f.call(this, w, p); EDGE.push([+p.toFixed(3), w.edge.length, [...document.querySelectorAll('#motion > *')].filter(e => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2; return x > mix.left && x < mix.right; }).length]); }; } for (const k of ['charge', 'strike']) { const f = M[k]; M[k] = function (w, i) { ev.push([k, +((__dj.ctx.currentTime - w.drop) / w.bd).toFixed(2), +(__dj.ctx.currentTime - w.drop).toFixed(3)]); return f.call(this, w, i); }; }
     document.querySelector('#amSwitch').value = 'slam'; document.querySelector('#amLen').value = '8'; const am = __dj.Automix; am.add(__dj.lib.tracks[2]); __dj.decks.A.play(); await am.start(); while (!am.plan) await new Promise(r => setTimeout(r, 30)); am.mixNow();
-    const t0 = performance.now(); while (!ev.some(e => e[0] === 'strike') && performance.now() - t0 < 45000) await new Promise(r => setTimeout(r, 30)); return ev;
+    { const f = M.strike; M.strike = function (w) { f.call(this, w); const D = __dj.decks[w.I].el.querySelector('.disc'), z = window.DROP = { lo: 1, hi: 1, rays: 0 }, t = performance.now(), go = () => { const a = new DOMMatrix(getComputedStyle(D).transform).a; z.lo = Math.min(z.lo, a); z.hi = Math.max(z.hi, a); z.rays = Math.max(z.rays, document.querySelectorAll('.mo-ray').length); if (performance.now() - t < 800) setTimeout(go, 8); }; go(); }; }
+    const t0 = performance.now(); while (!ev.some(e => e[0] === 'strike') && performance.now() - t0 < 45000) await new Promise(r => setTimeout(r, 30)); await new Promise(r => setTimeout(r, 700)); return ev;
   });
+  const Z = await p.evaluate(() => window.DROP); ok('sul drop anche il disco che entra rimbalza, senza lineette', !!Z && Z.lo < 0.93 && Z.hi > 1.06 && !Z.rays, Z);
   const hits = S.filter(e => e[0] === 'strike'); ok('quattro scatti e un colpo solo sul drop', S.length === 5 && hits.length === 1 && hits[0][2] >= 0 && hits[0][2] < 0.12, S);
+  const G = await p.evaluate(() => EDGE); ok('la luce passa da un deck all\'altro a ogni beat, niente al centro', G.length >= 5 && G[0][0] > 0 && G.at(-1)[0] === 1 && G.every((g, i) => g[1] === 2 && !g[2] && (!i || g[0] > G[i - 1][0])), G);
   ok('la copertina del brano dopo aspetta la fine del colpo', await p.evaluate(async () => { const M = __dj.Motion, t0 = performance.now(); while (performance.now() - t0 < 5000) { if (document.querySelector('.mo-fly')) return performance.now() - M.hitAt >= 900; await new Promise(r => setTimeout(r, 20)); } return false; }));
   await p.waitForTimeout(2600); ok('dopo lo switch non resta niente', await left(p) === 0, await left(p));
   // fermato a metà: l'asterisco se ne va, niente colpo
-  const F = await p.evaluate(async () => { const am = __dj.Automix, M = __dj.Motion; let n = 0; const f = M.strike; M.strike = function (w) { n++; return f.call(this, w); }; while (!am.plan) await new Promise(r => setTimeout(r, 30)); am.mixNow(); const t0 = performance.now(); while (!(M.tr && M.tr.star) && performance.now() - t0 < 45000) await new Promise(r => setTimeout(r, 20)); const c = !!(M.tr && M.tr.star); am.stop(); await new Promise(r => setTimeout(r, 3000)); return { c, n, box: document.querySelectorAll('#motion > *').length }; });
+  const F = await p.evaluate(async () => { const am = __dj.Automix, M = __dj.Motion; let n = 0; const f = M.strike; M.strike = function (w) { n++; return f.call(this, w); }; while (!am.plan) await new Promise(r => setTimeout(r, 30)); am.mixNow(); const t0 = performance.now(); while (!(M.tr && M.tr.edge && M.tr.k >= -3) && performance.now() - t0 < 45000) await new Promise(r => setTimeout(r, 20)); const c = !!(M.tr && M.tr.edge); am.stop(); await new Promise(r => setTimeout(r, 3000)); return { c, n, box: document.querySelectorAll('#motion > *,.mo-edge').length }; });
   ok('Automix fermato prima del drop: niente colpo e niente resti', F.c && !F.n && !F.box, F);
 
   // coda: riordino a metà di un altro riordino, le righe finiscono al loro posto
