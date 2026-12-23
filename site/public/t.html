@@ -308,7 +308,7 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
     // prima una domanda senza farlo vedere, poi si rifà tutto; e finché non risponde si continua a chiedere
     const mute = Date.now() - heard;
     if (now === 'ok' && mute > 6500) resume();
-    else if (mute > 4000 && Date.now() - hiAt > 2500) { C.nudge(); hi(); }
+    else if (mute > 4000 && Date.now() - hiAt > 2500) { if (C.nudge) C.nudge(); hi(); }   // link.js può essere quello vecchio rimasto in memoria nel telefono
     const t = Date.now(), old = pend.filter((x) => t > x.until); if (old.length) { pend = pend.filter((x) => t <= x.until); toast('Il comando non è arrivato al computer. Riprova.'); for (const x of old) if (x.cb) x.cb({ ok: false }); }
     for (const [k, w] of wait) if (t - w.t > 5000) { wait.delete(k); if (heard < w.t) { toast('Il computer non ha risposto. Riprova.'); if (w.cb) w.cb({ ok: false }); } }
     phase();
