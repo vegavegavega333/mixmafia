@@ -97,52 +97,44 @@ const Motion = {
     }
   },
 
-  // ---------- 2. switch dell'Automix: l'asterisco si carica negli ultimi 4 beat e dà il colpo sul drop ----------
-  STAR: '<svg viewBox="0 0 100 100"><defs><linearGradient id="moG" gradientUnits="userSpaceOnUse" x1="20" y1="20" x2="80" y2="80"><stop offset="0" stop-color="#3fa2ff"/><stop offset=".5" stop-color="#a78bfa"/><stop offset="1" stop-color="#ff7a3d"/></linearGradient></defs><path d="M50 14V86M81.2 32L18.8 68M81.2 68L18.8 32" stroke="url(#moG)" stroke-width="19" stroke-linecap="round"/></svg>',
+  // ---------- 2. switch dell'Automix: la luce sul bordo passa da un deck all'altro, un passo a ogni beat del mix ----------
+  // Tutto dentro i deck: niente al centro dello schermo (Vega, 23/12/2026).
   tick() {
     if (!ctx) return; const tr = Automix.trans, w = this.tr;
-    if (tr && (!w || w.tr !== tr)) { this.off(); this.tr = { tr, O: tr.O.id, I: tr.I.id, drop: tr.tEnd - 0.03, bd: tr.bd, k: -5 }; return; }
+    if (tr && (!w || w.tr !== tr)) { this.off(); const drop = tr.tEnd - 0.03; this.tr = { tr, O: tr.O.id, I: tr.I.id, drop, bd: tr.bd, n: Math.max(4, Math.round((drop - tr.tStart) / tr.bd)), k: -1e9 }; return; }
     if (!w) return;
     if (w.done) { if (!tr) this.tr = null; return; }
     if (!tr && ctx.currentTime < w.drop) return this.off(); // Automix fermato prima del drop
-    const n = (ctx.currentTime - (ctx.outputLatency || 0) - w.drop) / w.bd, k = Math.floor(n); if (k === w.k || k < -4) return;
-    w.k = k; if (k < 0) { if (!this.still) this.charge(w, k + 4); return; }
-    if (!this.still && n * w.bd < 0.4) this.strike(w); if (w.star) w.star.remove(); w.star = null; w.done = true;
+    const n = (ctx.currentTime - (ctx.outputLatency || 0) - w.drop) / w.bd, k = Math.floor(n); if (k === w.k || k < -w.n) return;
+    w.k = k;
+    if (k < 0) { if (this.still) return; this.edges(w, (k + w.n + 1) / (w.n + 1)); if (k >= -4) this.charge(w, k + 4); return; }
+    w.done = true; if (!this.still && n * w.bd < 0.4) this.strike(w); this.unlight(w, 520);
   },
-  spot() { const m = $('#mixer').getBoundingClientRect(); return [m.left + m.width / 2, m.top + m.height * 0.3]; },
-  comet(x0, y0, x1, y1, ms, size, css) {
-    const dx = x1 - x0, dy = y1 - y0, e = this.put('mo-comet', x0, y0 - size / 2, size * 5, size, ms, css + `transform:rotate(${Math.atan2(dy, dx)}rad)`), L = Math.hypot(dx, dy); e.innerHTML = '<i></i>';
-    e.firstChild.animate([{ transform: `translateX(${-size * 4}px) scaleX(.3)`, opacity: 0 }, { opacity: 1, offset: 0.25 }, { opacity: 1, offset: 0.8 }, { transform: `translateX(${L - size * 4.5}px) scaleX(1)`, opacity: 0 }], { duration: ms, easing: 'cubic-bezier(.5,0,.6,1)', fill: 'both' });
+  // p = quanto mix è passato: la cornice di chi esce si svuota verso il mixer, quella di chi entra si riempie partendo dal mixer
+  edges(w, p) {
+    if (!w.edge) {
+      const x = (id) => decks[id].el.getBoundingClientRect().left, left = x(w.O) < x(w.I) ? w.O : w.I;
+      w.edge = [w.O, w.I].map((id) => {
+        const e = document.createElement('i'), side = id === left ? 1 : -1; e.className = 'mo-edge'; e.ariaHidden = 'true'; e.style.setProperty('--dc', `var(--${id.toLowerCase()})`); e.innerHTML = '<i><i></i></i>';
+        decks[id].el.append(e); return { e, side, out: id === w.O, at: id === w.O ? 0 : 1 };
+      });
+    }
+    const o = { duration: Math.min(420, w.bd * 900), easing: this.OUT, fill: 'both' };
+    // finestra e cornice si muovono in versi opposti: la cornice resta ferma e se ne vede solo un pezzo
+    for (const g of w.edge) { const to = g.out ? p : 1 - p, a = g.at * 100 * g.side, b = to * 100 * g.side, m = g.e.firstChild; g.at = to; m.animate([{ transform: `translateX(${a}%)` }, { transform: `translateX(${b}%)` }], o); m.firstChild.animate([{ transform: `translateX(${-a}%)` }, { transform: `translateX(${-b}%)` }], o); }
   },
-  // a ogni beat uno scatto di 60°, e dal deck che esce arriva un po' della sua luce
-  charge(w, i) {
-    const [x, y] = this.spot(), s = 46, [a, b] = this.mid(this.disc(w.O).getBoundingClientRect());
-    if (!w.star) { w.star = this.put('mo-star', x - s / 2, y - s / 2, s, s, 0); w.star.innerHTML = this.STAR; w.pose = 'scale(0) rotate(0deg)'; }
-    const to = `scale(${0.6 + i * 0.16}) rotate(${(i + 1) * 60}deg)`;
-    w.star.animate([{ transform: w.pose }, { transform: to }], { duration: Math.min(300, w.bd * 800), easing: this.SPRING, fill: 'both' }); w.pose = to;
-    this.comet(a, b, x, y, w.bd * 1000, 9 + i * 3, `--dc:var(--${w.O.toLowerCase()});`);
-    this.disc(w.O).animate([{ transform: 'none' }, { transform: `scale(${1.02 + i * 0.01})`, offset: 0.15 }, { transform: 'none' }], { duration: Math.min(320, w.bd * 800), easing: 'ease-out' });
-  },
+  unlight(w, ms) { const g = w.edge; w.edge = null; if (g) for (const { e } of g) { e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: 'ease-in', fill: 'both' }); setTimeout(() => e.remove(), ms + 20); } },
+  // ultimi 4 beat: il disco che esce batte il tempo
+  charge(w, i) { this.disc(w.O).animate([{ transform: 'none' }, { transform: `scale(${1.02 + i * 0.012})`, offset: 0.15 }, { transform: 'none' }], { duration: Math.min(320, w.bd * 800), easing: 'ease-out' }); },
+  // drop: la cornice è tutta di chi entra, il suo deck si accende per un attimo e il disco rimbalza
   strike(w) {
-    this.hitAt = performance.now();
-    const [x, y] = this.spot(), s = 46, I = this.disc(w.I).getBoundingClientRect(), [a, b] = this.mid(I), cI = `--dc:var(--${w.I.toLowerCase()});`, cO = `--dc:var(--${w.O.toLowerCase()});`;
-    // colpo: l'asterisco esplode e spara i raggi
-    const st = this.put('mo-star', x - s / 2, y - s / 2, s, s, 760); st.innerHTML = this.STAR;
-    st.animate([{ transform: w.pose || 'scale(.4)', opacity: 1, easing: this.OUT }, { transform: 'scale(3.1) rotate(420deg)', opacity: 1, offset: 0.34, easing: this.IN }, { transform: 'scale(0) rotate(600deg)', opacity: 1 }], { duration: 760, fill: 'both' });
-    this.put('mo-ring', x - 60, y - 60, 120, 120, 620, '--dc:#a78bfa;').animate([{ transform: 'scale(.3)', opacity: 1 }, { transform: 'scale(2.1)', opacity: 0 }], { duration: 620, easing: this.OUT, fill: 'both' });
-    // la luce lascia il deck che esce, attraversa il mixer e accende quello che entra
-    const wash = (id, css, on) => {
-      const r = decks[id].el.getBoundingClientRect(), left = r.left < x, e = this.put('mo-wash ' + (left ? 'l' : 'r'), r.left, r.top, r.width, r.height, on ? 1150 : 420, css + `--to:${left ? 'left' : 'right'}`); e.innerHTML = '<i></i>'; const i = e.firstChild, out = left ? -101 : 101;
-      if (on) i.animate([{ transform: `translateX(${-out}%)`, opacity: 1, easing: this.OUT }, { transform: 'none', opacity: 1, offset: 0.36 }, { transform: 'none', opacity: 0 }], { duration: 950, delay: 170, fill: 'both' });
-      else i.animate([{ transform: 'none', opacity: 0.9 }, { transform: `translateX(${-out}%)`, opacity: 0.9 }], { duration: 340, easing: this.IN, fill: 'both' });
-    };
-    wash(w.O, cO, false); wash(w.I, cI, true); this.comet(x, y, a, b, 330, 30, cI); setTimeout(() => { const D = this.disc(w.I); if (!this.still) this.bounce([D], D.offsetWidth, 1.25); }, 270);
-    AutomixUI.turn = (AutomixUI.turn || 0) + 360; $('#amToggle .am-star').style.transform = `rotate(${AutomixUI.turn}deg)`; // anche quello sul tasto fa un giro intero
+    this.hitAt = performance.now(); this.edges(w, 1); const D = this.disc(w.I), r = decks[w.I].el.getBoundingClientRect(), left = r.left < decks[w.O].el.getBoundingClientRect().left;
+    const e = this.put('mo-wash ' + (left ? 'l' : 'r'), r.left, r.top, r.width, r.height, 950, `--dc:var(--${w.I.toLowerCase()});--to:${left ? 'left' : 'right'}`); e.innerHTML = '<i></i>';
+    e.firstChild.animate([{ transform: `translateX(${left ? 101 : -101}%)`, opacity: 1, easing: this.OUT }, { transform: 'none', opacity: 1, offset: 0.36 }, { transform: 'none', opacity: 0 }], { duration: 950, fill: 'both' });
+    this.bounce([D], D.offsetWidth, 1.25);
+    AutomixUI.turn = (AutomixUI.turn || 0) + 360; $('#amToggle .am-star').style.transform = `rotate(${AutomixUI.turn}deg)`; // l'asterisco sul tasto fa un giro intero
   },
-  off() {
-    const w = this.tr; this.tr = null; const e = w && w.star; if (!e) return;
-    e.animate([{ transform: w.pose, opacity: 1 }, { transform: 'scale(0)', opacity: 0 }], { duration: 200, fill: 'both' }); setTimeout(() => e.remove(), 220);
-  },
+  off() { const w = this.tr; this.tr = null; if (w) this.unlight(w, 200); },
 
   // ---------- 4. Rec: il tasto si trasforma, a fine set il file si posa nello storico ----------
   // paint cambia scritta e colori; qui il colore nuovo si allarga dal puntino e i tasti accanto scivolano invece di saltare
