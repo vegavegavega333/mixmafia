@@ -216,10 +216,10 @@ const Phones = {
     for (const b of $$('[data-pfl]')) { const on = this.cue[b.dataset.pfl]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
     const h = $('#hpBtn'); h.classList.toggle('on', this.live); h.dataset.c = c;
     const m = this.box; if (!m) return; const s = this.s, q = (x) => m.querySelector(x);
-    m.dataset.c = c; m.classList.toggle('off', !this.live);
-    const o = q('.hp-arc').style; o.setProperty('--r', (s.mix * 2 - 1) * this.ARC.a + 'deg'); o.setProperty('--d', c ? Math.cos(s.mix * Math.PI / 2).toFixed(3) : 0); o.setProperty('--m', Math.sin(s.mix * Math.PI / 2).toFixed(3));
+    m.dataset.c = c; // sempre accesi, anche senza cuffia o deck scelti: si regolano prima. Che manca l'uscita lo dice il tasto bianco
+    const o = q('.hp-arc').style; o.setProperty('--r', (s.mix * 2 - 1) * this.ARC.a + 'deg'); o.setProperty('--d', Math.cos(s.mix * Math.PI / 2).toFixed(3)); o.setProperty('--m', Math.sin(s.mix * Math.PI / 2).toFixed(3));
     // la lettera diventa scura quando il suo padiglione e' abbastanza acceso da leggerla
-    q('.cup.l').classList.toggle('on', !!c && s.mix < 0.4); q('.cup.r').classList.toggle('on', s.mix > 0.4);
+    q('.cup.l').classList.toggle('on', s.mix < 0.4); q('.cup.r').classList.toggle('on', s.mix > 0.4);
     for (const x of m.querySelectorAll('.cup.l text')) x.textContent = A === B ? 'AB' : A ? 'A' : 'B';
     const ix = q('[data-hp=mix]'); ix.value = s.mix; ix.setAttribute('aria-valuetext', s.mix < 0.03 ? 'Solo il deck' : s.mix > 0.97 ? 'Solo il master' : Math.round(s.mix * 100) + '% master'); q('[data-hp=vol]').value = s.vol;
     const d = this.pick(s.dev, s.devName), name = this.live ? { ch34: 'Canali 3 e 4', split: 'Cavo a Y', dev: d ? d.label : s.devName }[s.mode] : s.mode === 'off' ? 'Collega la cuffia' : { gone: 'Cuffia scollegata', same: 'Uguale alle casse' }[this.why] || 'Cambia uscita';
