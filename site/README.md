@@ -63,3 +63,9 @@ I test nel browser usano `playwright` o `playwright-core`; con `CHROME` si indic
 ## App Windows: aggiornamenti e SmartScreen
 - Ogni modifica in `app/` su `main` compila un nuovo `MixMafia-Setup.exe` (versione 0.1.<numero build>) e lo pubblica nei Release. L'app installata controlla all'avvio, scarica l'aggiornamento in background e lo installa alla chiusura (electron-updater). Il link "Scarica per Windows" punta sempre all'ultima versione.
 - SmartScreen avvisa finché l'.exe non è firmato. Quando c'è il certificato (consigliato: Azure Trusted Signing, circa 10 $/mese, richiede verifica dell'identità), si aggiungono a `build.win` in `app/electron/package.json` le `azureSignOptions` e nei secrets del repo le credenziali Azure (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`).
+
+## Sicurezza
+
+- Ogni pagina ha la sua Content-Security-Policy, messa durante la build da `app/csp.js` (app) e `site/tools/csp.mjs` (sito). Se una pagina deve parlare con un indirizzo nuovo o caricare uno script da fuori, va aggiunto lì, altrimenti il browser lo blocca.
+- `supabase/migrations/20261224_permessi.sql` va eseguita sul database prima o dopo le funzioni, è indifferente. Le funzioni create in futuro vanno sempre chiuse con `revoke all on function ... from public, anon, authenticated`.
+- App Windows: le versioni delle librerie sono in `app/electron/package-lock.json`. Electron va aggiornato almeno ogni due o tre mesi: le versioni vecchie non ricevono più correzioni.

@@ -1,4 +1,4 @@
-import { sb, config, $, session, api, msg, askReset } from '/mm.js';
+import { API, sb, config, $, session, api, msg, askReset } from '/mm.js';
 
 const params = new URLSearchParams(location.search);
 let signup = params.has('signup');
@@ -97,7 +97,11 @@ $('#resetForm').onsubmit = async (e) => {
       : 'Non riesco a salvarla adesso. Riprova tra poco.', true);
   } finally { b.disabled = false; }
 };
-$('#logout').onclick = async () => { await sb.auth.signOut(); for (const k of ['mm_device', 'mm_license', 'mm_acc_name', 'mm_acc_avatar']) localStorage.removeItem(k); location.href = '/'; };
+$('#logout').onclick = async () => {
+  // anche il player di questo browser smette di valere sul server; senza rete si esce lo stesso
+  const dev = localStorage.getItem('mm_device');
+  if (dev) await fetch(API + '/device', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + dev }, body: '{"action":"logout"}', signal: AbortSignal.timeout(3000) }).catch(() => {});
+  await sb.auth.signOut(); for (const k of ['mm_device', 'mm_license', 'mm_acc_name', 'mm_acc_avatar']) localStorage.removeItem(k); location.href = '/'; };
 
 const fmt = (t) => new Date(t * 1000).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
 // "senza scadenza" oppure "per 3 mesi, fino al 21 marzo 2027"

@@ -80,6 +80,16 @@ ok('conferma contemporanea di due account: uno solo', app.filter((x) => x[0] ===
 const polls = await Promise.all([1, 2, 3].map(() => call('device', { action: 'poll', device_code: s.device_code })));
 ok('tre richieste insieme: un solo token', polls.filter((x) => x[1].device_token).length === 1, polls);
 
+const tok = polls.find((x) => x[1].device_token)[1].device_token;
+ok('uscita: il dispositivo vale prima e non vale dopo', (await call('license', {}, tok))[0] === 200 && (await call('device', { action: 'logout' }, tok))[0] === 200 && (await call('license', {}, tok))[0] === 401);
+const live = T.mm_devices.filter((x) => !x.revoked_at).length;
+ok('uscita con un token inventato: non tocca gli altri', (await call('device', { action: 'logout' }, 'mmd_inventato'))[0] === 200 && T.mm_devices.filter((x) => !x.revoked_at).length === live);
+const from = (ip) => ({ 'cf-connecting-ip': ip }); let starts = 0; for (let i = 0; i < 25; i++) if ((await call('device', { action: 'start' }, null, from('7.7.7.7')))[0] === 200) starts++;
+ok('codici di collegamento a raffica: fermati dopo 20, gli altri no', starts === 20 && (await call('device', { action: 'start' }, null, from('8.8.8.8')))[0] === 200, starts);
+let tries = 0; for (let i = 0; i < 25; i++) if ((await call('device', { action: 'approve', user_code: 'AAAA-AAA' + i }, 't2'))[0] === 404) tries++;
+ok('codici di collegamento indovinati: fermati', tries <= 20 && (await call('device', { action: 'approve', user_code: 'AAAA-AAAA' }, 't2'))[0] === 429, tries);
+ok('richiesta enorme rifiutata, la foto più grande no', (await call('profile', { avatar: 'x'.repeat(200000) }, 't1'))[0] === 413 && (await call('profile', { avatar: 'data:image/jpeg;base64,' + 'A'.repeat(59900) }, 't1'))[0] === 200);
+
 ok('billing: azione sconosciuta rifiutata', (await call('billing', { action: 'boh' }, 't1'))[0] === 400);
 ok('activate: identificativo strano mai mandato a Stripe', (await call('activate', { setupIntent: '../x' }, 't1'))[0] === 400 && S.asked === 0);
 S.si.seti_1 = { id: 'seti_1', customer: 'cus_1', status: 'succeeded', payment_method: 'pm_1' };
@@ -126,6 +136,10 @@ down.add('mm_req_votes'); ok('voto con database giù: errore, non "già votato"'
 await ask({ action: 'mark', dj_key, id: g.id, status: 'rejected' });
 r = (await ask({ action: 'info', code, client: 'c1' }, '10.0.0.1'))[1]; ok('chi l\'ha chiesta vede che è stata scartata, gli altri non la votano', r.mine[0]?.status === 'rejected' && !r.open.some((x) => x.id === g.id), r);
 ok('l\'indirizzo falso nell\'intestazione non cambia chi sei', (await ask({ action: 'info', code, client: 'c1' }, '10.0.0.1', { 'x-forwarded-for': '6.6.6.6' }))[1].mine.length === 1);
+const odd = (await ask({ action: 'send', code, client: 'odd', title: 'Ga\u202eso\u200blina' + 'e' + '\u0301'.repeat(50) + ' <b>', name: '\u2067Anna' }, '10.9.9.9'))[1], oddRow = T.mm_requests.find((x) => x.id === odd.id);
+ok('niente caratteri invisibili, scritte girate o pile di accenti sullo schermo del DJ', oddRow.title.startsWith('Gasolina') && oddRow.title.length < 20 && oddRow.name === 'Anna' && !/[<>]/.test(oddRow.title), oddRow);
+ok('emoji e accenti normali restano', (await (async () => { const z = (await ask({ action: 'send', code, client: 'emo', title: 'Perché 👨‍👩‍👧 però' }, '10.9.9.8'))[1]; return T.mm_requests.find((x) => x.id === z.id).title; })()) === 'Perché 👨‍👩‍👧 però');
+ok('richiesta enorme o rovinata: rifiutata senza errori del server', (await ask({ action: 'send', code, title: 'x'.repeat(20000) }))[0] === 413 && (await ask(null))[0] === 404 && (await ask([1]))[0] === 404);
 let first429 = 0; for (let i = 1; i <= 45 && !first429; i++) if ((await ask({ action: 'send', code, client: 'spam' + i, title: 'Brano ' + i }, '66.6.6.6'))[0] === 429) first429 = i;
 ok('raffica dalla stessa rete fermata dopo 40', first429 === 41, first429);
 

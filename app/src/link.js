@@ -128,7 +128,8 @@
         if (s !== this.state) { this.state = s; opts.onLink && opts.onLink(s); }
       },
       _env(env, via) {
-        if (!env || env.from === me) return;
+        if (!env || typeof env !== 'object' || typeof env.from !== 'string' || env.from === me) return;
+        if (!env.p || typeof env.p !== 'object') env.p = {};   // un messaggio rovinato non deve fermare gli altri
         if (env.to && env.to !== me) return;
         const x = this.pcs.get(env.from);
         if (x && via === 'direct') { if (x.mute) { x.mute = false; this._set(); } }
@@ -169,7 +170,7 @@
           x.dc = dc;
           dc.onopen = () => { this._set(); opts.onPeers && opts.onPeers(this.list()); };
           dc.onclose = () => { this._set(); opts.onPeers && opts.onPeers(this.list()); if (this.pcs.get(k) === x) this._gone(k); };
-          dc.onmessage = (e) => { let env; try { env = JSON.parse(e.data); } catch (z) { return; } this._env(env, 'direct'); };
+          dc.onmessage = (e) => { let env; try { env = JSON.parse(e.data); } catch (z) { return; } if (env) env.from = k; this._env(env, 'direct'); };   // dal canale diretto può scrivere solo chi c'è dall'altra parte: il mittente dichiarato non conta
         };
         pc.ondatachannel = (e) => bind(e.channel);
         pc.onconnectionstatechange = () => {

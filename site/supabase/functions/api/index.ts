@@ -37,6 +37,20 @@ const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers
 const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...CORS } });
 const bearer = (req: Request) => { const h = req.headers.get('authorization') || ''; return h.startsWith('Bearer ') ? h.slice(7).trim() : null; };
 
+// Freno per chi insiste (in memoria, per istanza): max richieste ogni ms per la stessa chiave.
+const MAX_BODY = 100_000;              // la cosa più grande che arriva è la foto del profilo (60.000 caratteri)
+const hits = new Map<string, { n: number; t: number; ms: number }>();
+function tooFast(key: string, max: number, ms = 60e3) {
+  const now = Date.now();
+  if (hits.size > 5000) for (const [k, v] of hits) if (now - v.t > v.ms) hits.delete(k);
+  let v = hits.get(key);
+  if (!v || now - v.t > ms) hits.set(key, v = { n: 0, t: now, ms });
+  return ++v.n > max;
+}
+const slowDown = () => json({ error: 'Troppe richieste. Riprova tra qualche minuto.' }, 429);
+// l'IP lo scrive la rete davanti alla funzione; x-forwarded-for, che chiunque può mandare, solo se manca il resto
+const ip = (req: Request) => (req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0]).trim() || 'x';
+
 // --- crypto (WebCrypto) ---
 const enc = new TextEncoder();
 const b64u = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -71,7 +85,7 @@ async function userFromDevice(req: Request) {
   const { data } = await db.from('mm_devices').select('id,user_id,revoked_at').eq('token_hash', await sha256(t)).maybeSingle();
   if (!data || data.revoked_at) return null;
   await db.from('mm_devices').update({ last_seen_at: new Date().toISOString() }).eq('id', data.id);
-  return { id: data.user_id as string, email: undefined as string | undefined };
+  return { id: data.user_id as string, email: undefined as string | undefined, deviceId: data.id as string };
 }
 async function getProfile(id: string) {
   const { data } = await db.from('mm_profiles').select('*').eq('id', id).maybeSingle();
@@ -291,14 +305,17 @@ const routes: Record<string, (req: Request, b: any, raw: string) => Promise<Resp
   // Webhook Stripe: se c'è il segreto (STRIPE_WEBHOOK_SECRET o mm_settings) controlla la firma;
   // altrimenti rilegge l'evento da Stripe con la chiave segreta (un evento falso non esiste lì).
   async webhook(req, b, raw) {
-    if (typeof b.id !== 'string' || !b.id.startsWith('evt_')) return json({ error: 'Evento non valido' }, 400);
+    if (!/^evt_[A-Za-z0-9_]{1,80}$/.test(String(b.id || ''))) return json({ error: 'Evento non valido' }, 400);
     await ensureStripe();
     const secret = Deno.env.get('STRIPE_WEBHOOK_SECRET') || (await settings()).stripe_webhook_secret;
     let ev: any;
     if (secret) {
       try { ev = await stripe().webhooks.constructEventAsync(raw, req.headers.get('stripe-signature') || '', secret, undefined, Stripe.createSubtleCryptoProvider()); }
       catch (e) { console.error('firma webhook', e); return json({ error: 'Firma non valida' }, 400); }
-    } else ev = await stripe().events.retrieve(b.id);
+    } else {
+      if (tooFast('webhook|' + ip(req), 120)) return slowDown();   // senza firma ogni evento costa una domanda a Stripe
+      ev = await stripe().events.retrieve(b.id);
+    }
     const o = ev.data.object;
     if (ev.type.startsWith('customer.subscription.')) await syncSubscription(await stripe().subscriptions.retrieve(o.id));
     else if (ev.type === 'checkout.session.completed' && o.subscription) await syncSubscription(await stripe().subscriptions.retrieve(o.subscription));
@@ -319,6 +336,7 @@ const routes: Record<string, (req: Request, b: any, raw: string) => Promise<Resp
   async 'setup-intent'(req) {
     const user = await userFromSession(req);
     if (!user) return json({ error: 'Accesso richiesto' }, 401);
+    if (tooFast('carta|' + user.id, 10, 10 * 60e3)) return slowDown();   // niente prove di carte a raffica
     await ensureStripe();
     const p = await getProfile(user.id);
     const customer = await ensureCustomer(user, p);
@@ -513,6 +531,8 @@ const routes: Record<string, (req: Request, b: any, raw: string) => Promise<Resp
   // Collegamento app ↔ account con codice da confermare sul sito.
   async device(req, b) {
     if (b.action === 'start') {
+      // non serve l'accesso: senza un limite chiunque potrebbe riempire la tabella
+      if (tooFast('start|' + ip(req), 20, 10 * 60e3)) return slowDown();
       const device_code = randomToken(32);
       for (let i = 0; i < 5; i++) {
         const code = userCode();
@@ -532,9 +552,19 @@ const routes: Record<string, (req: Request, b: any, raw: string) => Promise<Resp
       if (!took?.length) return json({ error: 'Codice scaduto' }, 410);
       return json({ device_token: await issueDeviceToken(took[0].user_id, took[0].name, 'desktop') });
     }
+    // uscita dall'account: il token di questo dispositivo smette di valere anche sul server
+    if (b.action === 'logout') {
+      const dev = await userFromDevice(req);
+      if (dev) {
+        const { error } = await db.from('mm_devices').update({ revoked_at: new Date().toISOString() }).eq('id', dev.deviceId);
+        if (error) throw error;
+      }
+      return json({ ok: true });
+    }
     const user = await userFromSession(req);
     if (!user) return json({ error: 'Accesso richiesto' }, 401);
     if (b.action === 'approve') {
+      if (tooFast('approve|' + user.id, 20, 10 * 60e3)) return slowDown();   // niente codici a tentativi
       const code = String(b.user_code || '').toUpperCase().trim();
       const { data: row } = await db.from('mm_device_codes').select('user_code,expires_at,user_id').eq('user_code', code).maybeSingle();
       if (!row || new Date(row.expires_at) < new Date()) return json({ error: 'Codice non valido o scaduto' }, 404);
@@ -550,6 +580,19 @@ const routes: Record<string, (req: Request, b: any, raw: string) => Promise<Resp
   },
 };
 
+// legge il corpo fermandosi al limite: una richiesta enorme non arriva mai tutta in memoria
+async function readBody(req: Request, max: number): Promise<string | null> {
+  if (Number(req.headers.get('content-length') || 0) > max) return null;
+  if (!req.body) return '';
+  const rd = req.body.getReader(), dec = new TextDecoder(); let n = 0, s = '';
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) return s + dec.decode();
+    n += value.length;
+    if (n > max) { await rd.cancel().catch(() => {}); return null; }
+    s += dec.decode(value, { stream: true });
+  }
+}
 const GET_OK = new Set(['config', 'license']);   // le sole letture senza effetti
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
@@ -558,7 +601,8 @@ Deno.serve(async (req) => {
   if (!fn) return json({ error: 'Non trovato' }, 404);
   if (req.method !== 'POST' && !(req.method === 'GET' && GET_OK.has(name))) return json({ error: 'Metodo non valido' }, 405);
   try {
-    const raw = req.method === 'POST' ? await req.text() : '';
+    const raw = req.method === 'POST' ? await readBody(req, MAX_BODY) : '';
+    if (raw === null) return json({ error: 'Richiesta troppo grande' }, 413);
     let b: any = {};
     try { b = JSON.parse(raw); } catch { /* corpo vuoto o non valido */ }
     return await fn(req, b && typeof b === 'object' ? b : {}, raw);
