@@ -67,7 +67,7 @@
   function later() { clearTimeout(retryT); const ms = Math.min(5000, 700 * Math.pow(1.7, retry++)); retryT = setTimeout(sock, ms); }
   addEventListener('online', check);
   // il telefono passa dal Wi-Fi alla rete mobile (o il contrario) senza restare mai "senza rete": i collegamenti vecchi però sono morti
-  const net = navigator.connection; let kind = net && net.type;
+  const net = window.navigator && navigator.connection; let kind = net && net.type;
   if (net && net.addEventListener) net.addEventListener('change', () => { if (net.type === kind) return; kind = net.type; if (kind !== 'none') check(); });
   addEventListener('pageshow', (e) => { if (e.persisted) check(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
