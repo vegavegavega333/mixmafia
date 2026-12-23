@@ -177,7 +177,7 @@ const VoiceDB = {
   }
 };
 // lascia passare un fotogramma tra due copie d'audio: un brano intero sono decine di MB, tutte insieme fanno uno scatto
-const breathe = () => new Promise(r => setTimeout(r, 16));
+const breathe = () => new Promise(r => setTimeout(r, 16)).then(() => Motion.calm()); // e aspetta che la copertina sia atterrata sul deck
 // Stems: voce e base separate una volta per brano in un worker (src/stems-worker.js), poi il brano ha quattro canali:
 // sinistra, destra e voce (sinistra e destra). Il canale del mixer somma o toglie la voce con due guadagni: nessun calcolo durante il set,
 // nessun ritardo audio, e i cambi voce/base cadono sul beat esatto.
@@ -236,7 +236,7 @@ const Stems = {
   },
   // parole e frasi buone da mandare in loop ("Parola in loop"), cercate nel worker sulla sola voce
   async findHooks(t, nb) {
-    if (t._hooks) return;
+    if (t._hooks) return; await breathe();
     const D = Math.max(1, Math.round(nb.sampleRate / 11025)), n = Math.floor(nb.length / D), x = new Float32Array(n), v = nb.getChannelData(2), w = nb.getChannelData(3);
     for (let i = 0; i < n; i++) { let s = 0; for (let j = i * D, z = j + D; j < z; j++) s += v[j] + w[j]; x[i] = s / (2 * D); if (!(i & 0x3ffff)) await breathe(); }
     const a = gridView(t), pos = []; for (let k = 0; k <= a.nBeats; k++) { const p = gPosOfBeat(a, k); if (p >= 0 && p < nb.duration) pos.push(p); }
