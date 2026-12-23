@@ -18,7 +18,8 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log(c ? 'ok  ' : '
   const cur = await p.evaluate(() => { const O = __dj.Automix.lead; return O.beatOf(O.pos); });
   await p.evaluate(() => __dj.Automix.mixNow()); x = await g(); ok('Mixa ora: entro 8 battute', x.m - cur < 40 && x.m > cur, { ora: cur, m: x.m });
   await p.waitForFunction(() => __dj.Automix.trans && __dj.ctx.currentTime > __dj.Automix.trans.tStart + 0.3, { timeout: 40000 });
-  ok('parte dall\'intro', await p.evaluate(() => { const I = __dj.Automix.trans.I; return I.beatOf(I.pos) < 4; }));
+  // lo Scambio voce, voluto così, mette sotto la voce del vecchio la base del nuovo presa dal drop
+  ok('parte dall\'intro (Scambio voce: dal drop)', await p.evaluate((drop) => { const t = __dj.Automix.trans, I = t.I, b = I.beatOf(I.pos) - (t.style === 'vocalswap' ? drop : 0); return b >= 0 && b < 4; }, x.drop));
   await p.waitForFunction(() => !__dj.Automix.trans && __dj.Automix.plan, { timeout: 60000 }); await sleep(300); x = await g();
   ok('la scelta Intro resta per il brano dopo', x.on === 'intro' && x.entra <= x.primo + 1 && at(x), x);
   ok('nessun errore', !errs.length, errs); console.log(bad ? bad + ' errori' : 'TUTTO OK'); await b.close(); process.exit(bad ? 1 : 0);
