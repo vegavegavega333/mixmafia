@@ -4,7 +4,8 @@
 // Tutto sta in un livello trasparente sopra i deck che non prende i clic. Con "riduci movimento" o la finestra nascosta non parte niente.
 const Motion = {
   SPRING: 'cubic-bezier(.34,1.45,.5,1)', OUT: 'cubic-bezier(.16,1,.3,1)', IN: 'cubic-bezier(.5,0,.85,.4)',
-  FLY: 640, S: { A: null, B: null }, box: null, tr: null, hitAt: -1e4,
+  FLY: 640, // durata del volo fino all'impatto
+  S: { A: null, B: null }, box: null, tr: null, hitAt: -1e4,
   get still() { return document.hidden || matchMedia('(prefers-reduced-motion:reduce)').matches; },
   layer() { return this.box || (this.box = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'motion', ariaHidden: 'true' }))); },
   // pezzo temporaneo: si toglie con un timer, così non resta sullo schermo nemmeno se la finestra va in secondo piano
@@ -46,41 +47,49 @@ const Motion = {
     const mover = (cls, delay) => {
       const x = this.put(cls, x1 - s / 2, y1 - s / 2, s, s, 0, col), y = x.appendChild(document.createElement('i')), o = { duration: T - delay, delay, fill: 'both' };
       x.animate([{ transform: `translateX(${x0 - x1}px)` }, { transform: 'none' }], { ...o, easing: 'cubic-bezier(.45,0,.3,1)' });
-      y.animate([{ transform: `translateY(${y0 - y1}px)` }, { transform: 'none' }], { ...o, easing: src ? 'cubic-bezier(.5,-.35,.35,1)' : this.IN }); return [x, y];
+      // sale sopra il deck, resta un attimo sospesa e cade sul disco accelerando: l'impatto è il punto più veloce
+      const top = Math.min(y0 - y1, 0) - s * (src ? 0.75 : 0), fall = 'cubic-bezier(.5,0,.95,.7)';
+      y.animate(src ? [{ transform: `translateY(${y0 - y1}px)`, easing: 'cubic-bezier(.4,0,.3,1)' }, { transform: `translateY(${top}px)`, offset: 0.66, easing: fall }, { transform: 'none' }] : [{ transform: `translateY(${top}px)`, easing: fall }, { transform: 'none' }], o); return [x, y];
     };
     // scia della luce del deck, dietro la copertina
     if (src) for (let i = 4; i; i--) { const [x, y] = mover('mo-tail', i * 34), k = 0.95 - i * 0.14; y.innerHTML = '<i></i>'; y.firstChild.animate([{ transform: `scale(${k0 * 0.6})`, opacity: 0 }, { opacity: 0.8 - i * 0.14, offset: 0.35 }, { opacity: 0.8 - i * 0.14, transform: `scale(${k})`, offset: 0.8 }, { transform: `scale(${k})`, opacity: 0 }], { duration: T, fill: 'both' }); setTimeout(() => x.remove(), T + 80); }
     const [x, y] = mover('mo-fly', 0);
     y.innerHTML = `<i class="mo-rot"><i class="mo-disc${art ? '' : ' none'}"><i style="${art}"></i></i><i class="cov${art ? '' : ' none'}" style="${art}"></i></i><b class="mo-badge">${d.id}</b>`;
     const [rot, badge] = y.children, [disc, sq] = rot.children;
-    rot.animate([{ transform: `scale(${k0}) rotate(0)`, easing: this.OUT }, { transform: `scale(${Math.max(k0 * 1.7, 0.5)}) rotate(${dir * -14}deg)`, offset: 0.2, easing: 'cubic-bezier(.45,.1,.5,1)' }, { transform: 'scale(1.2) rotate(600deg)', offset: 0.8, easing: this.IN }, { transform: 'scale(1) rotate(720deg)' }], { duration: T, fill: 'both' });
+    // giro e grandezza vanno per conto loro: un movimento solo ciascuno, senza scatti in mezzo
+    rot.animate([{ rotate: '0deg' }, { rotate: `${dir * 360}deg` }], { duration: T, easing: 'cubic-bezier(.35,0,.45,1)', fill: 'both' });
+    rot.animate([{ scale: k0, easing: 'cubic-bezier(.4,0,.3,1)' }, { scale: 1.32, offset: 0.66, easing: 'cubic-bezier(.5,0,.95,.7)' }, { scale: 1 }], { duration: T, fill: 'both' });
     // mentre gira la copertina quadrata lascia il posto al vinile
     sq.animate([{ opacity: 1 }, { opacity: 1, offset: 0.34 }, { opacity: 0, offset: 0.56 }, { opacity: 0 }], { duration: T, fill: 'both' });
     disc.animate([{ opacity: 0 }, { opacity: 0, offset: 0.26 }, { opacity: 1, offset: 0.42 }, { opacity: 1 }], { duration: T, fill: 'both' });
     badge.animate([{ opacity: 0, transform: 'scale(0)' }, { opacity: 0, transform: 'scale(0)', offset: 0.72 }, { opacity: 1, transform: 'none' }], { duration: T, easing: 'linear', fill: 'both' });
     S.x = x; S.land = performance.now() + T;
-    // il disco di prima viene lanciato fuori, verso l'esterno
+    // mentre cade il vinile si mette già all'angolo del disco vero (la tacca segue la posizione nel brano)
+    setTimeout(() => { if (this.S[d.id] === S && S.done) disc.firstChild.animate([{ rotate: '0deg' }, { rotate: `${((d.pos / TURN) % 1 + 1.5) % 1 * 360 - 180}deg` }], { duration: T * 0.34, easing: 'ease-in-out', fill: 'both' }); }, T * 0.66);
+    // l'impatto lancia fuori il disco di prima, verso l'esterno
     const old = Hands.S[d.id].track, was = old && old !== t && this.disc(d.id).querySelector('.disc-art').style.backgroundImage;
     if (old && old !== t) setTimeout(() => {
       if (this.S[d.id] !== S) return; const o = this.put('mo-disc' + (was ? '' : ' none'), x1 - s / 2, y1 - s / 2, s, s, 460, col); o.innerHTML = '<i></i>'; o.firstChild.style.backgroundImage = was || ''; this.box.prepend(o); // sotto a quello che arriva
       o.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${dir * s * 0.5}px,${-s * 0.18}px) rotate(${dir * 120}deg) scale(.86)`, opacity: 0.9, offset: 0.45 }, { transform: `translate(${dir * s * 1.25}px,${s * 0.5}px) rotate(${dir * 300}deg) scale(.6)`, opacity: 0 }], { duration: 460, easing: 'cubic-bezier(.3,.1,.7,.9)', fill: 'both' });
-    }, T - 230);
+    }, T - 40);
     S.h = setTimeout(() => {
-      if (this.S[d.id] !== S) return; S.down = true; this.hit(d.id);
-      if (S.done) this.leave(d.id); else rot.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }], { duration: 1400, iterations: 30 }); // file grande ancora in lettura: il disco gira finché è pronto
+      if (this.S[d.id] !== S) return; S.down = true; this.bounce([this.disc(d.id), x], s); // copertina e disco vero rimbalzano insieme, così il passaggio non si vede
+      if (S.done) this.leave(d.id, true); else rot.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }], { duration: 1400, iterations: 30 }); // file grande ancora in lettura: il disco gira finché è pronto
     }, T);
   },
   // il brano è pronto (o non si legge): appena la copertina è a terra lascia il posto al disco vero
   loaded(d, t, ok) { const S = this.S[d.id]; if (!S || S.t !== t) return; if (!ok) return this.drop(d.id); S.done = true; if (S.down) this.leave(d.id); },
-  leave(id) { const S = this.S[id]; if (!S) return; this.S[id] = null; S.land = 0; if (!S.x) return; S.x.animate([{ opacity: 1 }, { opacity: 1, offset: 0.3 }, { opacity: 0 }], { duration: 220, fill: 'both' }); setTimeout(() => S.x.remove(), 240); },
+  leave(id, landed) { const S = this.S[id]; if (!S) return; this.S[id] = null; S.land = 0; if (!S.x) return; const ms = landed ? 420 : 220; S.x.animate([{ opacity: 1 }, { opacity: 1, offset: landed ? 0.7 : 0.3 }, { opacity: 0 }], { duration: ms, fill: 'both' }); setTimeout(() => S.x.remove(), ms + 20); },
   drop(id) { const S = this.S[id]; if (!S) return; clearTimeout(S.h); this.leave(id); },
-  // colpo sul disco: rimbalzo, anello e i sei raggi dell'asterisco
-  hit(id, big) {
-    const D = this.disc(id), r = D.getBoundingClientRect(), [x, y] = this.mid(r), s = r.width, col = `--dc:var(--${id.toLowerCase()});`, k = big ? 1.35 : 1; if (!s) return;
-    D.animate([{ transform: 'none' }, { transform: `scale(${big ? 1.1 : 0.9})`, offset: 0.18 }, { transform: 'scale(1.045)', offset: 0.5 }, { transform: 'none' }], { duration: 460, easing: 'ease-out' });
-    for (let i = 0; i < (big ? 2 : 1); i++) this.put('mo-ring', x - s / 2, y - s / 2, s, s, 620 + i * 110, col).animate([{ transform: 'scale(.96)', opacity: 0.95 }, { transform: `scale(${1.5 * k})`, opacity: 0 }], { duration: 560, delay: i * 110, easing: this.OUT, fill: 'both' });
-    this.rays(x, y, s * 0.56, s * 0.42 * k, col, 480);
+  // schianto sul disco: affonda, rimbalza verso l'alto e si assesta come una molla. k = forza
+  bounce(els, s, k = 1) {
+    const N = 40, HALF = 165, MS = HALF * 5, f = Array.from({ length: N + 1 }, (_, i) => {
+      const u = i / N, q = -Math.sin(u * 5 * Math.PI) * Math.exp(-u * 2.3) * (1 - u ** 3) * k, w = q > 0 ? q * 1.6 : q; // negativo = premuto giù, in su salta di più
+      return { transform: `translateY(${(-w * s * 0.16).toFixed(2)}px) scale(${(1 + w * 0.17).toFixed(4)})` };
+    });
+    for (const e of els) e.animate(f, { duration: MS });
   },
+  // i sei raggi dell'asterisco: solo sullo storico, a set salvato. Attorno ai dischi Vega non li vuole
   rays(x, y, r, len, css, ms) {
     for (let i = 0; i < 6; i++) {
       const a = i * 60 - 90, e = this.put('mo-ray', x, y - 3, len, 6, ms, css + `transform:rotate(${a}deg)`); e.innerHTML = '<i></i>';
@@ -121,14 +130,13 @@ const Motion = {
     const st = this.put('mo-star', x - s / 2, y - s / 2, s, s, 760); st.innerHTML = this.STAR;
     st.animate([{ transform: w.pose || 'scale(.4)', opacity: 1, easing: this.OUT }, { transform: 'scale(3.1) rotate(420deg)', opacity: 1, offset: 0.34, easing: this.IN }, { transform: 'scale(0) rotate(600deg)', opacity: 1 }], { duration: 760, fill: 'both' });
     this.put('mo-ring', x - 60, y - 60, 120, 120, 620, '--dc:#a78bfa;').animate([{ transform: 'scale(.3)', opacity: 1 }, { transform: 'scale(2.1)', opacity: 0 }], { duration: 620, easing: this.OUT, fill: 'both' });
-    this.rays(x, y, 58, 96, '--dc:#a78bfa;', 520);
     // la luce lascia il deck che esce, attraversa il mixer e accende quello che entra
     const wash = (id, css, on) => {
       const r = decks[id].el.getBoundingClientRect(), left = r.left < x, e = this.put('mo-wash ' + (left ? 'l' : 'r'), r.left, r.top, r.width, r.height, on ? 1150 : 420, css + `--to:${left ? 'left' : 'right'}`); e.innerHTML = '<i></i>'; const i = e.firstChild, out = left ? -101 : 101;
       if (on) i.animate([{ transform: `translateX(${-out}%)`, opacity: 1, easing: this.OUT }, { transform: 'none', opacity: 1, offset: 0.36 }, { transform: 'none', opacity: 0 }], { duration: 950, delay: 170, fill: 'both' });
       else i.animate([{ transform: 'none', opacity: 0.9 }, { transform: `translateX(${-out}%)`, opacity: 0.9 }], { duration: 340, easing: this.IN, fill: 'both' });
     };
-    wash(w.O, cO, false); wash(w.I, cI, true); this.comet(x, y, a, b, 330, 30, cI); setTimeout(() => { if (!this.still) this.hit(w.I, true); }, 270);
+    wash(w.O, cO, false); wash(w.I, cI, true); this.comet(x, y, a, b, 330, 30, cI); setTimeout(() => { const D = this.disc(w.I); if (!this.still) this.bounce([D], D.offsetWidth, 1.25); }, 270);
     AutomixUI.turn = (AutomixUI.turn || 0) + 360; $('#amToggle .am-star').style.transform = `rotate(${AutomixUI.turn}deg)`; // anche quello sul tasto fa un giro intero
   },
   off() {

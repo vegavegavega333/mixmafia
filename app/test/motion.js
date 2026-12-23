@@ -18,6 +18,9 @@ const { chromium } = require('playwright'), path = require('path'), fs = require
     while (h.track !== T[1] && performance.now() - t0 < 6000) await new Promise(r => setTimeout(r, 10)); return { fly, ready: Math.round(ready), held, hit: !!hit, end: h.track === T[1] };
   });
   ok('la copertina parte subito e il disco cambia quando atterra', L.fly === 1 && L.held && L.end, L); ok('i comandi restano cliccabili', L.hit);
+  // all'impatto il disco affonda e poi rimbalza più grande, senza lineette attorno
+  const watch = (p, id, until) => p.evaluate(async ([id, until]) => { const D = __dj.decks[id].el.querySelector('.disc'), t0 = performance.now(), m = [1]; let rays = 0; while (performance.now() - t0 < until) { m.push(new DOMMatrix(getComputedStyle(D).transform).a); rays = Math.max(rays, document.querySelectorAll('.mo-ray').length); await new Promise(r => setTimeout(r, 8)); } const lo = m.indexOf(Math.min(...m)), hi = m.indexOf(Math.max(...m)); return { lo: +m[lo].toFixed(3), hi: +m[hi].toFixed(3), order: lo < hi, end: +m.at(-1).toFixed(3), rays }; }, [id, until]);
+  await p.waitForTimeout(900); p.evaluate(() => __dj.decks.A.load(__dj.lib.tracks[0])); const W = await watch(p, 'A', 2300); ok('la copertina si schianta e rimbalza, senza lineette', W.lo < 0.93 && W.hi > 1.06 && W.order && W.end === 1 && !W.rays, W);
   await p.waitForTimeout(1300); ok('dopo il caricamento non resta niente', await left(p) === 0);
   // tre caricamenti di fila e un file rotto: vale l'ultimo, nessun resto
   await p.evaluate(async () => { const d = __dj.decks.B, T = __dj.lib.tracks; d.load(T[2]); d.load(T[3]); await d.load(T[4]); const x = Object.assign({}, T[0], { id: 999, file: new File(['x'], 'rotto.mp3'), key: 'x', name: 'rotto.mp3' }); await d.load(x); });
@@ -29,6 +32,7 @@ const { chromium } = require('playwright'), path = require('path'), fs = require
     document.querySelector('#amSwitch').value = 'slam'; document.querySelector('#amLen').value = '8'; const am = __dj.Automix; am.add(__dj.lib.tracks[2]); __dj.decks.A.play(); await am.start(); while (!am.plan) await new Promise(r => setTimeout(r, 30)); am.mixNow();
     const t0 = performance.now(); while (!ev.some(e => e[0] === 'strike') && performance.now() - t0 < 45000) await new Promise(r => setTimeout(r, 30)); return ev;
   });
+  const inId = await p.evaluate(() => __dj.Automix.trans ? __dj.Automix.trans.I.id : __dj.Motion.tr ? __dj.Motion.tr.I : null), Z = inId && await watch(p, inId, 900); ok('sul drop anche il disco che entra rimbalza, senza lineette', !!Z && Z.lo < 0.93 && Z.hi > 1.06 && !Z.rays, Z);
   const hits = S.filter(e => e[0] === 'strike'); ok('quattro scatti e un colpo solo sul drop', S.length === 5 && hits.length === 1 && hits[0][2] >= 0 && hits[0][2] < 0.12, S);
   ok('la copertina del brano dopo aspetta la fine del colpo', await p.evaluate(async () => { const M = __dj.Motion, t0 = performance.now(); while (performance.now() - t0 < 5000) { if (document.querySelector('.mo-fly')) return performance.now() - M.hitAt >= 900; await new Promise(r => setTimeout(r, 20)); } return false; }));
   await p.waitForTimeout(2600); ok('dopo lo switch non resta niente', await left(p) === 0, await left(p));
