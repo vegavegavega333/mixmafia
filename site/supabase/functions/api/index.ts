@@ -47,6 +47,7 @@ function tooFast(key: string, max: number, ms = 60e3) {
   if (!v || now - v.t > ms) hits.set(key, v = { n: 0, t: now, ms });
   return ++v.n > max;
 }
+const VOTES_MAX = 10_000, VOTES_PAGE = 100;   // voti agli switch: quanti per account e quanti per risposta
 const slowDown = () => json({ error: 'Troppe richieste. Riprova tra qualche minuto.' }, 429);
 // l'IP lo scrive la rete davanti alla funzione; x-forwarded-for, che chiunque può mandare, solo se manca il resto
 const ip = (req: Request) => (req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0]).trim() || 'x';
@@ -208,6 +209,7 @@ function ensureStripe() {
   })().catch((e) => { _setup = null; throw e; }));
 }
 
+const isAdmin = async (id: string) => ((await settings()).admin_user_ids || '').split(',').map((x) => x.trim()).includes(id);
 async function licenseFor(user: { id: string; email?: string }) {
   const p = await getProfile(user.id), info = planFromProfile(p);
   const now = Math.floor(Date.now() / 1000);
@@ -217,8 +219,9 @@ async function licenseFor(user: { id: string; email?: string }) {
   const exp = ends ? Math.min(now + LICENSE_TTL, info.until!) : now + LICENSE_TTL;
   const name = p.dj_name || null, avatar = p.avatar || null;
   const license = await signLicense({ v: 1, sub: user.id, plan: info.plan, status: info.status, trial: info.trial, until: info.until, name, iat: now, exp });
-  const admin = ((await settings()).admin_user_ids || '').split(',').map((x) => x.trim()).includes(user.id);
-  return { ...info, email: user.email, name, avatar, license, ...(admin ? { admin: true } : {}) };
+  const admin = await isAdmin(user.id);
+  // votes: copia dei voti agli switch nell'account, accesa finché l'utente non la spegne dall'app
+  return { ...info, email: user.email, name, avatar, license, votes: !p.votes_off, ...(admin ? { admin: true } : {}) };
 }
 // Buono attivo → sospende gli addebiti dell'abbonamento (pause_collection) fino alla fine del buono; buono tolto → riprende.
 async function syncInvitePause(userId: string) {
@@ -435,6 +438,50 @@ const routes: Record<string, (req: Request, b: any, raw: string) => Promise<Resp
     return json(await licenseFor(user));
   },
 
+  // Copia dei voti agli switch (cuore e pollice giù): segue l'utente sugli altri computer e serve a migliorare l'Automix. Ognuno vede solo i suoi.
+  // { on: true | false } accende o spegne (spenta si cancella tutto); { get, since, from } legge a pagine; { votes: [...] } scrive.
+  // Un voto per coppia e verso: da A a B. r = { s: { tipo: 1 | -1 }, how: { tipo: com'era fatto }, a, b: titolo e artista }; r nullo = voto tolto.
+  async votes(req, b) {
+    const user = (await userFromDevice(req)) || (await userFromSession(req));
+    if (!user) return json({ error: 'Accesso richiesto' }, 401);
+    if (tooFast('voti|' + user.id, 60)) return slowDown();
+    const p = await getProfile(user.id);
+    if (typeof b.on === 'boolean') {
+      const { error } = await db.from('mm_profiles').update({ votes_off: !b.on, updated_at: new Date().toISOString() }).eq('id', user.id);
+      if (error) throw error;
+      if (!b.on) { const { error } = await db.from('mm_switch_votes').delete().eq('user_id', user.id); if (error) throw error; }
+      return json({ ok: true });
+    }
+    if (p.votes_off) return json({ error: 'Copia dei voti spenta' }, 403);
+    if (b.get) {
+      const t = Date.parse(b.since), from = Math.min(VOTES_MAX, Math.max(0, Math.floor(Number(b.from)) || 0));
+      // un minuto indietro: due scritture quasi insieme possono arrivare in ordine diverso
+      const { data, error } = await db.from('mm_switch_votes').select('a,b,vote,voted_at,updated_at').eq('user_id', user.id).gt('updated_at', new Date(t > 0 ? t - 60e3 : 0).toISOString())
+        .order('updated_at').order('a').order('b').range(from, from + VOTES_PAGE - 1);
+      if (error) throw error;
+      const l = data || [];
+      return json({ votes: l.map((x) => ({ a: x.a, b: x.b, at: Date.parse(x.voted_at), r: x.vote })), last: l.length ? l[l.length - 1].updated_at : null, more: l.length === VOTES_PAGE });
+    }
+    const list = Array.isArray(b.votes) ? b.votes : [];
+    const name = (x: unknown) => typeof x === 'string' && x.length > 0 && x.length <= 400;
+    const good = (v: any) => v && name(v.a) && name(v.b) && Number.isFinite(v.at) && v.at > 0 && v.at < Date.now() + 864e5 && (v.r === null || (v.r && typeof v.r === 'object'
+      && v.r.s && typeof v.r.s === 'object' && Object.values(v.r.s).length > 0 && Object.values(v.r.s).every((x) => x === 1 || x === -1) && JSON.stringify(v.r).length <= 20000));
+    if (!list.length || list.length > 100 || !list.every(good)) return json({ error: 'Voti non validi' }, 400);
+    const rows = new Map(list.filter((v) => v.r).map((v) => [v.a + '\n' + v.b, { user_id: user.id, a: v.a, b: v.b, vote: v.r, voted_at: new Date(v.at).toISOString(), updated_at: new Date().toISOString() }]));
+    if (rows.size) {
+      const { count, error: e } = await db.from('mm_switch_votes').select('a', { count: 'exact', head: true }).eq('user_id', user.id);
+      if (e) throw e;
+      if ((count || 0) + rows.size > VOTES_MAX) return json({ error: 'Troppi voti' }, 413);
+      const { error } = await db.from('mm_switch_votes').upsert([...rows.values()], { onConflict: 'user_id,a,b' });
+      if (error) throw error;
+    }
+    for (const v of list) if (!v.r) {
+      const { error } = await db.from('mm_switch_votes').delete().eq('user_id', user.id).eq('a', v.a).eq('b', v.b);
+      if (error) throw error;
+    }
+    return json({ ok: true });
+  },
+
   // Codice invito: Pro gratis senza carta. Monouso, controllato qui sul server (l'app non può inventarselo).
   async redeem(req, b) {
     const user = (await userFromDevice(req)) || (await userFromSession(req));
@@ -475,8 +522,7 @@ const routes: Record<string, (req: Request, b: any, raw: string) => Promise<Resp
   async admin(req, b) {
     const user = await userFromSession(req);
     if (!user) return json({ error: 'Accesso richiesto' }, 401);
-    const admins = ((await settings()).admin_user_ids || '').split(',').map((x) => x.trim());
-    if (!admins.includes(user.id)) return json({ error: 'Non autorizzato' }, 403);
+    if (!(await isAdmin(user.id))) return json({ error: 'Non autorizzato' }, 403);
     const now = new Date().toISOString();
     if (b.action === 'create') {
       const count = Math.min(20, Math.max(1, Math.floor(Number(b.count)) || 1));

@@ -81,3 +81,9 @@
 @media (max-width:760px){.st-row{flex-wrap:wrap}.gd-k{columns:1}}
 .emptylib{font-family:var(--num);font-stretch:94%;font-size:14.5px}.emptylib b{font-size:26px;font-weight:800;font-stretch:72%;letter-spacing:0}
 @media (max-width:1269px){.am-vote .av-c{display:none}}
+/* avviso sulla copia dei voti (vote-sync.js): una volta sola, non blocca niente */
+.vs-note{position:fixed;left:50%;bottom:22px;transform:translate(-50%,0);z-index:45;width:min(430px,calc(100vw - 24px));padding:16px 18px 14px;border-radius:16px;background:#1a1d25;box-shadow:0 18px 44px -10px #000,inset 0 0 0 1px rgba(255,255,255,.08);font-family:var(--num)}
+.vs-note b{display:block;font-size:18px;font-weight:750;font-stretch:80%;line-height:1.2}
+.vs-note p{margin:5px 0 12px;color:var(--dim);font-size:13.5px;line-height:1.42;text-wrap:pretty}
+.vs-note div{display:flex;justify-content:flex-end;gap:8px}
+.vs-note button{min-height:40px;padding:0 16px;border:0;border-radius:12px;font:inherit;font-size:14px;font-weight:650}

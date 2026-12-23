@@ -1,22 +1,23 @@
 // ---------- Voti agli switch: cuore e pollice giù ----------
 // Il voto è del passaggio da A a B, in quel verso e con quel tipo di switch: B dopo A non dice niente su A dopo B, né sulle due canzoni.
 // Col cuore si salva anche com'era fatto (tutto il piano), così l'Automix lo rifà uguale. Primo pollice giù: altro tipo di switch.
-// Pollice giù su due tipi diversi: la coppia, in quel verso, si evita. Resta tutto sul PC, in IndexedDB.
+// Pollice giù su due tipi diversi: la coppia, in quel verso, si evita. Sta tutto sul PC, in IndexedDB.
+// Cosa se ne impara per gli altri brani: taste.js. La copia nell'account: vote-sync.js.
 const Votes = {
-  from: new Map(), SHOW: 15000, AFTER: 1800, CALM: 1600, cur: null, n: 0, recent: [],
+  from: new Map(), SHOW: 15000, AFTER: 1800, CALM: 1600, cur: null, n: 0, recent: [], rev: 0, // rev: cambia a ogni voto
   // stesso file anche se copiato altrove: nome e dimensione, senza la data
   id(key) { const p = String(key || '').split('|'); return p.length > 2 && /^\d+$/.test(p[p.length - 1]) ? p.slice(0, -1).join('|') : p.join('|'); },
   load() { return (this.ready = this.read()); },
   async read() { try { const d = await DB.get('meta', '__votes'); if (Array.isArray(d)) for (const [a, b, r] of d) if (!this.get(a, b)) this.put(a, b, r); } catch (e) { } },
   async save() { await this.ready; const L = []; for (const [a, m] of this.from) for (const [b, r] of m) L.push([a, b, r]); DB.put('meta', '__votes', L); },
   get(a, b) { const m = this.from.get(a); return m && m.get(b); },
-  put(a, b, r) { let m = this.from.get(a); if (!m) this.from.set(a, m = new Map()); if (r) m.set(b, r); else { m.delete(b); if (!m.size) this.from.delete(a); } },
-  // r = { s: { tipo: 1 | -1 }, how: com'era lo switch col cuore, at }. Tipo '' = set vecchi, quando non si segnava
+  put(a, b, r) { this.rev++; let m = this.from.get(a); if (!m) this.from.set(a, m = new Map()); if (r) m.set(b, r); else { m.delete(b); if (!m.size) this.from.delete(a); } },
+  // r = { s: { tipo: 1 | -1 }, how: com'era lo switch col cuore, f: { tipo: situazione, vedi taste.js }, at, u: account }. Tipo '' = set vecchi, quando non si segnava
   cast(a, b, how, v) {
-    a = this.id(a); b = this.id(b); const st = (how && how.style) || '', r = this.get(a, b) || { s: {} };
-    if (v) r.s[st] = v; else delete r.s[st];
+    a = this.id(a); b = this.id(b); const st = (how && how.style) || '', r = this.get(a, b) || { s: {} }, f = Taste.feat(how);
+    if (v) { r.s[st] = v; if (f) (r.f = r.f || {})[st] = f; } else { delete r.s[st]; if (r.f) delete r.f[st]; }
     if (v > 0) r.how = how || null; else if (r.how && r.how.style === st) r.how = null;
-    r.at = Date.now(); this.put(a, b, Object.keys(r.s).length ? r : null); this.save();
+    r.at = Date.now(); r.u = VoteSync.tag() || undefined; const left = Object.keys(r.s).length > 0; this.put(a, b, left ? r : null); this.save(); if (!left) VoteSync.gone(a, b); VoteSync.soon(); SetMemory.render();
     // proprio la coppia che sta per suonare: si rifà il piano
     const O = Automix.lead, I = O && O.other; if (Automix.on && Automix.plan && O && I && O.track && I.track && this.id(O.track.key) === a && this.id(I.track.key) === b) Automix.replan(true);
   },
@@ -38,7 +39,7 @@ const Votes = {
   // com'era fatto lo switch: tutto il piano, anche i campi che verranno, tolto quello che non si può scrivere
   how(O, I, p) {
     const flat = (k, v) => (v && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) !== Object.prototype ? undefined : v);
-    return Object.assign(JSON.parse(JSON.stringify(p, flat)), { ent: Automix.entryOf(I.track), gO: this.grid(O.a), gI: this.grid(I.a) });
+    return Object.assign(JSON.parse(JSON.stringify(p, flat)), { ent: Automix.entryOf(I.track), gO: this.grid(O.a), gI: this.grid(I.a), g: Automix.genreOf(O.a) });
   },
 
   // ---------- la domanda a fine switch ----------

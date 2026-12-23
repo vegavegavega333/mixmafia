@@ -12,7 +12,7 @@
   const K = { dev: 'mm_device', lic: 'mm_license', seen: 'mm_license_checked' };
   const REFRESH_MS = 6 * 3600e3;
   PLAN.tier = 'free';                          // finché la licenza non è verificata
-  let current = null, linking = false;
+  let current = null, linking = false, votes = null;   // votes: copia dei voti agli switch nell'account, true o false. null = non si sa
 
   const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
   let keyP;
@@ -70,6 +70,7 @@
     const seq = profSeq;
     try {
       const { status, data } = await call('license', null, dev);
+      if (typeof data.votes === 'boolean') votes = data.votes;
       if (status === 401) { localStorage.removeItem(K.dev); localStorage.removeItem(K.lic); saveProfile(null); }
       else if (data.license) { localStorage.setItem(K.lic, data.license); if (seq === profSeq) saveProfile(data); }   // un profilo salvato nel frattempo è più recente
       localStorage.setItem(K.seen, String(Date.now()));
@@ -155,6 +156,13 @@
     };
   }
 
+  // Voti agli switch (vote-sync.js): manda { votes }, legge { get, since, from }, accende o spegne { on }. null = non riuscito, si riprova più avanti.
+  async function askVotes(q) {
+    const dev = localStorage.getItem(K.dev);
+    if (!dev) return null;
+    try { const { status, data } = await call('votes', q, dev); if (status === 403) votes = false; if (status !== 200) return null; if (typeof q.on === 'boolean') votes = q.on; return data; } catch { return null; }
+  }
+
   // Codice invito (per le Impostazioni): lo controlla il server, poi arriva una licenza firmata come le altre.
   // Ritorna { ok, message, until? (secondi unix, se il Pro scade), tier?, needLink? }.
   async function redeem(code) {
@@ -173,7 +181,7 @@
     } catch { const m = 'Non riesco a contattare il server MixMafia.'; return { ok: false, message: m, error: m }; }
   }
 
-  window.MixMafiaLicense = { refresh, link, redeem, pushProfile, openAccount, get linked() { return !!localStorage.getItem(K.dev); }, get state() { return { tier: PLAN.tier, license: current }; } };
+  window.MixMafiaLicense = { refresh, link, redeem, pushProfile, askVotes, openAccount, get votes() { return votes; }, get linked() { return !!localStorage.getItem(K.dev); }, get state() { return { tier: PLAN.tier, license: current }; } };
   apply().then(refresh);
   setInterval(refresh, REFRESH_MS);
   // tornando all'app dopo aver pagato sul sito, ricontrolla subito
