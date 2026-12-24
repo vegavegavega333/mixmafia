@@ -1,16 +1,16 @@
 // ======================= Modalità B2B (jam tra due DJ con MixMafia) =======================
 // Uno apre la stanza (è il master: tiene il tempo e la coda), l'altro scrive lo stesso codice ed entra subito.
 // Dopo l'aggancio dal server i due PC si parlano diretti (WebRTC): ognuno suona dal suo PC nel suo canale del mixer,
-// vede i deck del socio come C e D, SYNC si aggancia al brano in onda del socio, coda jam condivisa e riordinabile.
+// SYNC si aggancia al brano in onda del socio, coda jam condivisa e riordinabile. I deck C e D, l'Automix in due e la libreria
+// condivisa stanno in jam.js.
 const B2B = (() => {
   const K = { sess: 'mm_b2b', jam: 'mm_b2b_jam', tries: 'mm_b2b_tries' };
-  const COL = { C: '#b08cff', D: '#4fd1c5' };
   let C = null, S = null;           // S = { code, role:'host'|'guest' }
   let partner = null;               // { id, name, photo }
   let pend = [], pendT = null, goneAt = 0; // chi ha il codice giusto ma aspetta che scada il posto tenuto al socio caduto (solo host)
   const HOLD = 15000;               // ms in cui il posto resta al socio che ha perso la rete o ricaricato
-  let link = 'offline', status = '', jam = [], jamSeq = 1, remote = { A: null, B: null, at: 0 }, waves = {};
-  let jamV = 0, deckN = Date.now(), lastTry = '', lastPartner = null, knocked = null, banned = new Set(), findT = null, timer = null, pingT = null, lastSent = 0, sig = '', bar = null, sugg = null, sentWave = {};
+  let link = 'offline', status = '', jam = [], jamSeq = 1, remote = { A: null, B: null, at: 0 };
+  let jamV = 0, deckN = Date.now(), lastTry = '', lastPartner = null, knocked = null, findT = null, timer = null, pingT = null, lastSent = 0, sig = '', sugg = null;
   const now = () => MMLink.now();
   const linked = () => !!(C && partner);
   const fmtCode = (c) => c;
@@ -26,7 +26,7 @@ const B2B = (() => {
   }
 
   // ---------- stanza ----------
-  // id fisso per questa finestra: chi ricarica resta lo stesso DJ (e chi è stato fatto uscire non rientra ricaricando)
+  // id fisso per questa finestra: chi ricarica resta lo stesso DJ
   const tabId = () => { let v = sessionStorage.getItem('mm_b2b_id'); if (!v) { v = MMLink.rid(12); sessionStorage.setItem('mm_b2b_id', v); } return v; };
   // appena collegati: 8 misure dell'orologio in 2 s, poi una ogni 1,5 s
   const burst = (id) => { for (let i = 0; i < 8; i++) setTimeout(() => C && C.ping(id), i * 250); };
@@ -35,7 +35,7 @@ const B2B = (() => {
   // prev: sessione salvata (ricaricamento della pagina): stesso ruolo, stesso codice, stesso gettone per rientrare
   function open(role, code, prev) {
     close(true);
-    S = Object.assign({ code, role, t: Date.now(), since: Date.now() }, prev || {}, { since: Date.now() }); knocked = null; if (!prev) banned = new Set(); save();
+    S = Object.assign({ code, role, t: Date.now(), since: Date.now() }, prev || {}, { since: Date.now() }); knocked = null; save();
     if (role === 'host') { jamV = Date.now(); goneAt = S.ptok ? Date.now() : 0; }   // jamV sempre crescente, anche dopo un ricaricamento
     if (role === 'host') { try { jam = JSON.parse(sessionStorage.getItem(K.jam) || '[]'); } catch (e) { jam = []; } }
     status = role === 'host' ? '' : 'Cerco la jam…';
@@ -58,12 +58,12 @@ const B2B = (() => {
           else if ((!partner || partner.id !== host.id) && knocked !== host.id) { partner = null; knocked = host.id; status = S.tok ? 'Rientro nella jam…' : 'Entro nella jam…'; C.send('knock', Object.assign(me(), { tok: S.tok || '' }), host.id); }
         } else if (partner && !l.some((p) => p.id === partner.id)) { toast(partner.name + ' si è disconnesso: aspetto che rientri'); lastPartner = partner; partner = null; goneAt = Date.now(); remote = { A: null, B: null, at: 0 }; }
         // il socio è tornato (rete caduta e ripresa): lo rifà entrare senza chiedere
-        else if (S.role === 'host' && !partner && lastPartner && S.ptok && l.some((p) => p.id === lastPartner.id)) { partner = lastPartner; lastPartner = null; full(); C.send('welcome', Object.assign(me(), { jam, v: jamV, tok: S.ptok }), partner.id); sentWave = {}; burst(partner.id); toast(partner.name + ' è rientrato nella jam'); }
+        else if (S.role === 'host' && !partner && lastPartner && S.ptok && l.some((p) => p.id === lastPartner.id)) { partner = lastPartner; lastPartner = null; full(); C.send('welcome', Object.assign(me(), { jam, v: jamV, tok: S.ptok }), partner.id); Jam.reset(); burst(partner.id); toast(partner.name + ' è rientrato nella jam'); }
         pend = pend.filter((p) => l.some((x) => x.id === p.id));
         paint();
       },
       onLink: (s) => { link = s; paint(); },
-      onMsg,
+      onMsg, bulk: (d) => Jam.onBulk(d),
     });
     clearInterval(timer); timer = setInterval(tick, 100);
     // orologio: una misura ogni 0,4 s nel primo minuto con il socio, poi ogni secondo (si tiene la migliore degli ultimi 60)
@@ -78,7 +78,7 @@ const B2B = (() => {
     return {
       j: safeJ(x.j), title: String(x.title || '').slice(0, 120), artist: String(x.artist || '').slice(0, 120),
       bpm: Number.isFinite(bpm) && bpm > 0 ? bpm : 0, key: String(x.key || '').slice(0, 8), kc: safeColor(x.kc),
-      by: String(x.by || 'DJ').slice(0, 40), played: !!x.played
+      k: String(x.k || '').slice(0, 400), by: String(x.by || 'DJ').slice(0, 40), played: !!x.played
     };
   };
   // i deck del socio guidano il mio SYNC: solo numeri veri e in un campo sensato
@@ -86,16 +86,18 @@ const B2B = (() => {
   const cleanDeck = (r) => {
     if (!r || typeof r !== 'object') return null;
     const o = { title: textOf(r.title, 200), artist: textOf(r.artist, 200), play: !!r.play };
-    if (r.eff == null) return o;   // brano ancora in analisi: niente tempo né onda
-    return Object.assign(o, { k: textOf(r.k, 200), key: textOf(r.key, 8), kc: safeColor(r.kc), bpm: numIn(r.bpm, 0, 400, 0), eff: numIn(r.eff, 20, 400, 0), dur: numIn(r.dur, 0, 86400, 0),
-      pos: numIn(r.pos, -60, 86400, 0), rate: numIn(r.rate, 0.1, 4, 1), air: !!r.air, beat: numIn(r.beat, -1e6, 1e6, 0), at: numIn(r.at, 0, 1e14, 0) });
+    Object.assign(o, Jam.cleanExtra(r), { k: textOf(r.k, 400), dur: numIn(r.dur, 0, 86400, 0), pos: numIn(r.pos, -60, 86400, 0), rate: numIn(r.rate, 0.05, 6, 1), air: !!r.air, at: numIn(r.at, 0, 1e14, 0) });
+    if (r.eff == null) return o;   // brano ancora in analisi: niente tempo
+    return Object.assign(o, { key: textOf(r.key, 8), kc: safeColor(r.kc), bpm: numIn(r.bpm, 0, 400, 0), eff: numIn(r.eff, 20, 400, 0),
+      beat: numIn(r.beat, -1e6, 1e6, 0) });
   };
   function close(silent) {
     if (C) { if (partner) C.send('bye', {}, partner.id); C.close(); }
-    C = null; partner = null; lastPartner = null; pend = []; clearTimeout(pendT); clearTimeout(findT); goneAt = 0; remote = { A: null, B: null, at: 0 }; waves = {}; sentWave = {};
+    C = null; partner = null; lastPartner = null; pend = []; clearTimeout(pendT); clearTimeout(findT); goneAt = 0; remote = { A: null, B: null, at: 0 };
     clearInterval(timer); clearInterval(pingT); timer = pingT = null;
     if (!silent) { S = null; sessionStorage.removeItem(K.sess); sessionStorage.removeItem(K.jam); jam = []; }
     for (const d of [decks.A, decks.B]) if (d._b2b) { d._b2b = null; d.syncOn = false; updateDeckUI(d); }
+    if (ctx) Jam.tick(remote);
     paint();
   }
   function onMsg(ev, p, from) {
@@ -105,15 +107,14 @@ const B2B = (() => {
       if (ev === 'knock') {
         const r = { id: from, name: String(p.name || 'DJ').slice(0, 40), photo: okPhoto(p.photo) }, back = !!(p.tok && S.ptok && p.tok === S.ptok);
         // lo stesso DJ che rientra (pagina ricaricata, rete tornata): dentro da solo, senza richiederlo
-        if (back) { partner = r; lastPartner = null; pend = pend.filter((x) => x.id !== from); full(); C.send('welcome', Object.assign(me(), { jam, v: jamV, tok: S.ptok }), from); sentWave = {}; burst(from); toast(r.name + ' è rientrato nella jam'); paint(); return; }
+        if (back) { partner = r; lastPartner = null; pend = pend.filter((x) => x.id !== from); full(); C.send('welcome', Object.assign(me(), { jam, v: jamV, tok: S.ptok }), from); Jam.reset(); burst(from); toast(r.name + ' è rientrato nella jam'); paint(); return; }
         if (partner) { C.send('nope', { why: 'full' }, from); return; }
-        if (banned.has(from)) { C.send('nope', { why: 'out' }, from); return; }
         if (pend.length >= 3 && !pend.some((x) => x.id === from)) { C.send('nope', { why: 'busy' }, from); return; }
         pend = pend.filter((x) => x.id !== from).concat(r); admit();
       }
       return;
     }
-    if (S.role === 'guest' && ev === 'nope') { const m = p.why === 'full' ? 'La jam è già piena.' : p.why === 'busy' ? 'Troppe richieste in attesa: riprova tra poco.' : 'Chi ha creato la jam ti ha fatto uscire.'; lastTry = S.code; close(false); status = m; toast(m); paint(); return; }
+    if (S.role === 'guest' && ev === 'nope') { const m = p.why === 'full' ? 'La jam è già piena.' : 'Troppe richieste in attesa: riprova tra poco.'; lastTry = S.code; close(false); status = m; toast(m); paint(); return; }
     if (S.role === 'guest' && ev === 'welcome') {
       partner = { id: from, name: String(p.name || 'DJ').slice(0, 40), photo: okPhoto(p.photo) };
       const back = !!S.tok; S.tok = String(p.tok || ''); save();
@@ -123,13 +124,13 @@ const B2B = (() => {
     if (!partner || from !== partner.id) return;
     switch (ev) {
       // il socio pensava di essersi perso (rete) ma per me è ancora dentro: gli ridico benvenuto
-      case 'knock': if (S.role === 'host' && p.tok && p.tok === S.ptok) { C.send('welcome', Object.assign(me(), { jam, v: jamV, tok: S.ptok }), from); sentWave = {}; } break;
-      case 'decks': if (p.n != null && remote.n != null && p.n <= remote.n) break; remote = { A: cleanDeck(p.A), B: cleanDeck(p.B), at: now(), from, n: p.n }; if (bar) paintBar(); break;
-      case 'wave': if (p.k && (p.d === 'A' || p.d === 'B') && typeof p.w === 'string' && p.w.length <= 4000) waves[p.d] = { d: p.d, k: textOf(p.k, 200), w: p.w }; break;
+      case 'knock': if (S.role === 'host' && p.tok && p.tok === S.ptok) { C.send('welcome', Object.assign(me(), { jam, v: jamV, tok: S.ptok }), from); Jam.reset(); } break;
+      case 'decks': if (p.n != null && remote.n != null && p.n <= remote.n) break; remote = { A: cleanDeck(p.A), B: cleanDeck(p.B), at: now(), from, n: p.n, am: p.am && typeof p.am === 'object' ? p.am : null }; break;
       case 'prof': partner.name = String(p.name || 'DJ').slice(0, 40); partner.photo = okPhoto(p.photo); paint(); break;
       case 'jam': if (p.v != null && p.v < jamV) break; jamV = p.v || 0; jam = Array.isArray(p.list) ? p.list.map(cleanJamItem).filter(Boolean).slice(-200) : []; paintJam(); break;  // in ordine: un messaggio vecchio arrivato tardi non sovrascrive
       case 'jop': if (S.role === 'host') jamOp(p, partner); break;
       case 'bye': toast(partner.name + ' è uscito dalla jam'); if (S.role === 'host') { S.ptok = null; lastPartner = null; save(); } if (S.role === 'guest') { partner = null; status = 'La stanza è stata chiusa.'; close(true); S = null; sessionStorage.removeItem(K.sess); } else { partner = null; } paint(); break;
+      default: Jam.msg(ev, p);
     }
   }
   const okPhoto = (s) => (typeof s === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length < 90000) ? s : '';
@@ -141,42 +142,28 @@ const B2B = (() => {
     if (wait > 0) { pendT = setTimeout(admit, wait + 20); return; }
     partner = pend.shift(); lastPartner = null; S.ptok = MMLink.rid(16); save(); full();
     C.send('welcome', Object.assign(me(), { jam, v: jamV, tok: S.ptok }), partner.id);
-    sentWave = {}; burst(partner.id); toast(partner.name + ' è entrato nella jam'); paint();
+    Jam.reset(); burst(partner.id); toast(partner.name + ' è entrato nella jam'); paint();
   }
   // posto preso: chi era in attesa lo sa subito
   function full() { clearTimeout(pendT); for (const x of pend) C.send('nope', { why: 'full' }, x.id); pend = []; }
-  // entrato qualcuno che non c'entra (codice indovinato): chi ha creato la jam lo fa uscire e non rientra
-  function kick() {
-    if (!partner || S.role !== 'host') return;
-    const p = partner; banned.add(p.id); C.send('nope', { why: 'out' }, p.id);
-    partner = null; lastPartner = null; S.ptok = null; save(); remote = { A: null, B: null, at: 0 }; waves = {};
-    toast(p.name + ' è fuori dalla jam'); paint();
-  }
-
   // ---------- stato dei miei deck verso il socio ----------
   function deckInfo(d) {
-    if (!d.track || !d.a) return d.track ? { title: d.track.title, artist: d.track.artist || '', play: d.playing } : null;
-    const t = linkTrack(d.track), ct = ctx.currentTime;
-    return { k: d.track.key || String(d.track.id), title: t.title, artist: t.artist, key: t.key, kc: t.kc, bpm: t.bpm, eff: +d.effBpm().toFixed(3), dur: +(d.buffer ? d.buffer.duration : 0).toFixed(2),
-      pos: +d.posAt(ct).toFixed(3), rate: +d.rate.toFixed(5), play: d.playing, air: Remote.audible(d), beat: +d.beatOf(d.posAt(ct)).toFixed(4), at: Math.round(epochOf(ct) * 10) / 10 };
-  }
-  function waveOf(d) {
-    const w = d.a && d.a.wave; if (!w) return null;
-    const N = 240, n = w.low.length, b = new Uint8Array(N * 3);
-    for (let i = 0; i < N; i++) { const a = Math.floor(i * n / N), z = Math.max(a + 1, Math.floor((i + 1) * n / N)); let l = 0, m = 0, h = 0; for (let j = a; j < z; j++) { l = Math.max(l, w.low[j]); m = Math.max(m, w.mid[j]); h = Math.max(h, w.high[j]); } b[i * 3] = l; b[i * 3 + 1] = m; b[i * 3 + 2] = h; }
-    let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s);
+    if (!d.track) return null;
+    const t = linkTrack(d.track), ct = ctx.currentTime, pos = d.posAt(ct);
+    const o = Object.assign({ k: d.track.key || String(d.track.id), title: t.title, artist: t.artist, dur: +(d.buffer ? d.buffer.duration : 0).toFixed(2), pos: +pos.toFixed(3), rate: +d.rate.toFixed(5), play: d.playing, air: Remote.audible(d), at: Math.round(epochOf(ct) * 10) / 10 }, Jam.extra(d));
+    return d.a ? Object.assign(o, { key: t.key, kc: t.kc, bpm: t.bpm, eff: +d.effBpm().toFixed(3), beat: +d.beatOf(pos).toFixed(4) }) : o;
   }
   function tick() {
-    if (!C || !ctx) return;
-    paintBar();
+    if (!ctx) return;
+    Jam.tick(remote);
+    if (!C) return;
     keepSync();
     if (!partner) return;
     const direct = C.direct(partner.id), T = Date.now();
-    const st = { A: deckInfo(decks.A), B: deckInfo(decks.B) };
-    const s2 = JSON.stringify([st.A && [st.A.k, st.A.play, st.A.air, st.A.rate], st.B && [st.B.k, st.B.play, st.B.air, st.B.rate]]);
+    const st = { A: deckInfo(decks.A), B: deckInfo(decks.B), am: Jam.amInfo() }, q = (x) => x && [x.k, x.play, x.air, x.rate, x.cue, x.hot, x.loop, x.sync, x.range, x.kl, x.st > 0];
+    const s2 = JSON.stringify([q(st.A), q(st.B), st.am]);
     // diretto: 5 volte al secondo; dal server: quando cambia qualcosa e ogni 2 s (il socio fa scorrere il tempo da solo)
     if ((direct && T - lastSent >= 190) || s2 !== sig || T - lastSent > 2000) { sig = s2; lastSent = T; st.n = ++deckN; C.send('decks', st, partner.id); }
-    for (const d of [decks.A, decks.B]) { const k = d.track && d.a ? (d.track.key || String(d.track.id)) : null; if (k && sentWave[d.id] !== k) { const w = waveOf(d); if (w) { sentWave[d.id] = k; C.send('wave', { d: d.id, k, w }, partner.id); } } }
     if (S.role === 'host') autoPlayed();
   }
 
@@ -236,7 +223,7 @@ const B2B = (() => {
   Deck.prototype.sync = function () { if (wantsRemote(this)) { if (syncRemote(this)) return; } this._b2b = null; return origSync.call(this); };
 
   // ---------- coda jam (chi ospita la tiene, l'altro manda le modifiche) ----------
-  function jamItem(t) { const v = linkTrack(t); return { j: S.role[0] + (jamSeq++) + '_' + Math.random().toString(36).slice(2, 6), title: v.title, artist: v.artist, bpm: v.bpm, key: v.key, kc: v.kc, dur: v.dur, by: me().name, byMe: null, played: false }; }
+  function jamItem(t) { const v = linkTrack(t); return { j: S.role[0] + (jamSeq++) + '_' + Math.random().toString(36).slice(2, 6), k: t.key, title: v.title, artist: v.artist, bpm: v.bpm, key: v.key, kc: v.kc, dur: v.dur, by: me().name, byMe: null, played: false }; }
   function jamOp(op, who) {
     const i = jam.findIndex((x) => x.j === op.j);
     if (op.op === 'add' && op.item) {
@@ -252,8 +239,9 @@ const B2B = (() => {
   }
   // le modifiche si vedono subito anche da chi le fa; chi ospita poi rimanda la coda giusta a tutti e due
   function jamDo(op) { if (S.role === 'host') jamOp(op, null); else { applyLocal(op); C.send('jop', op, partner && partner.id); } }
-  function applyLocal(op) { const i = jam.findIndex((x) => x.j === op.j); if (op.op === 'add') jam.push(op.item); else if (op.op === 'move' && i >= 0) { const [x] = jam.splice(i, 1); jam.splice(op.to, 0, x); } else if (op.op === 'rm' && i >= 0) jam.splice(i, 1); paintJam(); }
-  function addTrack(t) { if (!t) return; if (!t.a) { toast('Aspetta che il brano sia analizzato'); Analyzer.bump(t); return; } const it = jamItem(t); jamDo({ op: 'add', j: it.j, item: it }); }
+  function applyLocal(op) { const i = jam.findIndex((x) => x.j === op.j); if (op.op === 'add') jam.push(op.item); else if (op.op === 'move' && i >= 0) { const [x] = jam.splice(i, 1); jam.splice(op.to, 0, x); } else if (op.op === 'rm' && i >= 0) jam.splice(i, 1); else if (op.op === 'played' && i >= 0) jam[i].played = true; paintJam(); }
+  function addTrack(t) { if (!t || !linked()) return false; if (!rowData(t)) { toast('Aspetta che il brano sia analizzato'); if (!t.peer) Analyzer.bump(t); return false; }
+    if (jam.some((x) => !x.played && x.k === t.key)) { toast(`«${t.title}» è già in coda`); return false; } const it = jamItem(t); jamDo({ op: 'add', j: it.j, item: it }); }
   // brano della jam nella mia libreria?
   const libIdx = { sig: '', m: new Map() };
   function mine(it) {
@@ -310,71 +298,26 @@ const B2B = (() => {
     return best;
   }
 
-  // ---------- interfaccia: barra coi deck del socio (C e D) ----------
-  function ensureBar() {
-    if (bar) return bar;
-    bar = document.createElement('div'); bar.className = 'bb-bar'; bar.id = 'b2bBar';
-    bar.innerHTML = `<div class="bb-who"></div>${['C', 'D'].map((id) => `<div class="bb-dk" data-id="${id}" style="--c:${COL[id]}"><span class="bb-b">${id}</span><div class="bb-m"><div class="bb-t">—</div><div class="bb-s"></div></div><div class="bb-st"><b class="bb-bpm">--.-</b><span class="bb-rem">0:00</span></div><canvas class="bb-wv"></canvas><i class="bb-air"></i></div>`).join('')}`;
-    $('#waves').before(bar);
-    requestAnimationFrame(() => bar && bar.classList.add('in'));
-    return bar;
-  }
-  function paintBar() {
-    if (!linked()) { if (bar) { const b = bar; bar = null; b.classList.remove('in'); setTimeout(() => b.remove(), 350); document.body.classList.remove('b2b-on'); } return; }
-    ensureBar(); document.body.classList.add('b2b-on');
-    const who = bar.querySelector('.bb-who'), st = link === 'direct' ? 'Diretto' : link === 'relay' ? 'Via internet' : 'Riconnessione…';
-    const rtt = C.rtt(partner.id), key = partner.name + st + (rtt ? Math.round(rtt / 5) : '') + (partner.photo || '').slice(-24) + (partner.photo || '').length;
-    if (who._k !== key) { who._k = key; who.innerHTML = `${Profile.avatar(partner)}<div><b>${escapeHtml(partner.name)}</b><span><i class="cn-dot ${link === 'direct' ? 'ok' : link === 'relay' ? 'ok2' : 'wait'}"></i>${st}${rtt && link === 'direct' ? ' · ' + Math.max(1, Math.round(rtt / 2)) + ' ms' : ''}</span></div>${S.role === 'guest' ? '<em class="bb-master" title="Tiene il tempo: SYNC si aggancia al suo brano in onda">MASTER</em>' : ''}`; }
-    for (const [id, src] of [['C', 'A'], ['D', 'B']]) {
-      const el = bar.querySelector(`.bb-dk[data-id="${id}"]`), r = remote[src];
-      el.classList.toggle('empty', !r); el.classList.toggle('air', !!(r && r.play && r.air)); el.classList.toggle('play', !!(r && r.play));
-      if (!r) { if (el._k !== '-') { el._k = '-'; el.querySelector('.bb-t').textContent = 'Deck vuoto'; el.querySelector('.bb-s').textContent = ''; el.querySelector('.bb-bpm').textContent = '--.-'; el.querySelector('.bb-rem').textContent = ''; clearWave(el); } continue; }
-      const k = r.title + '|' + r.key + '|' + r.eff;
-      if (el._k !== k) { const eff = Number(r.eff); el._k = k; el.querySelector('.bb-t').textContent = r.title || '—'; el.querySelector('.bb-s').innerHTML = `${escapeHtml(r.artist || '')}${r.key ? ` <span class="keychip" style="background:${safeColor(r.kc)}">${escapeHtml(r.key)}</span>` : ''}`; el.querySelector('.bb-bpm').textContent = Number.isFinite(eff) && eff > 0 ? eff.toFixed(1) : '--.-'; }
-      const n = rNow(r); const pos = n ? n.pos : r.pos || 0, rem = Math.max(0, ((r.dur || 0) - pos) / Math.max(0.5, r.rate || 1));
-      const rt = fmtDur(rem); if (el._r !== rt) { el._r = rt; el.querySelector('.bb-rem').textContent = '-' + rt; }
-      drawWave(el, src, r, pos);
-    }
-  }
-  function clearWave(el) { const cv = el.querySelector('.bb-wv'); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); cv._k = null; }
-  function drawWave(el, src, r, pos) {
-    const cv = el.querySelector('.bb-wv'), W = Math.round(cv.clientWidth * devicePixelRatio), H = Math.round(cv.clientHeight * devicePixelRatio); if (!W || !H) return;
-    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; cv._k = null; }
-    const w = waves[src], k = (w && w.k === r.k ? w.k : 'none') + W;
-    if (cv._k !== k) {
-      cv._k = k; cv._img = document.createElement('canvas'); cv._img.width = W; cv._img.height = H;
-      const g = cv._img.getContext('2d');
-      if (w && w.k === r.k) {
-        let b = ''; try { b = atob(w.w); } catch (e) { b = ''; }
-        const N = b.length / 3, col = getComputedStyle(el).getPropertyValue('--c').trim() || '#b08cff';
-        if (N >= 1) for (let x = 0; x < W; x++) { const i = Math.floor(x * N / W) * 3, l = b.charCodeAt(i) / 255, m = b.charCodeAt(i + 1) / 255, h = b.charCodeAt(i + 2) / 255; const a = Math.max(l, m * 0.8, h * 0.6) * H * 0.46; g.fillStyle = col; g.globalAlpha = 0.85; g.fillRect(x, H / 2 - a, 1, a * 2); g.globalAlpha = 0.5; g.fillStyle = '#fff'; const hh = h * H * 0.22; g.fillRect(x, H / 2 - hh, 1, hh * 2); }
-      } else { g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, H / 2 - 1, W, 2); }
-    }
-    const f = r.dur ? clamp(pos / r.dur, 0, 1) : 0, px = Math.round(f * W);
-    if (cv._px === px && cv._kk === cv._k) return; cv._px = px; cv._kk = cv._k;
-    const g = cv.getContext('2d'); g.clearRect(0, 0, W, H);
-    g.globalAlpha = 0.38; g.drawImage(cv._img, 0, 0, px, H, 0, 0, px, H); g.globalAlpha = 1; g.drawImage(cv._img, px, 0, W - px, H, px, 0, W - px, H);
-    g.fillStyle = '#fff'; g.fillRect(px, 0, Math.max(1, devicePixelRatio), H);
-  }
-
   // ---------- interfaccia: sezione nella scheda Collega ----------
   function html() {
     const avs = (list) => `<span class="bb-avs">${list.map((p) => Profile.avatar(p, 'sm')).join('')}</span>`;
-    if (!C) return `<div class="cn-sec bb-sec"><div class="cn-h">${LINK_ICONS.b2b}<b>B2B</b></div>
-      <div class="hint">Suonate in due, ognuno dal suo PC: vedi i deck del socio come C e D, il SYNC va a tempo col suo brano e la coda è condivisa come una jam.</div>
+    if (!C) return `<div class="cn-sec bb-sec">
+      <div class="hint">Suonate in due, ognuno dal suo PC: quattro deck, una coda sola e la libreria di tutti e due.</div>
       <input id="bbCode" class="bb-code-in" placeholder="Codice della jam, es. 1234" aria-label="Codice della jam" maxlength="12" autocomplete="off" spellcheck="false" value="${escapeHtml(lastTry)}">
       <div class="bb-row"><button class="primary" data-cn="bHost">Crea la jam</button><button data-cn="bJoin">Entra</button></div>
       <div class="hint">Chi crea la jam inventa un codice, il socio scrive lo stesso codice e preme Entra.</div>
       ${status ? `<div class="hint warn">${escapeHtml(status)}</div>` : ''}</div>`;
     const lk = { direct: ['ok', 'Diretto'], relay: ['ok2', 'Via internet'], connecting: ['wait', 'Mi collego…'], offline: ['bad', 'Senza rete'] }[link] || ['wait', ''];
-    let h = `<div class="cn-sec bb-sec"><div class="cn-h">${LINK_ICONS.b2b}<b>B2B</b>${partner ? avs([me(), partner]) : ''}<span class="cn-live">${partner ? 'in jam' : 'aperta'}</span></div>`;
+    let h = `<div class="cn-sec bb-sec">`;
     if (S.role === 'host') h += `<div class="bb-code"><span>Codice della jam</span><b data-cn="bCopy" role="button" tabindex="0" title="Copia">${escapeHtml(fmtCode(S.code))}</b></div>`;
     if (!partner) {
       h += S.role === 'host' ? `<div class="hint">Di' il codice al socio: lo scrive in <i>Collega → B2B</i> sul suo PC, preme Entra ed è dentro.</div>` : `<div class="cn-peer muted"><span class="cn-dot wait"></span><span class="grow">${escapeHtml(status || 'In attesa…')}</span></div>`;
     } else {
-      h += `<div class="cn-peer"><span class="cn-dot ${lk[0]}"></span><span class="grow">Con <b>${escapeHtml(partner.name)}</b> · ${lk[1]}</span>${S.role === 'guest' ? '<span class="hint">tiene il tempo lui</span>' : '<span class="hint">tieni tu il tempo</span>'}</div>`;
+      h += `<div class="cn-peer">${avs([me(), partner])}<span class="grow">Con <b>${escapeHtml(partner.name)}</b> · <i class="cn-dot ${lk[0]}"></i> ${lk[1]}</span>${S.role === 'guest' ? '<span class="hint">tiene il tempo lui</span>' : '<span class="hint">tieni tu il tempo</span>'}</div>`;
     }
-    h += `<div class="rq-btns"><button data-cn="bLeave">${S.role === 'host' ? 'Chiudi la jam' : 'Esci'}</button>${partner && S.role === 'host' ? '<button data-cn="bKick">Fai uscire il socio</button>' : ''}</div></div>`;
+    const sw = (k, t) => `<label class="toggle bb-opt"><input type="checkbox" data-cn="bOpt" data-k="${k}"${Jam.opt[k] ? ' checked' : ''}><span class="sw"></span>${t}</label>`;
+    h += sw('ctl', 'Il socio può usare i miei deck') + sw('share', 'Condividi la mia libreria');
+    h += `<div class="rq-btns"><button data-cn="bLeave">Chiudi la jam</button></div></div>`;
     if (partner) h += jamHtml();
     return h;
   }
@@ -396,16 +339,25 @@ const B2B = (() => {
       ${P.length ? `<details class="bb-pl"><summary>Suonati (${P.length})</summary>${P.slice(-30).reverse().map(row).join('')}</details>` : ''}</div>`;
   }
   function paintJam() {
+    Jam.queued();
     if (!Connect.visible()) return;
     const el = $('#tab-connect .bb-jam'); if (!el || dragging) { if (!dragging) Connect.render(); return; }
     const tmp = document.createElement('div'); tmp.innerHTML = jamHtml(); el.replaceWith(tmp.firstElementChild);
   }
-  function paint() { Connect.render(); paintBar(); }
+  function paint() { Connect.render(); }
+  // una riga per la scheda Collega
+  const summary = () => (partner ? `Con ${partner.name}, ${link === 'direct' ? 'diretto' : 'via internet'}` : C ? 'In attesa del socio' : '');
+  // quello che serve a jam.js
+  const core = {
+    get partner() { return partner; }, get away() { return !!(C && S && !partner && (S.role === 'host' ? lastPartner && S.ptok : S.tok)); }, get role() { return S ? S.role : ''; }, get jam() { return jam; }, get link() { return link; }, me, mine, jamDo, epochOf, paintJam, jamHtml, bindDrag, get dragging() { return dragging; }, okPhoto: (s) => okPhoto(s),
+    get direct() { return !!(C && partner && C.direct(partner.id)); }, get bulk() { return C && partner ? C.bulk(partner.id) : null; },
+    send(ev, p) { if (C && partner) C.send(ev, p, partner.id); }, local: (t) => { const o = C && partner && C.clk.get(partner.id); return t - (o ? o.off : 0); },
+  };
 
   // trascina nella coda jam (riordina) e dalla libreria (aggiunge)
   let dragging = null;
-  function bindDrag() {
-    const tab = $('#tab-connect'); if (!tab) return;
+  function bindDrag(tab) {
+    if (!tab) return;
     tab.addEventListener('pointerdown', (e) => {
       const hd = e.target.closest('.bb-h'); if (!hd) return;
       const li = hd.closest('.bb-ji'), list = li.parentElement, items = Array.from(list.querySelectorAll('.bb-ji')), from = items.indexOf(li), H = li.offsetHeight + 2, y0 = e.clientY;
@@ -431,7 +383,7 @@ const B2B = (() => {
     }
     if (a === 'bLeave') { close(false); return; }
     if (a === 'bCopy') { try { await navigator.clipboard.writeText(fmtCode(S.code)); toast('Codice copiato'); } catch (e) { } return; }
-    if (a === 'bKick') return kick();
+    if (a === 'bOpt') { Jam.set(b.dataset.k, b.checked); b.blur(); return; }
     if (a === 'bAddSel') { if (!lib.sel) { toast('Seleziona un brano in libreria'); return; } addTrack(lib.sel); return; }
     const it = b.closest('.bb-ji');
     if (a === 'bRm' && it) return jamDo({ op: 'rm', j: it.dataset.j });
@@ -440,10 +392,10 @@ const B2B = (() => {
   }
   function profileChanged() { if (partner) C.send('prof', me(), partner.id); if (C) C.setMeta({ name: me().name }); }
   function init() {
-    bindDrag();
+    bindDrag($('#tab-connect'));
     try { const s = JSON.parse(sessionStorage.getItem(K.sess) || 'null'); if (s && s.code) open(s.role, s.code, s); } catch (e) { }
   }
-  return { init, click, html, profileChanged, get active() { return !!C; }, get linked() { return linked(); }, get state() { return { S, partner, link, jam, remote, pend }; }, rNow, phaseErr, rAir, addTrack, jamDo, suggest, cleanCode };
+  return { init, click, html, profileChanged, get active() { return !!C; }, get linked() { return linked(); }, get state() { return { S, partner, link, jam, remote, pend }; }, core, get summary() { return summary(); }, rNow, phaseErr, rAir, addTrack, jamDo, suggest, cleanCode };
 })();
 window.B2B = B2B;
 queueMicrotask(() => { B2B.init(); if (window.__dj) window.__dj.B2B = B2B; });

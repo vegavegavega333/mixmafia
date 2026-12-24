@@ -43,7 +43,7 @@ const Motion = {
   fly(d, S, src) {
     const t = S.t, D = this.disc(d.id).getBoundingClientRect(), s = D.width, T = this.FLY; if (!s || this.still) { S.land = 0; this.S[d.id] = null; return; }
     const [x1, y1] = this.mid(D), [x0, y0] = src ? this.mid(src) : [x1, y1 - s * 0.9], k0 = src ? src.width / s : 1.5;
-    const col = `--dc:var(--${d.id.toLowerCase()});`, art = t.cover ? `background-image:url('${t.cover}')` : '', dir = d.id === 'A' ? -1 : 1;
+    const col = `--dc:${deckVar(d.id)};`, art = t.cover ? `background-image:url('${t.cover}')` : '', dir = d.id === 'A' || d.id === 'C' ? -1 : 1;
     const mover = (cls, delay) => {
       const x = this.put(cls, x1 - s / 2, y1 - s / 2, s, s, 0, col), y = x.appendChild(document.createElement('i')), o = { duration: T - delay, delay, fill: 'both' };
       x.animate([{ transform: `translateX(${x0 - x1}px)` }, { transform: 'none' }], { ...o, easing: 'cubic-bezier(.45,0,.3,1)' });
@@ -115,7 +115,7 @@ const Motion = {
     if (!w.edge) {
       const x = (id) => decks[id].el.getBoundingClientRect().left, left = x(w.O) < x(w.I) ? w.O : w.I;
       w.edge = [w.O, w.I].map((id) => {
-        const e = document.createElement('i'), side = id === left ? 1 : -1; e.className = 'mo-edge'; e.ariaHidden = 'true'; e.style.setProperty('--dc', `var(--${id.toLowerCase()})`); e.innerHTML = '<i><i></i></i>';
+        const e = document.createElement('i'), side = id === left ? 1 : -1; e.className = 'mo-edge'; e.ariaHidden = 'true'; e.style.setProperty('--dc', `${deckVar(id)}`); e.innerHTML = '<i><i></i></i>';
         decks[id].el.append(e); return { e, side, out: id === w.O, at: id === w.O ? 0 : 1 };
       });
     }
@@ -129,7 +129,7 @@ const Motion = {
   // drop: la cornice è tutta di chi entra, il suo deck si accende per un attimo e il disco rimbalza
   strike(w) {
     this.hitAt = performance.now(); this.edges(w, 1); const D = this.disc(w.I), r = decks[w.I].el.getBoundingClientRect(), left = r.left < decks[w.O].el.getBoundingClientRect().left;
-    const e = this.put('mo-wash ' + (left ? 'l' : 'r'), r.left, r.top, r.width, r.height, 950, `--dc:var(--${w.I.toLowerCase()});--to:${left ? 'left' : 'right'}`); e.innerHTML = '<i></i>';
+    const e = this.put('mo-wash ' + (left ? 'l' : 'r'), r.left, r.top, r.width, r.height, 950, `--dc:${deckVar(w.I)};--to:${left ? 'left' : 'right'}`); e.innerHTML = '<i></i>';
     e.firstChild.animate([{ transform: `translateX(${left ? 101 : -101}%)`, opacity: 1, easing: this.OUT }, { transform: 'none', opacity: 1, offset: 0.36 }, { transform: 'none', opacity: 0 }], { duration: 950, fill: 'both' });
     this.bounce([D], D.offsetWidth, 1.25);
     AutomixUI.turn = (AutomixUI.turn || 0) + 360; $('#amToggle .am-star').style.transform = `rotate(${AutomixUI.turn}deg)`; // l'asterisco sul tasto fa un giro intero

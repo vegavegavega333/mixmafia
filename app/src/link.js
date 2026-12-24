@@ -74,6 +74,7 @@
 
   // ---------- stanza ----------
   // opts: { topic, role: 'host'|'guest'|'phone', meta, onMsg(ev, data, fromId), onPeers(list), onLink(state), p2p,
+  //         bulk(data) = arrivi dal secondo canale diretto, quello dei file (B2B: C.bulk(id) lo dà per spedire),
   //         hold: true = chi esce dal server ma ha ancora il collegamento diretto aperto resta in stanza (telecomando) }
   function join(opts) {
     const me = opts.id || rid(10);
@@ -129,6 +130,7 @@
       _open(id) { const x = this.pcs.get(id); return !!(x && x.dc && x.dc.readyState === 'open'); },
       // mute = il canale diretto risulta aperto ma dall'altra parte non risponde nessuno: finché non si fa sentire si passa dal server
       direct(id) { return this._open(id) && !this.pcs.get(id).mute; },
+      bulk(id) { const x = this.pcs.get(id); return x && x.fc && x.fc.readyState === 'open' ? x.fc : null; },
       _gone(k) { if (opts.hold && !this.refs.has(k) && this.joined && this.peers.delete(k)) opts.onPeers && opts.onPeers(this.list()); },
       // la pagina è tornata davanti: prova il canale diretto e, se non risponde, lo rifà da capo
       wake() {
@@ -191,14 +193,15 @@
           dc.onclose = () => { this._set(); opts.onPeers && opts.onPeers(this.list()); if (this.pcs.get(k) === x) this._gone(k); };
           dc.onmessage = (e) => { let env; try { env = JSON.parse(e.data); } catch (z) { return; } if (env) env.from = k; this._env(env, 'direct'); };   // dal canale diretto può scrivere solo chi c'è dall'altra parte: il mittente dichiarato non conta
         };
-        pc.ondatachannel = (e) => bind(e.channel);
+        const heavy = (dc) => { x.fc = dc; dc.binaryType = 'arraybuffer'; dc.onmessage = (e) => { try { opts.bulk(e.data); } catch (z) { console.warn('File dal socio', z); } }; };
+        pc.ondatachannel = (e) => { if (e.channel.label === 'mm') bind(e.channel); else if (e.channel.label === 'mmf' && opts.bulk) heavy(e.channel); };
         pc.onconnectionstatechange = () => {
           // la rete diretta traballa: si passa subito dal server, e si torna diretti appena l'altro risponde
           if ((pc.connectionState === 'disconnected' || pc.connectionState === 'connected') && this.pcs.get(k) === x && this._open(k)) { if (!x.mute || pc.connectionState === 'connected') this._probe(k, x); this._set(); }
           if (pc.connectionState === 'failed' && this.pcs.get(k) === x) { this._closePc(k); this._set(); this._gone(k); if (offer) setTimeout(() => this.peers.has(k) && !this.pcs.has(k) && this._pc(k, true), 4000); }
         };
         if (offer) {
-          bind(pc.createDataChannel('mm', { ordered: true }));
+          bind(pc.createDataChannel('mm', { ordered: true })); if (opts.bulk) heavy(pc.createDataChannel('mmf', { ordered: true }));
           pc.createOffer().then((o) => pc.setLocalDescription(o)).then(() => sig({ sdp: pc.localDescription.toJSON ? pc.localDescription.toJSON() : pc.localDescription })).catch(() => { });
         }
         return x;

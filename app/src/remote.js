@@ -122,7 +122,7 @@ const Remote = {
   // nuovo QR: chi aveva il vecchio non comanda più
   rotate() { localStorage.removeItem(this.K.room); this.start(true); toast('Nuovo QR: il vecchio non funziona più'); },
   // ---------- stato verso il telefono ----------
-  audible(d) { return !!(d.playing && ((Automix.on && (Automix.lead === d || (Automix.trans && Automix.trans.I === d))) || Levels.S[d.id].v > 4)); },
+  audible(d) { return d.remote ? !!(d.playing && d.air) : !!(d.playing && ((Automix.on && (Automix.lead === d || (Automix.trans && Automix.trans.I === d))) || Levels.S[d.id].v > 4)); },
   deck(d) {
     const t = linkTrack(d.track);
     return { id: d.id, t, pos: d.track ? +d.pos.toFixed(2) : 0, dur: d.buffer ? +d.buffer.duration.toFixed(2) : 0, rate: +d.rate.toFixed(4), bpm: d.a ? +d.effBpm().toFixed(1) : 0, play: d.playing && !Hold.on, air: this.audible(d) };
@@ -142,7 +142,7 @@ const Remote = {
       st.tr = { o: tr.O.id, i: tr.I.id, style: STYLE_NAMES[tr.style] || '', prog: now < tr.tStart ? 0 : +(tr.L ? k / tr.L : 1).toFixed(3), wait: now < tr.tStart ? +(tr.tStart - now).toFixed(1) : 0, dur: +(tr.bd * tr.L).toFixed(1) };
     } else if (Automix.on && Automix.plan && Automix.lead && Automix.lead.a) {
       const O = Automix.lead, p = Automix.plan;
-      st.plan = { o: O.id, next: linkTrack(O.other.track), left: Math.max(0, Math.round(O.timeAtPos(O.posOfBeat(Automix.prepBeat(p))) - ctx.currentTime)), style: STYLE_NAMES[p.style] || '', now: p.mode === 'now' };
+      st.plan = { o: O.id, next: linkTrack(Automix.to.track), left: Math.max(0, Math.round(O.timeAtPos(O.posOfBeat(Automix.prepBeat(p))) - ctx.currentTime)), style: STYLE_NAMES[p.style] || '', now: p.mode === 'now' };
       // dur: se cade la rete il telefono porta avanti da solo l'animazione
       if (st.plan.now) { st.plan.go = this.goIn(O, p); st.plan.dur = +(p.L * O.a.beatLen / (p.rO || O.rate) || 0).toFixed(1); }
     } else if (Automix.on) { const m = $('#amState .am-msg'); st.msg = m ? m.textContent.slice(0, 140) : ''; }
