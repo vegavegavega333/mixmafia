@@ -968,7 +968,7 @@ const Playlists = {
     let arr = this.tracks(p);
     if (lib.order === 'compat') arr = this.compat(p, arr);
     else if (lib.sort.k !== 'idx') arr = sortTracks(arr, lib.sort.k, lib.sort.dir);
-    lib.pos = this.free(p) ? null : new Map(arr.map((t, i) => [t.id, i + 1])); return arr;
+    lib.pos = this.free(p) && !Usb.split ? null : new Map(arr.map((t, i) => [t.id, i + 1])); return arr;
   },
   // l'ordine per compatibilità resta fermo finché la vista è aperta: si calcola quando lo si sceglie, quando cambiano i brani
   // della playlist e una volta sola quando finiscono le loro analisi. Così la lista non si muove mentre la si legge.
@@ -3845,7 +3845,6 @@ const Usb = {
       toast(`Chiavetta "${fs.name}": ${n} brani${msgs.length ? ' · ' + msgs.join(' · ') : (want ? '' : ' (nessun database Engine o rekordbox: aggiunti i brani delle cartelle)')}`, 8000);
       renderLibrary();
     } catch (e) { console.warn(e); if (fs.gone) return this.forget(fs.name); toast(`Non riesco a leggere la chiavetta "${fs.name}"`); }
-    if (fs.name === this.cur) Playlists.setOpen('usb:' + fs.name, true); // l'altra resta chiusa, così le due righe si vedono insieme
     // prima volta con questa chiavetta: si apre la prima sorgente, le altre restano chiuse
     { const g = ['engine', 'rekordbox', 'serato'].map(s => s + '|' + fs.name), n = g.find(x => Playlists.roots(x).length), key = n ? 'g:' + n : 'gd:' + fs.name; if (![...g.map(x => 'g:' + x), 'gd:' + fs.name].some(k => Playlists.open.has(k) || Playlists.open.has('!' + k))) Playlists.setOpen(key, true); }
     Playlists.renderSide(); updateLibHeader();

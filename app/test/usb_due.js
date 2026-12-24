@@ -49,9 +49,11 @@ shutil.copy2(D+'/UNO/Musica/Reggaeton/c.wav',D+'/DUE/Musica/Reggaeton/c.wav'); s
   await p.fill('#search', 'b.wav'); assert.equal((await shown()).length, 2, 'la ricerca le trova in tutte e due'); await p.fill('#search', '');
   await p.waitForTimeout(700); await p.screenshot({ path: D + '/unite.png' });
   const seen = async () => { await E(() => __dj.Automix.start()); await p.waitForFunction(() => __dj.Automix.on && __dj.Automix.plan && __dj.Automix.queue.length > 1, null, { timeout: 30000 }); const r = await E(() => { const A = __dj.Automix, s = new Set([__dj.decks.A.track, __dj.decks.B.track, ...A.queue].filter(Boolean).map(t => t.srcs.length > 1 ? '' : t.usb)); s.delete(''); A.stop(); for (const d of [__dj.decks.A, __dj.decks.B]) d.eject(); return [...s].sort(); }); return r; };
-  assert.deepEqual(await seen(), ['DENON', 'DENON E'], 'Automix da tutte e due');
+  // brani tra cui l'Automix sceglie (quale esce è a caso, e di due copie della stessa canzone ne suona una)
+  const pick = () => E(async () => [...new Set((await __dj.SetPath.drive(__dj.SetPath.free(new Set(), new Set()))).filter(t => t.srcs.length < 2).map(t => t.usb))].filter(Boolean).sort());
+  assert.deepEqual(await pick(), ['DENON', 'DENON E'], 'Automix da tutte e due'); await seen();
   // separo a set fermo: l'Automix resta sulla chiavetta in uso
-  await E(() => { __dj.Automix.clear(); __dj.Automix.played.clear(); __dj.lib.sel = null; }); await p.click('#usbFuse'); assert.deepEqual(await seen(), ['DENON E'], 'Automix solo da quella in uso');
+  await E(() => { __dj.Automix.clear(); __dj.Automix.played.clear(); __dj.lib.sel = null; }); await p.click('#usbFuse'); assert.deepEqual(await pick(), ['DENON E']); assert.deepEqual(await seen(), ['DENON E'], 'Automix solo da quella in uso');
   console.log('ok separate e unite');
   // ne tolgo una: i brani copiati su tutte e due si leggono dall'altra, le playlist restano in grigio
   await plug(V); assert.deepEqual(await where(), [...TWO, 'c.wav:DENON E', 'solo cartella.wav:DENON E'].sort()); assert.equal(await p.locator('.tgr.off').count(), 1);
