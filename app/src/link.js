@@ -194,7 +194,7 @@
           dc.onmessage = (e) => { let env; try { env = JSON.parse(e.data); } catch (z) { return; } if (env) env.from = k; this._env(env, 'direct'); };   // dal canale diretto può scrivere solo chi c'è dall'altra parte: il mittente dichiarato non conta
         };
         const heavy = (dc) => { x.fc = dc; dc.binaryType = 'arraybuffer'; dc.onmessage = (e) => { try { opts.bulk(e.data); } catch (z) { console.warn('File dal socio', z); } }; };
-        pc.ondatachannel = (e) => { if (e.channel.label === 'mm') bind(e.channel); else if (e.channel.label === 'mmf' && opts.bulk) heavy(e.channel); };
+        pc.ondatachannel = (e) => { if (e.channel.label !== 'mmf') bind(e.channel); else if (opts.bulk) heavy(e.channel); };
         pc.onconnectionstatechange = () => {
           // la rete diretta traballa: si passa subito dal server, e si torna diretti appena l'altro risponde
           if ((pc.connectionState === 'disconnected' || pc.connectionState === 'connected') && this.pcs.get(k) === x && this._open(k)) { if (!x.mute || pc.connectionState === 'connected') this._probe(k, x); this._set(); }

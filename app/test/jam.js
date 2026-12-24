@@ -78,7 +78,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
     if (!h.mix && !g.mix && h.lead && (!seq.length || seq[seq.length - 1].id !== h.lead)) seq.push({ id: h.lead, t: h.t, g: g.lead, at: Date.now() });
     else if (!h.mix && !g.mix && seq.length && h.lead === seq[seq.length - 1].id && Date.now() - seq[seq.length - 1].at < 1500) seq[seq.length - 1].g = g.lead; // lo stato dell'altro arriva qualche decimo dopo
     if ((g.see && g.edge) || (h.see && h.edge)) light++;
-    if (h.on && g.on && !h.mix && !g.mix) { both++; if (both < 8) console.log('     insieme', JSON.stringify([h, g])); } if (!h.on && !g.on) silent++;
+    if (h.on && g.on && !h.mix && !g.mix) { both++; if (both < 8) console.log('     insieme', JSON.stringify([h, g])); } if (!h.on && !g.on && !h.mix && !g.mix) silent++; // dentro lo switch la pausa può essere voluta (Pausa e drop)
     await sleep(120);
   }
   const mir = { A: 'C', B: 'D', C: 'A', D: 'B' }, tt = await Promise.all([H, G].map((p) => p.evaluate(() => __dj.lib.tracks.map((t) => t.title))));
