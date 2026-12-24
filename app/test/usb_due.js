@@ -1,0 +1,65 @@
+// Due chiavette insieme: ognuna con le sue playlist, separate o unite (∞) per Tutti i brani, ricerca, Automix e abbinamenti.
+// Uso: node build.js && node test/usb_due.js   (con playwright; CHROME=percorso di Chrome)
+const { chromium } = require('playwright-core'), path = require('path'), fs = require('fs'), os = require('os'), assert = require('assert'), { execFileSync } = require('child_process');
+const D = path.join(os.tmpdir(), 'mm-due').replace(/\\/g, '/'), py = process.platform === 'win32' ? 'python' : 'python3', MK = path.join(__dirname, 'mktree.py');
+for (const n of ['UNO', 'DUE']) execFileSync(py, [MK, D + '/' + n]);
+// la seconda ha gli stessi nomi di file (brani diversi), un brano solo suo e una copia identica di uno della prima
+execFileSync(py, ['-c', `
+import wave,struct,math,shutil,sys
+D=sys.argv[1]
+def wav(p,hz,secs):
+    sr=11025
+    with wave.open(p,'wb') as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+        w.writeframes(b''.join(struct.pack('<h',int(20000*math.exp(-((i%int(sr*60/hz))/sr)*18)*math.sin(i*.05))) for i in range(sr*secs)))
+wav(D+'/DUE/Musica/Trap/a.wav',138,14); wav(D+'/DUE/Musica/Trap/ITA/b.wav',139,15); wav(D+'/DUE/Musica/Reggaeton/a.wav',97,16); wav(D+'/DUE/Fuori/solo due.wav',126,12)
+shutil.copy2(D+'/UNO/Musica/Reggaeton/c.wav',D+'/DUE/Musica/Reggaeton/c.wav'); shutil.copy2(D+'/UNO/Fuori/solo cartella.wav',D+'/DUE/Fuori/solo cartella.wav')
+`, D]);
+(async () => {
+  const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] }), p = await (await b.newContext({ viewport: { width: 1440, height: 900 } })).newPage(), errs = [];
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'warning' || m.type() === 'error') console.log('C', m.text()); });
+  const R = (r, rel) => path.join(D, r, String(rel || ''));
+  await p.exposeFunction('__ul', (r, rel) => fs.readdirSync(R(r, rel), { withFileTypes: true }).map(d => { const st = fs.statSync(path.join(R(r, rel), d.name)); return d.isDirectory() ? { name: d.name, dir: true } : { name: d.name, dir: false, size: st.size, mtime: st.mtimeMs }; }));
+  await p.exposeFunction('__us', (r, rel) => { const st = fs.statSync(R(r, rel)); return { size: st.size, mtime: st.mtimeMs }; });
+  await p.exposeFunction('__ur', (r, rel, s, e) => { const f = fs.readFileSync(R(r, rel)); return (s == null ? f : f.subarray(s, e)).toString('base64'); });
+  await p.addInitScript(() => { const d = (x) => Uint8Array.from(atob(x), c => c.charCodeAt(0)); window.mmUsb = { drives: async () => [], list: (r, x) => __ul(r, x), stat: (r, x) => __us(r, x), read: async (r, x, s, e) => d(await __ur(r, x, s, e)), onChange: (cb) => { window.__usbCb = cb; } }; });
+  await p.goto('file://' + path.resolve(__dirname, '../dist/index.html')); await p.waitForFunction(() => window.__dj && window.__usbCb);
+  const E = (f, a) => p.evaluate(f, a), U = { root: 'UNO', name: 'DENON', letter: 'D' }, V = { root: 'DUE', name: 'DENON', letter: 'E' };
+  const plug = async (...l) => { await E((l) => { __usbCb(l); }, l); await p.waitForFunction(() => !__dj.Usb.busy, null, { timeout: 60000 }); await p.waitForFunction(() => __dj.lib.tracks.every(t => t.a || t.lazy), null, { timeout: 60000 }); };
+  const where = () => E(() => __dj.lib.tracks.map(t => t.name + ':' + (t.srcs || []).map(s => s.dev).join('+')).sort());
+  const shown = () => p.$$eval("#libBody tr.trk", r => r.map(x => +x.dataset.id).map(i => __dj.lib.tracks.find(t => t.id === i)).map(t => t.name + ':' + t.srcs.map(s => s.dev).join('+')).sort());
+  const ONE = ['a.wav:DENON', 'a.wav:DENON', 'b.wav:DENON'], TWO = ['a.wav:DENON E', 'a.wav:DENON E', 'b.wav:DENON E', 'solo due.wav:DENON E'], BOTH = ['c.wav:DENON+DENON E', 'solo cartella.wav:DENON+DENON E'], ALL = [...ONE, ...TWO, ...BOTH].sort();
+  // playlist salvate quando la chiavetta si chiamava come la lettera
+  await E(() => { const P = __dj.Playlists; P.list = [{ id: 1, name: 'Warmup', keys: [], src: 'engine', dev: 'D', parent: null, ord: 1 }]; P.seq = 2; P.migrate && P.migrate(); });
+  await plug(U, V); assert.deepEqual(await where(), ALL); assert.equal(await E(() => __dj.Playlists.byId(1).dev), 'DENON', 'dalla lettera al nome');
+  assert.equal(await p.locator('#usbTree .usbrow').count(), 2);
+  // ogni playlist trova i brani della sua chiavetta, anche con file dallo stesso nome
+  const pls = (dev) => E((dev) => __dj.Playlists.list.filter(x => x.dev === dev).map(x => [x.src, x.name, __dj.Playlists.tracks(x).every(t => t.srcs.some(s => s.dev === dev)) && x.keys.every(k => !k.startsWith('rb-missing'))]), dev);
+  const a = await pls('DENON'), z = await pls('DENON E'); assert(a.length > 6); assert.deepEqual(a.map(x => x[1]).sort(), z.map(x => x[1]).sort()); assert([...a, ...z].every(x => x[2]), JSON.stringify([a, z]));
+  console.log('ok due alberi');
+  // separate: vale la chiavetta su cui si sta
+  const row = (n) => p.locator(`#usbTree [data-lv="usb:${n}"]`), all = () => p.click('[data-lv=all]');
+  await all(); assert.deepEqual(await shown(), [...ONE, ...BOTH].sort()); assert.equal(await p.locator('.plbar .only').textContent(), 'DENON');
+  await row('DENON E').click(); assert.deepEqual(await shown(), [...TWO, ...BOTH].sort()); await all(); assert.deepEqual(await shown(), [...TWO, ...BOTH].sort());
+  await p.fill('#search', 'a'); assert(!(await shown()).some(x => x === 'a.wav:DENON')); await p.fill('#search', '');
+  await p.screenshot({ path: D + '/separate.png' });
+
+  // unite: una libreria sola, anche dopo il riavvio
+  await p.click('#usbFuse'); assert.deepEqual(await shown(), ALL, 'unite'); assert.equal(await p.locator('.plbar .only').count(), 0); assert.equal(await p.locator('#usbFuse').getAttribute('aria-pressed'), 'true');
+  await p.fill('#search', 'b.wav'); assert.equal((await shown()).length, 2, 'la ricerca le trova in tutte e due'); await p.fill('#search', '');
+  await p.waitForTimeout(700); await p.screenshot({ path: D + '/unite.png' });
+  const seen = async () => { await E(() => __dj.Automix.start()); await p.waitForFunction(() => __dj.Automix.on && __dj.Automix.plan && __dj.Automix.queue.length > 1, null, { timeout: 30000 }); const r = await E(() => { const A = __dj.Automix, s = new Set([__dj.decks.A.track, __dj.decks.B.track, ...A.queue].filter(Boolean).map(t => t.srcs.length > 1 ? '' : t.usb)); s.delete(''); A.stop(); for (const d of [__dj.decks.A, __dj.decks.B]) d.eject(); return [...s].sort(); }); return r; };
+  assert.deepEqual(await seen(), ['DENON', 'DENON E'], 'Automix da tutte e due');
+  // separo a set fermo: l'Automix resta sulla chiavetta in uso
+  await E(() => { __dj.Automix.clear(); __dj.Automix.played.clear(); __dj.lib.sel = null; }); await p.click('#usbFuse'); assert.deepEqual(await seen(), ['DENON E'], 'Automix solo da quella in uso');
+  console.log('ok separate e unite');
+  // ne tolgo una: i brani copiati su tutte e due si leggono dall'altra, le playlist restano in grigio
+  await plug(V); assert.deepEqual(await where(), [...TWO, 'c.wav:DENON E', 'solo cartella.wav:DENON E'].sort()); assert.equal(await p.locator('.tgr.off').count(), 1);
+  assert.equal(await E(async () => { const t = __dj.lib.tracks.find(t => t.name === 'c.wav'); return (await t.file.arrayBuffer()).byteLength === t.file.size; }), true);
+  assert.equal(await p.locator('#usbFuse').count(), 0); assert.equal(await p.locator('#usbBox .usbrow').count(), 1);
+  // tasto Scollega: resta fuori finché è inserita, torna togliendola e rimettendola
+  await plug(U, V); await p.locator('[data-usboff="DENON"]').click(); await plug(U, V); assert.equal(await E(() => __dj.Usb.devs.length), 1); await plug(V); await plug(U, V); assert.equal(await E(() => __dj.Usb.devs.length), 2);
+  // tolta mentre la si legge: non resta niente
+  await plug(V); await E((l) => { __usbCb(l[0]); setTimeout(() => __usbCb(l[1]), 30); }, [[U, V], [V]]); await p.waitForTimeout(100); await p.waitForFunction(() => !__dj.Usb.busy); assert(!(await where()).some(x => /DENON(\+|$)/.test(x)), 'niente brani della chiavetta tolta');
+  assert.deepEqual(errs, []); console.log('ok tutto'); await b.close();
+})().catch(e => { console.error(e); process.exit(1); });

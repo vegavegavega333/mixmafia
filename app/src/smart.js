@@ -58,14 +58,14 @@ const Smart = {
     };
   },
   // dal più nuovo in libreria al più vecchio
-  match(r) { return lib.tracks.filter(this.test(r)).map((t, i) => [t, i]).sort((x, y) => (y[0].added || 0) - (x[0].added || 0) || x[1] - y[1]).map((x) => x[0]); },
+  match(r) { return Usb.pool().filter(this.test(r)).map((t, i) => [t, i]).sort((x, y) => (y[0].added || 0) - (x[0].added || 0) || x[1] - y[1]).map((x) => x[0]); },
   // la stessa playlist viene chiesta più volte nello stesso disegno: il conto si fa una volta sola
   keys(p) {
     if (!this._c) { this._c = new Map(); queueMicrotask(() => { this._c = null; }); }
     if (!this._c.has(p)) this._c.set(p, this.match(p.smart).map((t) => t.key)); return this._c.get(p);
   },
   // brani che potrebbero ancora entrare quando finisce la loro analisi
-  waiting(r) { if (r.bpm[0] == null && r.bpm[1] == null) return 0; const ok = this.test(r, 'bpm'); return lib.tracks.filter((t) => !t.a && !t.lazy && ok(t)).length; },
+  waiting(r) { if (r.bpm[0] == null && r.bpm[1] == null) return 0; const ok = this.test(r, 'bpm'); return Usb.pool().filter((t) => !t.a && !t.lazy && ok(t)).length; },
   // nome corto che viene dalle regole: si usa quando il DJ non ne scrive uno. about() dice tutte le regole, per il suggerimento del tasto
   name(r) {
     const g = r.genres, bpm = r.bpm[0] != null || r.bpm[1] != null, w = g.length ? (g.length < 3 ? g.join(' e ') : `${g[0]} e altri ${g.length - 1}`) : '';
