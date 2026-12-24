@@ -57,6 +57,10 @@ def make(name,genre,bpm,key_pc,minor,intro=32,first=0.25,brk=16,drift=0.0,outro=
                 if b%2==0: add(buf,t+0.75*bl,snare()*0.7)
                 else: add(buf,t+0.5*bl,snare()*0.7)
                 if b%2==0: add(buf,t,bassnote(mtof(cr-12),bl*1.8))
+            elif genre=='rap': # boom bap: cassa sull'1 e in levare, rullante sul 2 e sul 4
+                if b%4==0: add(buf,t,kick()); add(buf,t,bassnote(mtof(cr-12),bl*1.5))
+                if b%4==2: add(buf,t+0.5*bl,kick())
+                if b%2==1: add(buf,t,snare())
             else: # trap: mezzo tempo, 808 irregolari
                 pos=b%8
                 if pos in (0,5): add(buf,t,kick()); add(buf,t,b808(mtof(cr-24),bl*2.2))
@@ -84,6 +88,10 @@ elif SEED==300:
     # brani interi (~3') trap e reggaeton: misura quanto resta in onda ciascuno e dove esce
     for i,(g,b,k,mi,it) in enumerate([('reggaeton',94,7,True,16),('reggaeton',96,9,True,8),('reggaeton',92,2,True,16),('trap',140,4,True,16),('trap',142,9,True,8),('trap',138,0,False,16),('reggaeton',95,5,True,16),('trap',141,7,True,16)]):
         T.append(make(f'f{i}_{g[:3]}{b}',g,b,k,mi,it,round(0.06*i+0.1,3),outro=16,full=True))
+elif SEED==400:
+    # stessi BPM, generi diversi: il rap non va preso per reggaeton
+    for i,(g,b) in enumerate([('rap',89),('rap',95),('rap',104),('trap',82),('reggaeton',90),('reggaeton',96),('reggaeton',104)]):
+        T.append(make(f'g{i}_{g}{b}',g,b,(i*5)%12,True,16,round(0.05*i+0.1,3)))
 elif SEED==7:
     T.append(make('trap1','trap',140,9,True,32,0.30)); T.append(make('trap2','trap',142,4,True,16,0.11)); T.append(make('trap3','trap',138,2,True,48,0.52))
     T.append(make('reg1','reggaeton',94,7,True,16,0.20)); T.append(make('reg2','reggaeton',96,9,True,32,0.05)); T.append(make('reg3','reggaeton',98,0,False,16,0.33))
