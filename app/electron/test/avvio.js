@@ -21,7 +21,7 @@ let bad = 0; const ok = (c, m, x) => { if (!c) bad++; console.log(c ? 'OK  ' : '
     if (process.platform === 'win32') { // due chiavette finte (lettere in prestito a due cartelle): si vedono tutte e due, con il nome dell'unità
       const L = ['Y:', 'Z:'], sub = (...a) => spawnSync('subst', a); try {
         for (const l of L) { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-usb-')); fs.mkdirSync(path.join(d, 'Engine Library', 'Database2'), { recursive: true }); fs.writeFileSync(path.join(d, 'Engine Library', 'Database2', 'm.db'), ''); fs.writeFileSync(path.join(d, l[0] + '.txt'), ''); sub(l, d); }
-        let u = []; for (let i = 0; i < 40 && u.length < 2; i++) { await W(500); u = (await p.evaluate(() => mmUsb.drives())).filter((d) => L.includes(d.letter)); }
+        let u = []; for (let i = 0; i < 40 && u.length < 2; i++) { await W(500); u = (await p.evaluate(() => mmUsb.drives())).filter((d) => L.includes(d.letter + ':')); }
         ok(u.length === 2, 'vede due chiavette insieme', u); console.log('     nomi:', u.map((d) => d.root + ' ' + d.name).join(', '));
         ok(u.every((d) => d.name && d.name !== d.letter), 'nome dell\'unità e non solo la lettera', u);
         const f = []; for (const d of u) f.push((await p.evaluate((r) => mmUsb.list(r, ''), d.root)).map((x) => x.name).join()); ok(/Y\.txt/.test(f[0]) && /Z\.txt/.test(f[1]), 'legge i file di tutte e due', f);
