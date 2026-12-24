@@ -33,13 +33,14 @@
 .fxcar .hsel.arm{background:color-mix(in srgb,var(--ok) 26%,transparent);color:var(--text);box-shadow:inset 0 0 0 1px var(--ok)}
 .hwait{font-style:normal;font-weight:700;font-variant-numeric:tabular-nums;color:var(--ok)}.hwait:empty{display:none}
 .hbeat.song{color:var(--text)}
-.fxpop{position:fixed;z-index:60;width:300px;padding:6px;border-radius:14px;background:#14171d;border:1px solid rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 16px 34px -10px #000}
+.fxpop{position:fixed;z-index:60;width:196px;padding:6px;border-radius:14px;background:#14171d;border:1px solid rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 16px 34px -10px #000}
 .fxpop[hidden]{display:none}.fxpop-l{display:grid;gap:1px}
-.fxpop-l button{display:grid;grid-template-columns:12px 66px minmax(0,1fr);gap:6px;align-items:center;height:32px;padding:0 10px 0 6px;border:0;border-radius:9px;background:transparent;text-align:left;font-size:13px;color:var(--text)}
+.fxpop.two{width:290px}.fxpop.two .fxpop-l{grid-template-columns:1fr 1fr;grid-template-rows:repeat(8,auto);grid-auto-flow:column;column-gap:4px}
+.fxpop-l button{display:grid;grid-template-columns:12px minmax(0,1fr);gap:6px;align-items:center;height:32px;padding:0 10px 0 6px;border:0;border-radius:9px;background:transparent;text-align:left;font-size:13px;color:var(--text)}
 .fxpop-l button:hover{background:rgba(255,255,255,.06)}
-.fxpop-l b{font-weight:600}.fxpop-l span{font-size:11.5px;color:var(--dim);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fxpop-l b{font-weight:600;white-space:nowrap}
 .fxpop-l i{font-style:normal;font-size:11px;color:transparent}.fxpop-l .best i{color:#a78bfa}
-.fxpop-l .sel{background:color-mix(in srgb,var(--dc) 20%,transparent)}.fxpop-l .on{background:var(--ok);color:#04140d}.fxpop-l .on span,.fxpop-l .on i{color:inherit}
+.fxpop-l .sel{background:color-mix(in srgb,var(--dc) 20%,transparent)}.fxpop-l .on{background:var(--ok);color:#04140d}.fxpop-l .on i{color:inherit}
 .fxpop .toggle{display:flex;margin:6px 4px 2px;padding-top:8px;border-top:1px solid var(--line);font-size:12px;color:var(--dim)}
 .hn{display:inline-block}.hn.n{animation:hnN .22s var(--ease)}.hn.p{animation:hnP .22s var(--ease)}
 @keyframes hnN{from{transform:translateX(26px);opacity:0}}@keyframes hnP{from{transform:translateX(-26px);opacity:0}}
