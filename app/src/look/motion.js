@@ -100,7 +100,7 @@ const Motion = {
   // ---------- 2. switch dell'Automix: la luce sul bordo passa da un deck all'altro, un passo a ogni beat del mix ----------
   // Tutto dentro i deck: niente al centro dello schermo (Vega, 23/12/2026).
   tick() {
-    if (!ctx) return; const tr = Automix.trans, w = this.tr;
+    if (!ctx) return; const tr = Automix.trans || Jam.trans, w = this.tr;
     if (tr && (!w || w.tr !== tr)) { this.off(); const drop = tr.tEnd - 0.03; this.tr = { tr, O: tr.O.id, I: tr.I.id, drop, bd: tr.bd, n: Math.max(4, Math.round((drop - tr.tStart) / tr.bd)), k: -1e9 }; return; }
     if (!w) return;
     if (w.done) { if (!tr) this.tr = null; return; }

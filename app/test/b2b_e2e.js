@@ -37,7 +37,7 @@ const DIR = process.argv[2] || '/tmp/sim', PORT = 8900 + Math.floor(Math.random(
   ok(await wf(H, () => __dj.B2B.linked), 'Vega vede Marco');
   const lk = await wf(G, () => __dj.B2B.state.link === 'direct', 8000);
   if (!process.env.NOP2P) ok(lk, 'collegamento diretto WebRTC'); else ok(await G.evaluate(() => __dj.B2B.state.link) === 'relay', 'tutto dal server');
-  ok(await G.evaluate(() => document.querySelector('#b2bBar .bb-who b').textContent) === 'Vega', 'Marco vede il nome di Vega nella barra');
+  ok(await G.evaluate(() => document.querySelector('#jamWho b').textContent) === 'Vega', 'Marco vede il nome di Vega nella barra');
   // terzo DJ: stanza piena
   const T = await (await b.createBrowserContext()).newPage();
   await T.evaluateOnNewDocument((port, nop2p) => { if (location.protocol !== 'http:') return; localStorage.setItem('mm_rt', `ws://127.0.0.1:${port}/socket`); localStorage.setItem('mmProfile', JSON.stringify({ name: 'Terzo' })); if (nop2p) window.RTCPeerConnection = undefined; }, PORT, !!process.env.NOP2P);
@@ -50,7 +50,7 @@ const DIR = process.argv[2] || '/tmp/sim', PORT = 8900 + Math.floor(Math.random(
   const house = tracks.filter((t) => t.bpm > 118 && t.bpm < 130);
   console.log('     brani house', house.map((t) => t.title + ' ' + t.bpm.toFixed(1)).join(', '));
   await H.evaluate(async (id) => { const d = __dj.decks.A; await d.load(__dj.lib.tracks.find((t) => t.id === id)); d.play(); }, house[0].id);
-  ok(await wf(G, (t) => { const e = document.querySelector('#b2bBar .bb-dk[data-id="C"]'); return e && e.classList.contains('play') && e.querySelector('.bb-t').textContent === t; }, 6000, house[0].title), 'deck C di Marco = deck A di Vega, in play');
+  ok(await wf(G, (t) => { const e = document.querySelector('#deckC'); return e && e.classList.contains('playing') && e.querySelector('.title').textContent === t; }, 6000, house[0].title), 'deck C di Marco = deck A di Vega, in play');
   if (process.env.DBG) { console.log('G', await G.evaluate(() => JSON.stringify({ l: __dj.B2B.linked, link: __dj.B2B.state.link, rem: __dj.B2B.state.remote, p: __dj.B2B.state.partner && __dj.B2B.state.partner.id }))); console.log('H', await H.evaluate(() => JSON.stringify({ l: __dj.B2B.linked, p: __dj.B2B.state.partner && __dj.B2B.state.partner.id, A: !!__dj.decks.A.track, pl: __dj.decks.A.playing }))); }
   await sleep(1200);
   await G.screenshot({ path: '/tmp/b2b_guest.png' });
@@ -92,9 +92,9 @@ const DIR = process.argv[2] || '/tmp/sim', PORT = 8900 + Math.floor(Math.random(
   ok(await G.$$eval('#bbJam .bb-ja', (x) => x.length) === 6, '"ce l\'ho": pulsanti A/B sui brani in libreria');
   // Marco trascina il primo in fondo
   const before = await G.evaluate(() => __dj.B2B.state.jam.map((x) => x.j));
-  await G.evaluate(() => document.querySelector('#bbJam').scrollIntoView({ block: 'center' })); await sleep(150);
+  await G.evaluate(() => document.querySelector('#bbJam .bb-ji').scrollIntoView({ block: 'center' })); await sleep(150);
   const hs = await G.$$('#bbJam .bb-h'); const b1 = await hs[0].boundingBox(), b2 = await hs[hs.length - 1].boundingBox();
-  await G.mouse.move(b1.x + 5, b1.y + 5); await G.mouse.down(); for (let i = 1; i <= 12; i++) await G.mouse.move(b1.x + 5, b1.y + 5 + (b2.y - b1.y + 4) * i / 12); await G.mouse.up();
+  await G.mouse.move(b1.x + 5, b1.y + 5); await G.mouse.down(); const low = Math.min(b2.y + 9, 880); for (let i = 1; i <= 12; i++) await G.mouse.move(b1.x + 5, b1.y + 5 + (low - b1.y - 5) * i / 12); await sleep(900); await G.mouse.up();
   ok(await wf(H, (f) => { const j = __dj.B2B.state.jam; return j[j.length - 1].j === f; }, 4000, before[0]), 'Marco riordina trascinando: Vega vede il nuovo ordine');
   // consiglio: deve esserci, ed essere discreto (un pulsante piccolo)
   const sug = await G.evaluate(() => { const s = __dj.B2B.suggest(); return s && { t: s.it.title, to: s.to, g: s.g }; });
@@ -116,10 +116,10 @@ const DIR = process.argv[2] || '/tmp/sim', PORT = 8900 + Math.floor(Math.random(
   ok(await wf(G, () => __dj.B2B.state.jam.some((x) => x.j === 'zz1' && x.played), 26000), 'brano in onda da 20 s segnato "suonato" per tutti e due');
   // profilo: Marco cambia nome, Vega lo vede
   await G.evaluate(() => __dj.Profile.save({ name: 'Marco B' }));
-  ok(await wf(H, () => document.querySelector('#b2bBar .bb-who b').textContent === 'Marco B'), 'nome aggiornato al volo');
+  ok(await wf(H, () => document.querySelector('#jamWho b').textContent === 'Marco B'), 'nome aggiornato al volo');
   // Marco esce
   await G.evaluate(() => __dj.B2B.click('bLeave'));
-  ok(await wf(H, () => !__dj.B2B.linked && !document.querySelector('#b2bBar')), 'Marco esce: sparisce la barra da Vega');
+  ok(await wf(H, () => !__dj.B2B.linked && !document.body.classList.contains('b2b-on')), 'Marco esce: da Vega tornano due deck');
   ok(await G.evaluate(() => !__dj.decks.A._b2b), 'SYNC remoto sganciato');
   const e2 = errs.filter((e) => !/favicon|404/.test(e));
   console.log('ERRS', JSON.stringify(e2));

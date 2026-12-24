@@ -2878,7 +2878,9 @@ const Automix = {
     const airs = [decks.A, decks.B].filter(d => Guard.onAir(d));
     let O = this.on ? this.lead : airs.length === 1 ? airs[0] : (decks.A.playing && decks.B.playing ? focusDeck : decks.A.playing ? decks.A : decks.B.playing ? decks.B : null);
     if (!O || !O.playing) { toast('Fai partire un brano, poi carica l\'altro deck'); return; }
-    const I = O.other;
+    if (O.remote) { toast('In onda c\'è il socio: questo switch lo fa lui'); return; }
+    const I = this.on ? this.to : O.other;
+    if (I.remote) { this.plan = Jam.plan(O, I, 'now', fxId === 'auto' ? 'auto' : fxId); this.status(); return; }
     if (!I.buffer || !I.a || Same.copy(I.track, O.track)) {
       this.dropDoubles(O.track); const nx = this.queue.shift() || this.pickFresh(O.track) || this.pickNext(O.track, new Set([O.track.id]));
       if (!nx) { toast('Carica un brano sull\'altro deck'); return; }
@@ -3171,7 +3173,7 @@ const MixHud = {
   tick() {
     const el = this.el || (this.el = { box: $('#mixHud'), dir: $('#mixHud .mh-dir'), name: $('#mixHud .mh-name'), ph: $('#mixHud .mh-phase'), bar: $('#mixHud .mh-bar b') });
     if (!el.box) return;
-    const tr = Automix.trans;
+    const tr = Automix.trans || Jam.trans;
     if (!tr || !ctx) { if (!el.box.hidden) el.box.hidden = true; return; }
     if (el.box.hidden) { el.box.hidden = false; el.dir.textContent = `${tr.O.id} → ${tr.I.id}`; el.box.style.setProperty('--from', deckVar(tr.O.id)); el.box.style.setProperty('--to', deckVar(tr.I.id)); el.name.textContent = STYLE_NAMES[tr.style] || ''; if (tr.ib) el.name.textContent += ' · intro'; }
     const now = ctx.currentTime, span = Math.max(0.1, tr.tEnd - tr.tPrep), k = clamp((now - tr.tPrep) / span, 0, 1);
@@ -4178,7 +4180,7 @@ function init() {
       const key = d.buffer ? `${d.pos.toFixed(4)}|${d.rate}|${zoomSec}|${d.loop ? d.loop.start : ''}|${d.cue}|${d.hot.join()}|${cw}|${ch}|${d.a ? d.a.firstBeat + ':' + d.a.barOffset + ':' + d.a.phraseOffset : 0}|${d.track && d.track.bpmMult}|${Automix.on ? 1 : 0}|${Automix.plan ? Automix.plan.m + ':' + Automix.plan.L : ''}` : 'e' + cw;
       if (cv._k !== key) { cv._k = key; drawZoom(d, cv); }
     }
-    Levels.tick();
+    Levels.tick(); Jam.draw();
     if (frame % 15 === 0) rangeFills();
     if (frame % 6 === 0) SegInd.tick(); // le scelte cambiano anche senza clic: telefono, console, tastiera
     markLiveDeck(); Coach.tick(); SetMemory.tick(); TempoHome.tick(); MixHud.tick(); Motion.tick(); Hands.tick();

@@ -2,8 +2,8 @@
 // Servono numpy, puppeteer-core e playwright con il suo Chromium; CHROME=percorso di Chrome. Tre alla volta; chi fallisce si riprova una volta da solo.
 // Per aggiungerne una: scriverla in T. Le lunghe prima, così il totale resta corto.
 const { spawn, spawnSync } = require('child_process'), fs = require('fs'), path = require('path');
-const T = ['start_paused.js', 'tempo_home.js', 'pl2.js', 'path.js', 'doubles.js', 'regress.js', 'abbina.js', 'pl.js', 'reopen.js', 'phones.js', 'sort.js', 'schermi.js', 'midi_core.js', 'prime2.js', 'backup.js', 'motion.js', 'battute.js', 'phone.js', 'serata.js', 'played.js', 'track_a_unit.mjs'];
-const SIM = path.join(require('os').tmpdir(), 'mm-prove'), WITH_SIM = new Set(['start_paused.js', 'tempo_home.js', 'path.js', 'doubles.js', 'regress.js', 'reopen.js', 'backup.js', 'phones.js', 'motion.js', 'battute.js', 'prime2.js', 'phone.js', 'played.js']);
+const T = ['start_paused.js', 'tempo_home.js', 'pl2.js', 'path.js', 'doubles.js', 'regress.js', 'abbina.js', 'pl.js', 'reopen.js', 'phones.js', 'sort.js', 'schermi.js', 'midi_core.js', 'prime2.js', 'backup.js', 'motion.js', 'battute.js', 'phone.js', 'serata.js', 'played.js', 'jam.js', 'track_a_unit.mjs'];
+const SIM = path.join(require('os').tmpdir(), 'mm-prove'), WITH_SIM = new Set(['start_paused.js', 'tempo_home.js', 'path.js', 'doubles.js', 'regress.js', 'reopen.js', 'backup.js', 'phones.js', 'motion.js', 'battute.js', 'prime2.js', 'phone.js', 'played.js', 'jam.js']);
 const py = (...a) => { const r = spawnSync(process.platform === 'win32' ? 'python' : 'python3', a, { cwd: __dirname, stdio: ['ignore', 'ignore', 'inherit'] }); if (r.status !== 0) { console.error('Brani di prova non creati (serve numpy)'); process.exit(1); } };
 if (![0, 1, 2, 3, 4, 5, 6, 7].every(i => fs.existsSync(path.join(__dirname, `t${i}.wav`)))) for (const g of ['gen.py', 'gen2.py']) py(g);
 if (!fs.existsSync(path.join(SIM, 'truth.json'))) { fs.mkdirSync(SIM, { recursive: true }); py('gen_set.py', SIM, '7'); }

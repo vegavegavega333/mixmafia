@@ -20,7 +20,7 @@ const Jam = (() => {
   const KEYS = [['.cue'], ['.play'], ['.sync'], ['.pad'], ['.nudge', 0, 1], ['.bpmback', 1], ['.kl'], ['.stem', 1], ['.echo', 1], ['.bj'], ['.loopcar .hprev'], ['.loopcar .hsel', 1], ['.loopcar .hnext'], ['.fxcar .hprev'], ['.fxcar .hsel', 1, 1], ['.fxcar .hnext'],
     ['.hbeat', 1], ['.rollcar .hprev'], ['.rollcar .hsel', 1, 1], ['.rollcar .hnext'], ['.rseg button', 1], ['.d2'], ['.x2'], ['.brk', 1], ['.reset'],
     ['.hn', 1], ['.hwait', 1], ['.hprev span', 1], ['.hnext span', 1], ['.brk b', 1], ['.hamt', 2]];
-  const parts = new WeakMap();
+  const AMT = KEYS.length - 1 + '.0', parts = new WeakMap();
   const keysOf = (el) => { let m = parts.get(el); if (!m) { m = new Map(); KEYS.forEach(([q, mir, hold], s) => el.querySelectorAll(q).forEach((e, n) => m.set(s + '.' + n, { e, mir, hold }))); parts.set(el, m); } return m; };
   const chOf = (id) => $(`.ch[data-ch="${id}"]`);
   const LIVE = new Set(['n', 'p', 'flash', 'in']); // classi di un'animazione in corso: non si copiano
@@ -88,12 +88,24 @@ const Jam = (() => {
     for (const id of ['A', 'B', ...IDS]) { const w = $('#wave' + id).parentNode, i = document.createElement('i'); i.className = 'jd-tag'; i.textContent = id; i.style.setProperty('--dc', deckVar(id)); w.append(i); const a = document.createElement('span'); a.className = 'jd-av'; $('#deck' + id + ' .top').prepend(a); }
     const w = document.createElement('div'); w.id = 'jamWho'; w.className = 'jam-who'; $('header .spacer').before(w);
     for (const id of IDS) { const d = decks[id] = new MateDeck(id); d.spin = d.el.querySelector('.disc-spin'); d.vu = [$('#vu' + id), $('#pk' + id)]; Hands.S[id] = { track: null }; bind(d); updateDeckUI(d); }
-    $('.console').addEventListener('pointerdown', (e) => { const d = e.target.closest('.deck'); if (d && !e.target.closest('button,input,canvas,.disc')) document.body.classList.toggle('jam-mate', /[CD]$/.test(d.id)); });
+    $('.console').addEventListener('click', (e) => { const d = e.target.closest('.deck.mini'); if (d && !document.body.classList.contains('browse') && !e.target.closest('button,input,canvas,.disc')) { open = d.classList.contains('jd'); fit(true); } });
+    addEventListener('resize', () => fit()); new MutationObserver(() => { const b = document.body.classList.contains('browse'); if (b !== fit.b) { fit.b = b; fit(); } }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  }
+  // su uno schermo basso quattro deck interi non ci stanno: una coppia è intera, l'altra tiene disco, onda, Cue, Play e Sync. Un clic e si scambiano
+  let open = false;
+  function fit(move) {
+    if (!decks.C) return; const all = ['A', 'B', ...IDS].map((id) => decks[id].el), y0 = all.map((e) => e.getBoundingClientRect().top), low = innerHeight < 940, lib = document.body.classList.contains('browse');
+    for (const e of all) { const m = up && (lib || (low && e.classList.contains('jd') !== open)); e.classList.toggle('mini', m); e.classList.toggle('slim', up && !m); const x = m && !lib ? 'Clicca per aprire tutti i comandi' : ''; if (x) e.title = x; else e.removeAttribute('title'); }
+    if (move && !matchMedia('(prefers-reduced-motion:reduce)').matches) all.forEach((e, i) => {
+      const y = y0[i] - e.getBoundingClientRect().top; if (y) e.animate([{ transform: `translateY(${y}px)` }, { transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.34,1.45,.5,1)' });
+      if (!e.classList.contains('mini')) [...e.querySelectorAll('.full .row,.pitch')].forEach((q, k) => q.animate([{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }], { duration: 300, delay: 60 + k * 35, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' }));
+    });
+    requestAnimationFrame(() => { for (const d of list()) d.renderOverview(); });
   }
   function show(on) {
     if (on === up) return; up = on;
     if (on && !decks.C) build();
-    document.body.classList.toggle('b2b-on', on);
+    document.body.classList.toggle('b2b-on', on); open = false; fit();
     if (on) {
       sentA = {}; sentUi = {}; sentCov.clear(); libSig = ''; whoK = '';
       const els = $$('.jd'); if (!matchMedia('(prefers-reduced-motion:reduce)').matches) els.forEach((e, i) => e.animate([{ opacity: 0, transform: e.classList.contains('deck') ? `translateX(${e.id === 'deckC' ? -28 : 28}px)` : 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: i * 45, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' }));
@@ -140,7 +152,7 @@ const Jam = (() => {
     // disco: lo scratch si fa da qui, il suono è sul suo PC
     const D = el.querySelector('.disc'), ang = (e) => { const r = D.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2; return Math.hypot(x, y) < 8 ? null : Math.atan2(y, x); };
     let last = null, on = false, sum = 0, tm = 0; const flush = () => { if (sum) { cmd({ d: id, a: 'scr', v: sum }); sum = 0; } };
-    D.addEventListener('pointerdown', (e) => { if (e.button || !d.track) return; e.preventDefault(); D.setPointerCapture(e.pointerId); on = true; last = ang(e); cmd({ d: id, a: 'scr1' }); clearInterval(tm); tm = setInterval(flush, 16); });
+    D.addEventListener('pointerdown', (e) => { if (e.button || !d.track) return; e.preventDefault(); D.setPointerCapture(e.pointerId); on = true; last = ang(e); cmd({ d: id, a: 'scr1' }); clearInterval(tm); tm = setInterval(flush, core().direct ? 16 : 100); });
     D.addEventListener('pointermove', (e) => { if (!on) return; const a = ang(e); if (a != null && last != null) { let k = a - last; if (k > Math.PI) k -= 2 * Math.PI; if (k < -Math.PI) k += 2 * Math.PI; sum += k / (2 * Math.PI) * TURN; } last = a; });
     const end = () => { if (!on) return; on = false; clearInterval(tm); flush(); cmd({ d: id, a: 'scr0' }); }; for (const v of ['pointerup', 'pointercancel', 'lostpointercapture']) D.addEventListener(v, end);
     // un brano lasciato sul suo deck parte dalla mia libreria (o dalla sua) e lo carica il suo PC
@@ -155,6 +167,7 @@ const Jam = (() => {
   const LIFT = { fader: [0, 1], trim: [-1, 1], hi: [-1, 1], mid: [-1, 1], low: [-1, 1], filter: [-1, 1] };
   async function run(m) {
     const d = m.d === 'A' || m.d === 'B' ? decks[m.d] : null; if (!d || !opt.ctl) return;
+    const u = sentUi[d.id]; if (u && m.k) delete u[m.k]; if (u && m.a === 'amt') delete u[AMT]; // gli si risponde sempre: se intanto l'ho mosso io, vale il mio
     const v = num(m.v, -86400, 86400, 0), key = typeof m.i === 'string' ? keysOf(d.el).get(m.i) : null, btn = key && key.e.tagName === 'BUTTON' ? key.e : null;
     resumeAudio();
     if (m.a === 'ck' && btn) btn.dispatchEvent(new MouseEvent('click', { shiftKey: !!m.s }));
@@ -259,6 +272,7 @@ const Jam = (() => {
     if (typeof data === 'string') {
       let h; try { h = JSON.parse(data); } catch (e) { return; } if (!h || h.x !== 'head' || !(h.size >= 0 && h.size <= MAXF) || (h.kind !== 'lib' && !(h.kind === 'file' && asks.has(h.k)))) return;
       if (h.kind === 'lib' && h.size > 40e6) return;
+      for (const [i, o] of inn) if (o.h.kind === h.kind && o.h.k === h.k) inn.delete(i); // un invio rimasto a metà
       const x = { h, u: new Uint8Array(h.size), n: 0 }; inn.set(h.id, x); if (!h.size) done(x); return;
     }
     const v = new DataView(data), x = inn.get(v.getUint32(0)), p = new Uint8Array(data, 4); if (!x || x.n + p.length > x.u.length) return;
@@ -289,7 +303,8 @@ const Jam = (() => {
     const say = (f) => { if (d && d.loading) { const e = d.el.querySelector('.title'), s = `Arriva da ${mate()} · ${Math.round(f * 100)}%`; if (e.textContent !== s) e.textContent = s; d.el.classList.remove('loading'); } };
     return t._pull = new Promise((ok, no) => {
       const a = { ok, no, show: say, at: performance.now() }; asks.set(t.key, a); send('get', { k: t.key }); say(0);
-      a.tm = setInterval(() => { if (performance.now() - a.at > 45000) no(new Error('Il file non arriva')); }, 1000);
+      // fermo da 6 s (rete ballerina, canale rifatto): si richiede, tre volte
+      let n = 0; a.tm = setInterval(() => { if (performance.now() - a.at < 6000) return; if (++n > 3) return no(new Error('Il file non arriva')); a.at = performance.now(); send('get', { k: t.key }); }, 500);
     }).then((r) => {
       Object.assign(t, { a: r.a, file: r.file, hot: Array.isArray(r.hot) ? [0, 1, 2, 3].map((i) => num(r.hot[i], 0, r.a.duration, null)) : null, cue: num(r.cue, 0, r.a.duration, null), bpmMult: 1 });
       // in memoria restano solo gli ultimi brani presi
@@ -325,9 +340,17 @@ const Jam = (() => {
 
   // ---------- Automix in due ----------
   // am = com'è messo l'Automix del socio, dal suo ultimo stato. count = brani di fila suonati da me; last = mio ultimo deck in onda
-  let am = null, amAt = 0, count = 0, last = null, item = null, asked = null, reqN = 0, mixN = 0, sent = null, tension = 0, dead = 0, offAt = 0, qT = 0;
+  let am = null, amAt = 0, count = 0, last = null, item = null, asked = null, reqN = 0, mixN = 0, airO = null, airT = 0, sent = null, tension = 0, dead = 0, offAt = 0, qT = 0;
   const both = () => linked() && am && am.on, jobs = () => core().jam.filter((x) => !x.played), own = (it) => it.j[0] === core().role[0];
-  const amInfo = () => ({ on: Automix.on && !Automix.oneShot, lead: Automix.lead ? Automix.lead.id : null, tr: !!Automix.trans, ctl: opt.ctl });
+  // lo switch tra due miei deck, con i suoi tempi: il socio ne vede luci e avanzamento sui deck C e D
+  function mixInfo() { const t = Automix.trans; if (!t || t.O.remote || t.I.remote) return null; if (!t.view) { const e = (x) => Math.round(core().epochOf(x)); t.view = { o: t.O.id, i: t.I.id, p: e(t.tPrep), s: e(t.tStart), e: e(t.tEnd), bd: +t.bd.toFixed(4), L: t.L, f: t.style, k: t.kind }; } return t.view; }
+  const amInfo = () => ({ on: Automix.on && !Automix.oneShot, lead: Automix.lead ? Automix.lead.id : null, tr: !!Automix.trans, ctl: opt.ctl, mx: linked() ? mixInfo() : null });
+  let mix = null, mixK = '';
+  function seeMix(m) {
+    const k = m ? m.o + m.s : ''; if (k === mixK) return; mixK = k; mix = null; if (!m || !SIDE[m.o] || !SIDE[m.i] || m.o === m.i || !fxById(m.f)) return;
+    const now = ctx.currentTime, e0 = core().epochOf(now), t = (x) => now + (core().local(num(x, 0, 1e14, 0)) - e0) / 1000, q = { O: decks[SIDE[m.o]], I: decks[SIDE[m.i]], tPrep: t(m.p), tStart: t(m.s), tEnd: t(m.e), bd: num(m.bd, 0.1, 3, 0.5), L: num(m.L, 0, 256, 16), style: m.f, kind: m.k === 'blend' ? 'blend' : 'cut' };
+    if (q.O.remote && q.I.remote && q.tEnd > now && q.tEnd < now + 300) mix = q;
+  }
   async function trackOf(it) {
     const t = (it.k && byKey(it.k)) || core().mine(it); if (!t) return null;
     try { if (t.peer) await pull(t); else { if (t.lazy) await prepTrack(t); if (!t.a) { Analyzer.bump(t); await wait(() => t.a, 30000); } } } catch (e) { return null; }
@@ -439,7 +462,7 @@ const Jam = (() => {
     if (!A.on || A.oneShot || !O) return;
     // il socio ha spento l'Automix dopo che ci eravamo accordati: il mio brano non deve sfumare nel vuoto
     if (A.trans && A.trans.I.remote && linked() && am && !am.on && ctx.currentTime < A.trans.tStart) { const d = A.trans.O; A.trans = null; d.ch.resetAuto(d.playing); d.rateNow = d.rate; d.setRate(d.rate); A.prepareNext(); return; }
-    if (!O.remote && O.playing && O.track._jid && !A.trans) mark(O);
+    if (airO !== O) { airO = O; airT = now; } if (!O.remote && O.playing && O.track._jid && !A.trans && now - airT > 3000) mark(O);
     // partiti tutti e due insieme: resta in onda chi ha aperto la jam
     if (!O.remote && !A.trans && both() && !am.tr && (am.lead === 'A' || am.lead === 'B') && decks[SIDE[am.lead]].playing) { if (!tension) tension = now; if (now - tension > 1200) { tension = 0; if (core().role === 'guest') { bow(decks[SIDE[am.lead]]); toast(`In onda c'è ${mate()}: il prossimo tocca a te`); A.status(); } } }
     else if (!O.remote) tension = 0;
@@ -469,7 +492,7 @@ const Jam = (() => {
     // il socio è caduto un attimo: i suoi deck restano dove sono finché ha il posto tenuto
     const on = linked(); if (on) { pal = core().partner; lostAt = 0; } else if (up && !lostAt) lostAt = performance.now();
     show(on || (up && core().away && performance.now() - lostAt < 60000)); if (!up) return; who(); if (!on) return watch();
-    if (remote.am && remote.at !== amAt) { amAt = remote.at; const a = remote.am; am = { on: !!a.on, lead: SIDE[a.lead] ? a.lead : null, tr: !!a.tr, ctl: a.ctl !== false }; }
+    if (remote.am && remote.at !== amAt) { amAt = remote.at; const a = remote.am; am = { on: !!a.on, lead: SIDE[a.lead] ? a.lead : null, tr: !!a.tr, ctl: a.ctl !== false }; seeMix(a.mx); }
     for (const id of IDS) if (remote.at) decks[id].apply(remote[SIDE[id]]);
     for (const d of [decks.A, decks.B]) {
       mirror(d); const t = d.track; if (!t || !d.a || d.loading) continue; const s = sentA[d.id] || (sentA[d.id] = {}), k = t.key;
@@ -485,7 +508,7 @@ const Jam = (() => {
     stopped() { if (sent) { send('amStop', { n: sent.n }); sent = null; } asked = null; count = 0; tension = offAt = 0; },
     waiting: () => { const I = SetPath.next && [decks.A, decks.B].find((d) => d.track === SetPath.next && !d.playing); return I ? AutomixUI.card(I.id, I.track, 'Pronto, tocca a te', 'next') : `<div class="am-msg">In onda c'è ${escapeHtml(mate())}. Quando tocca a te, il tuo brano entra a tempo.</div>`; },
     hand() { item = 'hand'; }, reset() { sentA = {}; sentUi = {}; sentCov.clear(); libSig = ''; libT = 0; },
-    get on() { return up; }, get dead() { return dead; }, get shelf() { return shelf; }, get dbg() { return { am, count, last: last && last.id, item, sent, asked }; },
+    get on() { return up; }, get trans() { return up && mix && ctx.currentTime < mix.tEnd ? mix : null; }, get dead() { return dead; }, get shelf() { return shelf; }, get dbg() { return { am, count, last: last && last.id, item, sent, asked }; },
   };
 })();
 queueMicrotask(() => { if (window.__dj) window.__dj.Jam = Jam; });

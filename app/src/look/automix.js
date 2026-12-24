@@ -95,8 +95,8 @@ const AutomixUI = {
     // appena finito lo switch il brano dopo sta arrivando: si cambia una volta sola, quando c'è, invece di accorciarsi e riallungarsi
     if (!msg && !am.trans && am._loading && el._k && performance.now() - (am._endAt || -9e9) < 1500) return;
     let h = msg ? `<div class="am-msg">${msg}</div>` : '', txt = '', prog = 0, key = '';
-    if (am.trans) {
-      const tr = am.trans, to = Math.max(0, Math.ceil((tr.tStart - now) / tr.bd));
+    const mx = am.trans || Jam.trans; if (mx) {
+      const tr = mx, to = Math.max(0, Math.ceil((tr.tStart - now) / tr.bd));
       if (now < tr.tStart) txt = `${tr.kind === 'blend' ? 'entra' : 'drop'} tra ${to} beat`;
       else { const k = clamp((now - tr.tStart) / tr.bd, 0, Math.max(1, tr.L)); prog = tr.L ? k / tr.L : 1; txt = tr.ib ? `intro · drop tra ${Math.max(0, Math.ceil(tr.L - k))} beat` : tr.L ? (k < tr.L / 2 ? 'blend' : 'bassi scambiati') : 'drop'; }
       if (tr.O.track && tr.I.track) { key = 'mix' + tr.O.track.id + '>' + tr.I.track.id; h += this.card(tr.O.id, tr.O.track, 'Esce', 'now') + this.bar(tr.O.id, tr.I.id) + this.card(tr.I.id, tr.I.track, 'Entra', 'next') + `<div class="am-chips"><span class="chip strong">${STYLE_NAMES[tr.style]}</span></div>`; }
@@ -128,7 +128,7 @@ const AutomixUI = {
 
   // coda della jam, sopra a quella dell'Automix: è la stessa della scheda Collega
   jam() {
-    let b = $('#amJam'); if (!b) { if (!Jam.on) return; b = document.createElement('div'); b.id = 'amJam'; $('#queue').previousElementSibling.before(b); b.addEventListener('click', (e) => { const x = e.target.closest('[data-cn]'); if (x) B2B.click(x.dataset.cn, x); }); B2B.core.bindDrag(b); }
+    let b = $('#amJam'); if (!b) { if (!Jam.on) return; b = document.createElement('div'); b.id = 'amJam'; $('#amState').after(b); b.addEventListener('click', (e) => { const x = e.target.closest('[data-cn]'); if (x) B2B.click(x.dataset.cn, x); }); B2B.core.bindDrag(b); }
     b.hidden = !Jam.on; if (Jam.on && !B2B.core.dragging) b.innerHTML = B2B.core.jamHtml();
   },
 

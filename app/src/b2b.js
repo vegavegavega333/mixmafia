@@ -318,23 +318,23 @@ const B2B = (() => {
     const sw = (k, t) => `<label class="toggle bb-opt"><input type="checkbox" data-cn="bOpt" data-k="${k}"${Jam.opt[k] ? ' checked' : ''}><span class="sw"></span>${t}</label>`;
     h += sw('ctl', 'Il socio può usare i miei deck') + sw('share', 'Condividi la mia libreria');
     h += `<div class="rq-btns"><button data-cn="bLeave">Chiudi la jam</button></div></div>`;
-    if (partner) h += jamHtml();
+    if (partner) h += jamHtml(' id="bbJam"');
     return h;
   }
-  function jamHtml() {
+  function jamHtml(id = '') {
     const L = jam.filter((x) => !x.played), P = jam.filter((x) => x.played);
     sugg = suggest();
     const avatarOf = (it) => Profile.avatar({ name: it.by, photo: it.by === me().name ? me().photo : partner && it.by === partner.name ? partner.photo : '' }, 'sm');
     const row = (it, i) => {
-      const t = mine(it), sg = sugg && sugg.it.j === it.j, bpm = Number(it.bpm);
+      const t = (it.k && Jam.byKey(it.k)) || mine(it), sg = sugg && sugg.it.j === it.j, bpm = Number(it.bpm);
       return `<div class="bb-ji${it.played ? ' done' : ''}" data-j="${escapeHtml(it.j)}">${avatarOf(it)}<div class="bb-jt"><b>${escapeHtml(it.title)}</b><span>${escapeHtml(it.artist || '')}</span></div>
         ${sg ? `<button class="bb-sg" data-cn="bSug" title="Starebbe meglio ${sugg.after ? 'dopo «' + escapeHtml(sugg.after.title) + '»' : 'in cima'}: BPM e tonalità più vicini. Tocca per spostarlo."><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${sugg.to < i ? 'M12 19V5M6 11l6-6 6 6' : 'M12 5v14M6 13l6 6 6-6'}"/></svg></button>` : ''}
         <span class="bb-jm">${Number.isFinite(bpm) && bpm > 0 ? bpm.toFixed(0) : '--'}${it.key ? ` <span class="keychip" style="background:${safeColor(it.kc)}">${escapeHtml(it.key)}</span>` : ''}</span>
-        ${it.played ? '' : t ? `<span class="bb-ja"><button data-cn="bLoad" data-d="A" data-id="${t.id}" title="Carica sul deck A">A</button><button data-cn="bLoad" data-d="B" data-id="${t.id}" title="Carica sul deck B">B</button></span>` : '<span class="bb-no" title="Non è nella tua libreria: lo suona il socio">—</span>'}
+        ${it.played ? '' : t ? `<span class="bb-ja"><button data-cn="bLoad" data-d="A" data-id="${t.id}" title="Carica sul deck A">A</button><button data-cn="bLoad" data-d="B" data-id="${t.id}" title="Carica sul deck B">B</button></span>` : `<span class="bb-no" title="Lo suona ${escapeHtml(it.by)}">—</span>`}
         ${it.played ? '' : `<button class="ghost bb-x" data-cn="bRm" title="Togli">×</button><span class="bb-h" title="Trascina per spostare"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 9h14M5 15h14"/></svg></span>`}</div>`;
     };
-    return `<div class="cn-sec bb-jam"><div class="cn-h"><b>Coda della jam</b><span class="hint">${L.length} brani</span></div>
-      <div class="bb-jl" id="bbJam">${L.length ? L.map(row).join('') : '<div class="hint bb-drop">Trascina qui i brani dalla libreria, o aggiungi quello selezionato. Li vedete tutti e due, con BPM e tonalità.</div>'}</div>
+    return `<div class="cn-sec bb-jam"><div class="cn-h"><b>Coda della jam</b><span class="hint">${L.length === 1 ? '1 brano' : L.length + ' brani'}</span></div>
+      <div class="bb-jl"${id}>${L.length ? L.map(row).join('') : '<div class="hint bb-drop">Trascina qui un brano, anche dalla libreria del socio. Suona sul PC di chi lo aggiunge.</div>'}</div>
       <div class="rq-btns"><button data-cn="bAddSel" title="Aggiunge il brano selezionato in libreria">+ Brano selezionato</button></div>
       ${P.length ? `<details class="bb-pl"><summary>Suonati (${P.length})</summary>${P.slice(-30).reverse().map(row).join('')}</details>` : ''}</div>`;
   }
@@ -342,7 +342,7 @@ const B2B = (() => {
     Jam.queued();
     if (!Connect.visible()) return;
     const el = $('#tab-connect .bb-jam'); if (!el || dragging) { if (!dragging) Connect.render(); return; }
-    const tmp = document.createElement('div'); tmp.innerHTML = jamHtml(); el.replaceWith(tmp.firstElementChild);
+    const tmp = document.createElement('div'); tmp.innerHTML = jamHtml(' id="bbJam"'); el.replaceWith(tmp.firstElementChild);
   }
   function paint() { Connect.render(); }
   // una riga per la scheda Collega
@@ -360,10 +360,12 @@ const B2B = (() => {
     if (!tab) return;
     tab.addEventListener('pointerdown', (e) => {
       const hd = e.target.closest('.bb-h'); if (!hd) return;
-      const li = hd.closest('.bb-ji'), list = li.parentElement, items = Array.from(list.querySelectorAll('.bb-ji')), from = items.indexOf(li), H = li.offsetHeight + 2, y0 = e.clientY;
+      const li = hd.closest('.bb-ji'), list = li.parentElement, items = Array.from(list.querySelectorAll('.bb-ji')), from = items.indexOf(li), H = li.offsetHeight + 2, y0 = e.clientY, box = li.closest('.tabbody'), s0 = box ? box.scrollTop : 0; let y = y0;
       e.preventDefault(); hd.setPointerCapture(e.pointerId); dragging = { from, to: from }; li.classList.add('drag');
-      const mv = (ev) => { const dy = ev.clientY - y0; li.style.transform = `translateY(${dy}px)`; const to = clamp(from + Math.round(dy / H), 0, items.length - 1); dragging.to = to; items.forEach((x, i) => { if (x === li) return; let s = 0; if (from < to && i > from && i <= to) s = -H; if (from > to && i < from && i >= to) s = H; x.style.transform = s ? `translateY(${s}px)` : ''; }); };
-      const up = () => { hd.removeEventListener('pointermove', mv); hd.removeEventListener('pointerup', up); hd.removeEventListener('pointercancel', up); const to = dragging.to; dragging = null; items.forEach((x) => { x.style.transform = ''; }); li.classList.remove('drag'); if (to !== from) { const L = jam.filter((x) => !x.played), tgt = L[to]; jamDo({ op: 'move', j: li.dataset.j, to: jam.indexOf(tgt) }); } else paintJam(); };
+      const mv = (ev) => { if (ev) y = ev.clientY; const dy = y - y0 + (box ? box.scrollTop - s0 : 0); li.style.transform = `translateY(${dy}px)`; const to = clamp(from + Math.round(dy / H), 0, items.length - 1); dragging.to = to; items.forEach((x, i) => { if (x === li) return; let s = 0; if (from < to && i > from && i <= to) s = -H; if (from > to && i < from && i >= to) s = H; x.style.transform = s ? `translateY(${s}px)` : ''; }); };
+      // lista più lunga del riquadro: vicino al bordo scorre da sola
+      const roll = setInterval(() => { if (!box) return; const r = box.getBoundingClientRect(), k = y > r.bottom - 26 ? 7 : y < r.top + 26 ? -7 : 0, was = box.scrollTop; if (!k) return; box.scrollTop += k; if (box.scrollTop !== was) mv(); }, 16);
+      const up = () => { clearInterval(roll); hd.removeEventListener('pointermove', mv); hd.removeEventListener('pointerup', up); hd.removeEventListener('pointercancel', up); const to = dragging.to; dragging = null; items.forEach((x) => { x.style.transform = ''; }); li.classList.remove('drag'); if (to !== from) { const L = jam.filter((x) => !x.played), tgt = L[to]; jamDo({ op: 'move', j: li.dataset.j, to: jam.indexOf(tgt) }); } else paintJam(); };
       hd.addEventListener('pointermove', mv); hd.addEventListener('pointerup', up); hd.addEventListener('pointercancel', up);
     });
     tab.addEventListener('dragover', (e) => { if (!partner || !e.target.closest('.bb-jam') || !e.dataTransfer.types.includes('text/x-track')) return; e.preventDefault(); e.target.closest('.bb-jam').classList.add('over'); });
