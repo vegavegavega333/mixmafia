@@ -3502,6 +3502,21 @@ const SegInd = {
   }
 };
 let zoomSec = 8;
+// battute sull'onda, su tutta l'altezza: beat sottile, inizio battuta (ogni 4) netto, inizio frase (ogni 32) più spesso.
+// I tratti pieni in alto e in basso si leggono anche dove l'onda è chiara. Con lo zoom largo i beat troppo fitti
+// spariscono e restano battute e frasi. Solo rettangoli: a ogni fotogramma non costa quasi nulla.
+function drawGrid(g, W, H, a, t0, pxPerSec) {
+  const u = devicePixelRatio, beatPx = a.beatLen * pxPerSec / u, every = beatPx >= 18 ? 1 : beatPx * 4 >= 9 ? 4 : 32;
+  const kB = Math.floor(gBeatOf(a, t0 + W / pxPerSec));
+  for (let k = Math.ceil(gBeatOf(a, t0)); k <= kB; k++) {
+    const phrase = ((k - a.phraseOffset) % 32 + 32) % 32 === 0, bar = phrase || ((k - a.barOffset) % 4 + 4) % 4 === 0;
+    if (every > 1 && !(every === 4 ? bar : phrase)) continue;
+    const x = (gPosOfBeat(a, k) - t0) * pxPerSec, w = (phrase ? 2 : 1) * u, t = H * (phrase ? 0.24 : bar ? 0.18 : 0.09);
+    if (bar) { g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(x - w / 2 - u, 0, w + 2 * u, H); } // bordo scuro: stacca dalla cassa
+    g.fillStyle = phrase ? 'rgba(255,255,255,.7)' : bar ? 'rgba(255,255,255,.42)' : 'rgba(255,255,255,.22)'; g.fillRect(x - w / 2, 0, w, H);
+    g.fillStyle = bar ? '#fff' : 'rgba(255,255,255,.6)'; g.fillRect(x - w / 2, 0, w, t); g.fillRect(x - w / 2, H - t, w, t);
+  }
+}
 function drawZoom(d, cv) {
   const cw = Math.round(cv.clientWidth * devicePixelRatio), ch = Math.round(cv.clientHeight * devicePixelRatio);
   if (cw < 1 || ch < 1) return; // canvas nascosto (layout senza waveform): un tile alto 0 fa fallire drawImage
@@ -3541,14 +3556,7 @@ function drawZoom(d, cv) {
       for (const [i, tl] of tiles) g.drawImage(tl, (i * tileT - t0) * pxPerSec, 0, TW * sc, H);
       g.restore();
     }
-    // griglia
-    const a = d.a, kA = Math.ceil(gBeatOf(a, t0)), kB = Math.floor(gBeatOf(a, t0 + span));
-    for (let k = kA; k <= kB; k++) {
-      const x = (gPosOfBeat(a, k) - t0) * pxPerSec;
-      const isBar = ((k - a.barOffset) % 4 + 4) % 4 === 0, isPhrase = ((k - a.phraseOffset) % 32 + 32) % 32 === 0;
-      g.fillStyle = isPhrase ? 'rgba(255,255,255,.55)' : isBar ? 'rgba(255,255,255,.28)' : 'rgba(255,255,255,.09)';
-      g.fillRect(x, 0, isPhrase ? 2 : 1, isPhrase ? H : isBar ? H * 0.16 : H * 0.08);
-    }
+    drawGrid(g, W, H, d.a, t0, pxPerSec);
     // punti di mix dell'automix
     if (Automix.on && Automix.plan && Automix.lead === d) {
       const x = (d.posOfBeat(Automix.plan.m) - t0) * pxPerSec, x2 = (d.posOfBeat(Automix.plan.m + Automix.plan.L) - t0) * pxPerSec;
@@ -4167,7 +4175,7 @@ function init() {
       updateDeckLive(d);
       const id = 'wave' + d.id, cv = LE[id] || d.wave, sz = waveSz[id] || d.waveSz, cw = sz.w, ch = sz.h;
       // ridisegna la waveform solo se qualcosa è cambiato (posizione, tempo, loop, cue, dimensioni)
-      const key = d.buffer ? `${d.pos.toFixed(4)}|${d.rate}|${zoomSec}|${d.loop ? d.loop.start : ''}|${d.cue}|${d.hot.join()}|${cw}|${ch}|${d.a ? 1 : 0}|${d.track && d.track.bpmMult}|${Automix.on ? 1 : 0}|${Automix.plan ? Automix.plan.m + ':' + Automix.plan.L : ''}` : 'e' + cw;
+      const key = d.buffer ? `${d.pos.toFixed(4)}|${d.rate}|${zoomSec}|${d.loop ? d.loop.start : ''}|${d.cue}|${d.hot.join()}|${cw}|${ch}|${d.a ? d.a.firstBeat + ':' + d.a.barOffset + ':' + d.a.phraseOffset : 0}|${d.track && d.track.bpmMult}|${Automix.on ? 1 : 0}|${Automix.plan ? Automix.plan.m + ':' + Automix.plan.L : ''}` : 'e' + cw;
       if (cv._k !== key) { cv._k = key; drawZoom(d, cv); }
     }
     Levels.tick();
