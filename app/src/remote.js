@@ -259,14 +259,12 @@ const Remote = {
     ov.onclick = close; document.addEventListener('keydown', esc, true); document.body.appendChild(ov);
   },
   html() {
-    if (!this.on) return `<div class="cn-sec"><div class="cn-h">${LINK_ICONS.phone}<b>Telecomando</b></div>
-      <div class="hint">Inquadri un QR e il telefono diventa il telecomando di questo set: Automix, switch, coda e brani nei deck. Comodo se ti allontani dalla console.</div>
+    if (!this.on) return `<div class="cn-sec"><div class="hint">Inquadri un QR e il telefono diventa il telecomando di questo set: Automix, switch, coda e brani nei deck. Comodo se ti allontani dalla console.</div>
       <button class="primary" data-cn="rOn">Attiva il telecomando</button></div>`;
     const st = { direct: ['ok', 'Diretto'], relay: ['ok2', 'Via internet'], connecting: ['wait', 'Mi collego…'], offline: ['bad', 'Senza rete'] };
     const ph = this.phones.length ? this.phones.map((p) => { const s = p.direct ? st.direct : st.relay; return `<div class="cn-peer"><span class="cn-dot ${s[0]}"></span>${LINK_ICONS.phone}<span class="grow">${escapeHtml(p.name || 'Telefono')}</span><span class="hint">${s[1]}</span></div>`; }).join('')
       : `<div class="cn-peer muted"><span class="cn-dot ${st[this.link] ? st[this.link][0] : 'wait'}"></span><span class="grow">${this.link === 'offline' ? 'Senza connessione: riprovo da solo' : 'In attesa del telefono'}</span></div>`;
-    return `<div class="cn-sec"><div class="cn-h">${LINK_ICONS.phone}<b>Telecomando</b><span class="cn-live">attivo</span></div>
-      <div class="cn-qrrow"><div class="rq-qr cn-qr" data-cn="rBig" title="Mostra il QR in grande">${linkQrSvg(this.url(), 3, 2)}</div>
+    return `<div class="cn-sec"><div class="cn-qrrow"><div class="rq-qr cn-qr" data-cn="rBig" title="Mostra il QR in grande">${linkQrSvg(this.url(), 3, 2)}</div>
       <div class="cn-qrtxt"><div class="hint">Inquadra il QR con il telefono. Non serve installare niente.</div>${ph}</div></div>
       <div class="rq-btns"><button data-cn="rCopy">Copia link</button><button data-cn="rNew" title="Il vecchio QR smette di funzionare">Nuovo QR</button><button data-cn="rOff">Spegni</button></div></div>`;
   },
@@ -285,12 +283,13 @@ const Connect = {
   body: null, btn: null,
   init() {
     const tabs = $('.sidepanel .tabs'); if (!tabs) return;
-    this.btn = document.createElement('button'); this.btn.dataset.tab = 'connect'; this.btn.title = 'Collega: telecomando e B2B';
+    this.btn = document.createElement('button'); this.btn.dataset.tab = 'connect'; this.btn.title = 'Collega: telecomando, B2B e console MIDI';
     this.btn.innerHTML = LINK_ICONS.link + '<span class="tl">Collega</span><i class="cn-badge" hidden></i>';
     tabs.insertBefore(this.btn, tabs.querySelector('[data-tab="info"]'));
     this.body = document.createElement('div'); this.body.className = 'tabbody'; this.body.id = 'tab-connect'; this.body.hidden = true;
     $('#tab-mashup').after(this.body);
     this.btn.onclick = () => { showTab('connect'); this.render(); };
+    this.shell();
     this.body.addEventListener('click', (e) => {
       const b = e.target.closest('[data-cn]'); if (!b) return;
       const a = b.dataset.cn;
@@ -303,19 +302,56 @@ const Connect = {
       if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('[data-cn="bCopy"]')) { e.preventDefault(); if (window.B2B) B2B.click('bCopy', e.target); return; }
       if (e.key === 'Enter' && e.target.id === 'cnName') e.target.blur();
       if (e.key === 'Enter' && e.target.id === 'bbCode') { e.target.blur(); B2B.click('bJoin'); }
-      e.stopPropagation();
+      if (e.key === 'Escape' && ConsoleUI.cancel()) { e.stopPropagation(); return; }
+      if (!e.target.closest('.cn-midi')) e.stopPropagation(); // dalla console i tasti dei deck funzionano sempre
     });
   },
+  // ---------- tre sezioni richiudibili ----------
+  // Restano aperte o chiuse come le hai lasciate. Il contenuto lo danno Remote.html(), B2B.html() e ConsoleUI; qui sta la testata, con lo stato leggibile anche da chiusa.
+  FOLDS: [['remote', 'Telecomando', 'Comanda il set dal telefono'], ['b2b', 'B2B', 'Suonate in due, ognuno dal suo PC'], ['midi', 'Console MIDI', 'Collega e configura la tua console']],
+  shell() {
+    const ic = { remote: LINK_ICONS.phone, b2b: LINK_ICONS.b2b, midi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="3"/><circle cx="7.5" cy="11" r="2.4"/><circle cx="16.5" cy="11" r="2.4"/><path d="M12 9v5M6.5 16h2M15.5 16h2"/></svg>' };
+    let was = {}; try { was = JSON.parse(localStorage.getItem('mmFolds')) || {}; } catch (e) { }
+    this.body.innerHTML = '<div class="cn-me"></div>' + this.FOLDS.map(([k, t]) => `<details class="cn-fold cn-${k}" data-fold="${k}" ${was[k] ? 'open' : ''}><summary>${ic[k]}<span class="cn-ht"><b>${t}</b><small></small></span></summary><div class="cn-in"></div></details>`).join('');
+    this.in('midi').append($('#midiPanel'));
+    for (const d of this.body.querySelectorAll('.cn-fold')) {
+      d.firstElementChild.addEventListener('click', (e) => { e.preventDefault(); this.fold(d, !d.open); });
+      d.addEventListener('toggle', () => { const o = {}; for (const x of this.body.querySelectorAll('.cn-fold')) o[x.dataset.fold] = x.open ? 1 : 0; localStorage.setItem('mmFolds', JSON.stringify(o)); });
+    }
+  },
+  in(k) { return this.body.querySelector(`.cn-fold[data-fold="${k}"]>.cn-in`); },
+  // apre o chiude: le sezioni sotto scivolano al loro posto (solo transform, niente altezze animate)
+  fold(d, open) {
+    const next = []; for (let x = d.nextElementSibling; x; x = x.nextElementSibling) next.push(x); const y0 = next.map((x) => x.getBoundingClientRect().top);
+    d.open = open; if (open && d.dataset.fold === 'midi') Midi.renderPanel();
+    const r = d.getBoundingClientRect(), b = this.body.getBoundingClientRect(); if (open && r.bottom > b.bottom) this.body.scrollTop += Math.min(r.bottom - b.bottom, r.top - b.top);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (open) { d.classList.add('opening'); setTimeout(() => d.classList.remove('opening'), 360); }
+    next.forEach((x, i) => { const dy = y0[i] - x.getBoundingClientRect().top; if (dy) x.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 340, easing: 'cubic-bezier(.16,1,.3,1)' }); });
+  },
+  // configurazione guidata: finché dura la scheda è tutta sua
+  focus(on) { if (!this.body || this.body.classList.contains('cn-focus') === on) return; this.body.classList.toggle('cn-focus', on); if (on) { this.in('midi').parentElement.open = true; this.body.scrollTop = 0; } },
+  // riga di stato di ogni sezione: [pallino, scritta]; senza niente da dire resta la descrizione
+  state(k) {
+    if (k === 'midi') return ConsoleUI.summary();
+    if (k === 'remote') { const n = Remote.phones.length; return !Remote.on ? null : Remote.link === 'offline' ? ['bad', 'Senza rete'] : n ? ['ok', n > 1 ? n + ' telefoni collegati' : Remote.phones[0].name || 'Telefono collegato'] : ['wait', 'In attesa del telefono']; }
+    if (!window.B2B || !B2B.active) return null; const p = B2B.state.partner; return [p ? 'ok' : 'wait', B2B.summary || (p ? 'Con ' + p.name : 'In attesa del socio')];
+  },
+  heads() {
+    for (const [k, , desc] of this.FOLDS) { const s = this.state(k), e = this.in(k).parentElement.querySelector('summary small'), h = s ? `<i class="cn-dot ${s[0]}"></i>${escapeHtml(s[1])}` : escapeHtml(desc); if (e._h !== h) { e._h = h; e.innerHTML = h; e.className = s ? '' : 'idle'; } }
+  },
+  // riscrive una sezione solo se è cambiata, e mai mentre ci stai scrivendo
+  put(el, h, always) { const a = document.activeElement; if (a && a.tagName === 'INPUT' && el.contains(a)) return; if (!always && el._h === h) return; el._h = h; el.innerHTML = h; },
   visible() { return this.body && !this.body.hidden; },
   render() {
     if (!this.body) return;
     const on = Remote.on || (window.B2B && B2B.active);
     if (this.btn) { const bd = this.btn.querySelector('.cn-badge'); bd.hidden = !on; }
     if (!this.visible()) return;
-    const ae = document.activeElement; if (ae && this.body.contains(ae) && ae.tagName === 'INPUT') return;
-    const p = Profile.get();
-    this.body.innerHTML = `<div class="cn-prof"><button class="cn-avbtn" data-cn="prof" title="Modifica il profilo" aria-label="Modifica il profilo">${Profile.avatar(p, 'lg')}</button><div class="cn-pinfo"><input id="cnName" maxlength="40" placeholder="Il tuo nome da DJ" value="${escapeHtml(p.name)}"><button class="ghost cn-photo" data-cn="prof">Modifica</button></div></div>
-      ${Remote.html()}${window.B2B ? B2B.html() : ''}`;
+    const p = Profile.get(); this.heads();
+    this.put(this.body.querySelector('.cn-me'), `<div class="cn-prof"><button class="cn-avbtn" data-cn="prof" title="Modifica il profilo" aria-label="Modifica il profilo">${Profile.avatar(p, 'lg')}</button><div class="cn-pinfo"><input id="cnName" maxlength="40" placeholder="Il tuo nome da DJ" value="${escapeHtml(p.name)}"><button class="ghost cn-photo" data-cn="prof">Modifica</button></div></div>`);
+    this.put(this.in('remote'), Remote.html());
+    if (window.B2B) this.put(this.in('b2b'), B2B.html(), B2B.active); // la coda della jam si ridisegna anche da sola (b2b.js): qui va sempre riscritta
   },
 };
 
