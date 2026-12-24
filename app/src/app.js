@@ -498,7 +498,7 @@ class Deck {
       this.pausedPos = this.a ? Math.max(0, this.posOfBeat(this.a.mixIn)) : 0;
       if (this.pausedPos > 2) this.pausedPos = 0;
       if (t.cue != null && t.cue < buf.duration) this.pausedPos = t.cue;
-      this.cue = this.pausedPos; this.hot = (t.hot || [null, null, null, null]).slice(); this.loop = null; this.syncOn = false;
+      this.cue = this.pausedPos; this.hot = (t.hot || [null, null, null, null]).slice(); this.loop = null; this.syncOn = this._mixed = false;
       this.ch.resetAuto();
       this.ch.setStems(1, 1); setStemUI(this, 1, 1); // un brano nuovo parte sempre intero, con voce e base
       this.setRate(1);
@@ -634,7 +634,7 @@ class Deck {
     const t = bestTempoRatio(o.effBpm(), this.a.bpm);
     const r = t.r;
     if (Math.abs(r - 1) > this.range) { this.range = Math.abs(r - 1) > 0.16 ? 0.5 : 0.16; this.el.querySelector('.range').value = String(this.range); }
-    this.syncOn = true;
+    this.syncOn = true; this._mixed = o.playing && SetMemory.audible(o);
     if (this.playing) {
       const when = ctx.currentTime + 0.04;
       this.rateNow = r;
@@ -2339,6 +2339,27 @@ const Automix = {
     if (v == null || v > 0.4) return false;
     const w = Taste.w('hook', q.diff, q.genre); return q.sel === 'auto' ? hook.score >= 0.8 && (w >= 0.5 || Math.random() < w) : Math.random() < (hook.score >= 0.8 ? 0.3 : 0.2) * Math.min(w, 2.5);
   },
+  // il vecchio, a BPM lontano, può continuare per tutto il passaggio invece di andare in loop? Sì se il loop
+  // spezzerebbe una frase cantata che valeva la pena far finire. Quanto dura, da dove, e con che coda. Uno switch col cuore resta com'era
+  carryOn(O, q) {
+    const a = O.a; if (q.again) { if (!q.again.cont || q.now) return null; } else if (q.H || !['random', 'auto', 'echo', 'reverb'].includes(q.sel)) return null; // un effetto scelto a mano resta quello
+    if (!Stems.ready(O) || a.beatTimes || Math.abs(q.rO - 1) > 0.25 || !q.free || q.ent !== 'auto') return null;
+    const style = q.style === 'reverb' || (q.no && q.no.has('echo')) ? 'reverb' : 'echo'; if (q.no && q.no.has(style)) return null;
+    const sung = (x, y) => Stems.voiceIn(O, O.posOfBeat(x), O.posOfBeat(y)) || 0, edge = (k) => Math.min(sung(k - 1, k), sung(k, k + 1));
+    // solo se uscire lì toglie qualcosa: si canta e sta per partire il ritornello, o il brano è quasi finito. Negli altri casi il loop va bene
+    const chorus = (a.sec || []).some(x => x.beat >= q.m && x.beat <= q.m + 8 && x.to === 'ritornello');
+    if (!q.again && (edge(q.m) < 0.6 || !(chorus || q.endBeat - q.m <= 24))) return null;
+    const L = q.again ? q.again.L : Math.min(32, Math.floor(q.D / 4) * 4); if (L < 16 || L > q.D) return null;
+    const room = Math.round(q.oBeats(L - 2)); if (q.m + room > q.endBeat) { if (q.now || q.again) return null; } // la voce esce due beat prima del drop
+    if (q.now || q.again) return { L, m: q.m, room, style };
+    // si parte dove la voce, alla fine del passaggio, ha finito la frase. Un brano che sta per finire arriva fino in fondo
+    let best = null, bc = Infinity;
+    for (let k = q.m - 8; k <= q.m + 16; k += 4) {
+      if (k < q.minStart || k + room > q.endBeat || k > Math.max(q.m, q.last) + 8) continue;
+      const left = q.endBeat - k - room, c = edge(k + room) * 0.6 + Math.abs(k - q.m) / 60 + (left < 24 ? left / 40 : 0); if (c < bc) { bc = c; best = k; }
+    }
+    return best == null ? null : { L, m: best, room, style };
+  },
   hookLen(L) { return L >= 32 ? 16 : L >= 24 ? 12 : 8; },
   // ingresso scelto nel riquadro: vale anche per i brani dopo, finché non si cambia. Quello messo su un brano della coda vale solo per lui
   entry: 'auto',
@@ -2397,7 +2418,7 @@ const Automix = {
     if (style === 'hook' && (far || L < 12 || (Stems.ready(O) && O.track._hooks && !hook))) style = 'echo';
     if (style !== 'hook') hook = null;
     // con la parola in loop il vecchio deve bastare solo fino a dove comincia il loop: un brano corto suona fino in fondo
-    const room = far ? 4 : Math.ceil(oBeats(hook ? L - this.hookLen(L) : L));
+    let room = far ? 4 : Math.ceil(oBeats(hook ? L - this.hookLen(L) : L));
     let minStart = curBeat + R + 4;
     if (mode !== 'now') {
       // il brano deve farsi sentire: dopo il drop (almeno 8 battute oltre l'intro), almeno 64 beat e almeno 1'20" DA QUANDO È ENTRATO
@@ -2472,8 +2493,11 @@ const Automix = {
       let best = m, bc = cost(m) - 0.05; for (const dk of [-16, -8, 8, 16, 24, 32]) { const k = m + dk; if (k < minStart || k > Math.max(m, last) || k + room > endBeat || k < curBeat + R + 4) continue; const c = cost(k); if (c < bc) { bc = c; best = k; } }
       if (best !== m) { m = best; where = 'fine della strofa cantata'; }
     }
+    // BPM lontani e il vecchio sta cantando: niente loop di due battute, che taglia la frase a metà. Continua a cantare sopra l'intro del nuovo
+    const cont = far && inBeat != null ? this.carryOn(O, { m, room, L, D: drop - first, rO, style, sel, ent, again, H, no: vote.no, oBeats, minStart, last, endBeat, free: Lsel === 'auto', now: mode === 'now' }) : null;
+    if (cont) { L = cont.L; m = cont.m; style = cont.style; inBeat = drop - L; land = drop; loopIn = null; room = cont.room; if (!kept && mode !== 'now') where = 'finisce la frase'; }
     const oBreak = a.lowBeats ? a.lowBeats[Math.min(a.nBeats - 1, m)] < 120 : false;
-    if (sel === 'auto' && !hook) style = this.chooseStyle(sel, diff, oBreak, iFull, sctx);
+    if (sel === 'auto' && !hook && !cont) style = this.chooseStyle(sel, diff, oBreak, iFull, sctx);
     const f = fxById(style);
     // il vecchio deve bastare per tutto il passaggio: se finisce prima si anticipa l'ingresso
     if (m + room > endBeat) {
@@ -2484,7 +2508,7 @@ const Automix = {
       where += ` · ${L} beat insieme` + (genre === 'club' ? ' · house/techno' : genre === 'trap' ? ' · trap' : genre === 'reggaeton' ? ' · reggaeton' : '');
       if (ent === 'intro') where += ' · intro fusa';
     }
-    return { m, L, R, E: 0, genre, hook, inBeat, land, loopIn, far,
+    return { m, L, R, E: 0, genre, hook, inBeat, land, loopIn, far, cont: !!cont,
       rO, mult: t.mult, oBpm, iBpm: b.bpm, diff, style, kind: f.kind, where, keyLabel: kr.label, mode, sel, liked: !!again, wait: !!wait, ib: ent === 'intro' && !loopIn, pace, drop };
   },
   mixNow() {
@@ -2548,7 +2572,7 @@ const Automix = {
   commit(O, I, p, tPrep) {
     const now = ctx.currentTime, ci = I.ch, co = O.ch, L = p.L, u = I.a.beatLen; // u = durata di un beat del nuovo (al suo BPM originale)
     co.resetAuto(); ci.resetAuto(); ci.autoGain.gain.setValueAtTime(0, now); ci.autoLow.gain.setValueAtTime(-40, now);
-    I.rateNow = 1; I.setRate(1); I.syncOn = false; O.syncOn = false;
+    I.rateNow = 1; I.setRate(1); I.syncOn = I._mixed = false; O.syncOn = false; O._mixed = true;
     const curve = (from, to, shape) => { const n = 64, a = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1); const y = shape === 'sin' ? Math.sin(x * Math.PI / 2) : shape === 'cos' ? 1 - Math.cos(x * Math.PI / 2) : x; a[i] = from + (to - from) * y; } return a; };
     const lin = (pr, a, t0, b, t1) => { pr.setValueAtTime(a, Math.max(now, t0)); pr.linearRampToValueAtTime(b, Math.max(now + 0.001, t1)); };
     const exp = (pr, a, t0, b, t1) => { pr.setValueAtTime(a, Math.max(now, t0)); pr.exponentialRampToValueAtTime(b, Math.max(now + 0.001, t1)); };
@@ -2779,9 +2803,34 @@ const Automix = {
       default: out(h, L);
     }
   },
+  // tempi lontani, ma il vecchio canta: va avanti lui, al tempo del nuovo e con la sua tonalità. Prima intero, poi la base si ritira e
+  // resta la voce, che si scioglie nell'eco prima del drop. La voce del nuovo intanto sta sotto
+  carryExit(x, style) {
+    const { O, p, tB, tS, L, u, co, ci, lin, exp, out, lowOut, now } = x, per = u * p.rO, B = O.buffer, sr = B.sampleRate, from = O.posAt(tS);
+    lin(co.gate.gain, 1, tS - 0.004, 0, tS + 0.002);
+    const a = Math.floor(from * sr), n = Math.min(Math.ceil((L * per + 0.1) * sr), B.length - a), four = B.numberOfChannels > 3;
+    let done = false; const plain = () => { if (!done) { done = true; this.piece(co, B, tS, from, p.rO, tB(L)); } };
+    const wait = (tS - ctx.currentTime - 0.12) * 1000;
+    if (Stems.ok && four && n > 0 && wait > 60) {
+      const semis = -12 * Math.log2(p.rO), timer = setTimeout(plain, wait), cut = (c) => B.getChannelData(c).slice(a, a + n);
+      // voce e base si intonano da sole e poi si risommano: così la base si può abbassare senza lasciare tracce di voce
+      const V = [cut(2), cut(3)], M = [0, 1].map(c => { const d = cut(c); for (let i = 0; i < n; i++) d[i] -= V[c][i]; return d; });
+      Promise.all([...M, ...V].map(d => Stems.call({ op: 'shift', x: d, semis }, [d.buffer]))).then(r => {
+        if (done || !this.trans || this.trans.O !== O) return; done = true; clearTimeout(timer);
+        const b = ctx.createBuffer(4, n, sr); for (const c of [0, 1]) { const m = r[c].voice, v = r[c + 2].voice; for (let i = 0; i < n; i++) m[i] += v[i]; b.copyToChannel(m, c); b.copyToChannel(v, c + 2); }
+        this.piece(co, b, tS, from - a / sr, p.rO, tB(L));
+      }).catch(() => { clearTimeout(timer); plain(); });
+    } else plain();
+    const h = L / 2, z = L - 4; for (let k = 0; k <= 8; k++) co.setStems(1, 1 - 0.5 * k / 8, tB(h + (z - h) * k / 8));
+    ci.setStems(0.15, 1); ci.setStems(0.5, 1, tB(L - 8)); ci.setStems(1, 1, tB(L - 4)); this._stemsRestore = [co, ci];
+    lowOut(L * 0.75); exp(co.autoHP.frequency, 10, tB(h), 160, tB(z));
+    const wet = style === 'reverb' ? co.revSend.gain : co.echoSend.gain; co.echoDelay.delayTime.setValueAtTime(clamp(u * 1.5, 0.05, 3.9), now);
+    lin(wet, 0, tB(L - 7), 0.55, tB(L - 3)); lin(wet, 0.55, tB(L - 1.5), 0, tB(L - 1)); out(z, L - 1); x.tail = 3;
+  },
   // tempi lontani (oltre il 10%): le ultime due battute del vecchio girano in loop già al tempo del nuovo e poi
   // escono con l'effetto scelto. L'intonazione viene corretta nel worker, così il vecchio non diventa più acuto o più grave.
   farExit(x, style) {
+    if (x.p.cont) return this.carryExit(x, style);
     const { O, p, tB, tS, tD, L, u, co, lin, exp, out, lowOut, now } = x, per = u * p.rO, n8 = Math.min(8, L);
     const end = O.posAt(tS), from = Math.max(0, end - n8 * per), sr = O.buffer.sampleRate;
     const seq = style === 'looproll' || style === 'roll' ? (L >= 16 ? [[8, Math.max(1, Math.floor(L / 8) - 1)], [4, 1], [2, 1], [1, 2]] : [[4, 1], [2, 1], [1, 2]]) : L >= 16 ? [[8, L / 8]] : [[4, L / 4]];
@@ -2883,7 +2932,7 @@ function deckHtmlBind(d) {
   });
   el.querySelector('.d2').onclick = () => setMult(d, 0.5);
   const sl = el.querySelector('.pitchSl');
-  sl.oninput = () => { if (!ctx) audio(); d.syncOn = false; const r = 1 + (+sl.value) * d.range; d.rateNow = r; d.setRate(r); updateDeckUI(d); };
+  sl.oninput = () => { if (!ctx) audio(); d.syncOn = d._mixed = false; const r = 1 + (+sl.value) * d.range; d.rateNow = r; d.setRate(r); updateDeckUI(d); };
   // doppio clic: pitch esattamente a 0 (dopo che il primo clic ha spostato il cursore)
   sl.ondblclick = () => { sl.value = 0; sl.oninput(); setTimeout(() => { sl.value = 0; sl.oninput(); }, 0); };
   el.querySelector('.reset').onclick = () => { sl.value = 0; sl.oninput(); };
@@ -3070,22 +3119,25 @@ const SetMemory = {
   }
 };
 
-// ---------- Ritorno al BPM originale: finito un mix fatto a mano col SYNC, il brano rimasto in onda scivola piano al suo tempo ----------
+// ---------- Ritorno al BPM originale ----------
+// Se il tempo di un deck l'ha spostato l'app (SYNC, o l'Automix sul brano che esce), quando quel brano resta solo in onda
+// scivola piano al suo BPM. Vale anche con un taglio secco e con l'Automix acceso dopo. Il pitch mosso a mano invece non si tocca.
+// d._mixed = "tempo preso da un altro brano, da rendere"
 const TempoHome = {
   t: 0,
   tick() {
-    if (!ctx || Automix.on) return;
+    if (!ctx || Hold.on) return;
     const now = performance.now(), dt = (now - this.t) / 1000; if (dt < 0.2) return; this.t = now;
     for (const d of [decks.A, decks.B]) {
-      const alone = d.playing && !SetMemory.audible(d.other);
-      if (!d.playing || !d.syncOn || d._b2b || !d.a || d._back || d._brk || d.scr || d._roll) { d._home = null; if (!d.syncOn || !d.playing) d._mixed = false; continue; }
-      if (SetMemory.audible(d) && !alone) { d._mixed = true; d._home = null; continue; } // mix in corso
-      if (!d._mixed || !SetMemory.audible(d) || d._jogLoop || d._nudgeBase) continue;
-      if (!d._home) { d._home = now; continue; }
-      if (now - d._home < 1500) continue; // il vecchio è uscito davvero
+      if (!d.playing || !d.a || Automix.trans || d._b2b || d._back || d._brk || d.scr || d._roll) { d._home = null; continue; }
+      const alone = !SetMemory.audible(d.other), on = SetMemory.audible(d);
+      if (on && !alone) { if (d.syncOn) d._mixed = true; d._home = null; continue; } // mix in corso
+      if (!d._mixed || !on || d._jogLoop || d._nudgeBase) { d._home = null; continue; }
+      if (!d._home) { d._home = { t: now, v: Math.max(0.008, Math.abs(1 - d.rate) / 8) }; continue; }
+      if (now - d._home.t < 1500) continue; // il vecchio è uscito davvero
       const e = 1 - d.rate;
       if (Math.abs(e) < 0.0005) { d.setRate(1); d.syncOn = false; d._mixed = false; d._home = null; updateDeckUI(d); continue; }
-      d.setRate(d.rate + clamp(e, -0.008 * Math.min(dt, 0.5), 0.008 * Math.min(dt, 0.5))); // meno dell'1% al secondo: non si sente
+      const v = d._home.v * Math.min(dt, 0.5); d.setRate(d.rate + clamp(e, -v, v)); // meno dell'1% al secondo, o 8 secondi in tutto se i BPM erano lontani
     }
   }
 };
