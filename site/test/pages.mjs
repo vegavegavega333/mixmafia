@@ -19,6 +19,8 @@ for(const [n,w] of [['pc',1280],['tel',360],['tel piccolo',320]]){const c=await 
  for(const x of PAGES){await p.goto(B+'/'+(x==='index'?'':x));const o=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);if(o>0)ok(false,`${x} ${n}: scorre di lato`,o);
   if(process.env.SHOT){await p.waitForTimeout(200);await p.screenshot({path:`${process.env.SHOT}/${x}-${n}.png`,fullPage:x!=='index'});if(x==='index')await p.locator('footer').screenshot({path:`${process.env.SHOT}/foot-${n}.png`})}}
  ok(true,n+': pagine aperte')}
+for(const [n,w,src] of [['pc',1280,'asterisco'],['tel',390,'asterisco-telefono']]){const p=await br.newPage({viewport:{width:w,height:800}});await p.goto(B+'/');await p.locator('.disc-pic').evaluate(e=>e.scrollIntoView({block:'end'}));
+ const g=await p.waitForFunction(()=>{const v=document.querySelector('.disc-spin');return v.classList.contains('on')&&v.currentTime>.1&&v.currentSrc},null,{timeout:8000}).then(h=>h.jsonValue(),()=>'fermo');ok(g.includes('/'+src+'.'),n+": l'asterisco sul vinile gira",g);await p.close()}
 const p=await br.newPage();p.on('pageerror',e=>errs.push(e.message));await p.goto(B+'/');
 const shot=n=>p.getByRole('img',{name:'MixMafia nella vista '+n}).count(),s0=[await shot('Mix'),await shot('Libreria')];await p.click('#tab-lib');
 ok(s0+''==='1,0'&&await shot('Mix')===0&&await shot('Libreria')===1,'home: i lettori di schermo leggono solo la schermata scelta',s0);
