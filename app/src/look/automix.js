@@ -130,7 +130,7 @@ const AutomixUI = {
   // coda della jam, sopra a quella dell'Automix: è la stessa della scheda Collega
   jam() {
     let b = $('#amJam'); if (!b) { if (!Jam.on) return; b = document.createElement('div'); b.id = 'amJam'; $('#amState').after(b); b.addEventListener('click', (e) => { const x = e.target.closest('[data-cn]'); if (x) B2B.click(x.dataset.cn, x); }); B2B.core.bindDrag(b); }
-    b.hidden = !Jam.on; if (Jam.on && !B2B.core.dragging) b.innerHTML = B2B.core.jamHtml();
+    b.hidden = !Jam.on; if (Jam.on && !B2B.core.dragging) { if (!b.firstElementChild) b.append(document.createElement('div')); B2B.core.fillJam(b.firstElementChild); }
   },
 
   // ---------- coda ----------

@@ -89,6 +89,7 @@ const Jam = (() => {
     const w = document.createElement('div'); w.id = 'jamWho'; w.className = 'jam-who'; $('header .spacer').before(w);
     for (const id of IDS) { const d = decks[id] = new MateDeck(id); d.spin = d.el.querySelector('.disc-spin'); d.vu = [$('#vu' + id), $('#pk' + id)]; Hands.S[id] = { track: null }; bind(d); updateDeckUI(d); }
     $('.console').addEventListener('click', (e) => { const d = e.target.closest('.deck.mini'); if (d && !document.body.classList.contains('browse') && !e.target.closest('button,input,canvas,.disc')) { open = d.classList.contains('jd'); fit(true); } });
+    for (const v of ['click', 'input', 'pointerdown', 'pointerup', 'keydown']) document.addEventListener(v, () => { if (up) core().push(); }, { capture: true, passive: true });
     addEventListener('resize', () => fit()); new MutationObserver(() => { const b = document.body.classList.contains('browse'); if (b !== fit.b) { fit.b = b; fit(); } }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   }
   // su uno schermo basso quattro deck interi non ci stanno: una coppia è intera, l'altra tiene disco, onda, Cue, Play e Sync. Un clic e si scambiano
@@ -108,7 +109,7 @@ const Jam = (() => {
     document.body.classList.toggle('b2b-on', on); open = false; fit();
     if (on) {
       sentA = {}; sentUi = {}; sentCov.clear(); libSig = ''; whoK = '';
-      const els = $$('.jd'); if (!matchMedia('(prefers-reduced-motion:reduce)').matches) els.forEach((e, i) => e.animate([{ opacity: 0, transform: e.classList.contains('deck') ? `translateX(${e.id === 'deckC' ? -28 : 28}px)` : 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: i * 45, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' }));
+      const els = [...$$('.jd'), $('#jamWho')]; if (!matchMedia('(prefers-reduced-motion:reduce)').matches) els.forEach((e, i) => e.animate([{ opacity: 0, transform: e.classList.contains('deck') ? `translateX(${e.id === 'deckC' ? -28 : 28}px)` : 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: i * 45, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' }));
     } else { if (decks.C) for (const id of IDS) decks[id].apply(null); shelf.m.clear(); shelf.list = []; shelf.devs = []; shelf.at.clear(); if (inShelf()) setLibView('all'); anas.clear(); drop('Collegamento chiuso'); am = null; core().paintJam();
       // la jam è finita mentre suonava lui: l'Automix si ferma qui, il prossimo lo fa partire il DJ
       if (Automix.on && ((Automix.lead && Automix.lead.remote) || Automix.cross)) { if (Automix.lead.remote) { Automix.stop(); Automix.lead = null; } else if (!Automix.trans) Automix.prepareNext(); }
@@ -117,8 +118,8 @@ const Jam = (() => {
   }
   const list = () => (up ? [decks.A, decks.B, decks.C, decks.D] : [decks.A, decks.B]);
   function who() {
-    const c = core(), p = c.partner || pal, st = !c.partner ? 'Aspetto che torni…' : c.link === 'direct' ? 'Diretto' : c.link === 'relay' ? 'Via internet' : 'Riconnessione…', k = [p.name, st, (p.photo || '').length, (p.photo || '').slice(-20), c.me().name, (c.me().photo || '').slice(-20)].join(); if (k === whoK) return; whoK = k;
-    $('#jamWho').innerHTML = `${Profile.avatar(p, 'sm')}<b>${escapeHtml(p.name)}</b><span><i class="cn-dot ${c.link === 'direct' ? 'ok' : c.link === 'relay' ? 'ok2' : 'wait'}"></i>${st}</span>`;
+    const c = core(), p = c.partner || pal, st = !c.partner ? 'Aspetto che torni…' : c.link === 'direct' ? 'Diretto' : c.link === 'relay' ? 'Via internet' : 'Riconnessione…', k = [p.name, st, (p.photo || '').length, (p.photo || '').slice(-20), c.me().name, (c.me().photo || '').slice(-20)].join(); if (k === whoK) return; whoK = k; document.body.classList.toggle('b2b-away', !c.partner);
+    $('#jamWho').innerHTML = `${Profile.avatar(p, 'sm')}<b>${escapeHtml(p.name)}</b><span><i class="cn-dot ${!c.partner ? 'wait' : c.link === 'direct' ? 'ok' : c.link === 'relay' ? 'ok2' : 'wait'}"></i>${st}</span>`;
     for (const id of ['A', 'B', ...IDS]) { const m = IDS.includes(id), a = $('#deck' + id + ' .jd-av'); a.innerHTML = Profile.avatar(m ? p : c.me(), 'sm'); a.title = m ? 'Deck di ' + p.name : 'Il tuo deck'; }
     side();
   }
@@ -181,6 +182,7 @@ const Jam = (() => {
     else if (m.a === 'mix' && Object.hasOwn(LIFT, m.k)) mixerSet(d.id, m.k, clamp(v, ...LIFT[m.k]));
     else if (m.a === 'scr1') Hands.scratchStart(d); else if (m.a === 'scr') Hands.scratchMove(d, clamp(v, -4, 4)); else if (m.a === 'scr0') Hands.scratchEnd(d);
     else if (m.a === 'load') { const t = byKey(str(m.k, 400)); if (t) { if (await d.load(t)) toast(`${mate()} ha caricato «${t.title}» sul tuo deck ${d.id}`); } }
+    core().push();
   }
 
   // ---------- stato dei miei deck verso il socio ----------
@@ -256,12 +258,17 @@ const Jam = (() => {
   }
 
   // ---------- file: dalla libreria di uno al deck dell'altro, sul canale diretto ----------
-  const shelf = { m: new Map(), list: [], n: 0, devs: [], at: new Map() }, inn = new Map(), asks = new Map(), enc = new TextEncoder(), dec = new TextDecoder(); let libSig = '', libN = -1, libT = 0, libAna = 0, xid = 0; const giving = new Set();
-  const MAXF = 400e6, PIECE = 32768;
-  async function ship(kind, meta, u) {
-    const ch = core().bulk; if (!ch) return false; const id = ++xid; ch.bufferedAmountLowThreshold = 262144;
-    ch.send(JSON.stringify(Object.assign({ x: 'head', id, kind, size: u.length }, meta)));
-    for (let o = 0; o < u.length; o += PIECE) {
+  const shelf = { m: new Map(), list: [], n: 0, devs: [], at: new Map() }, inn = new Map(), asks = new Map(), enc = new TextEncoder(), dec = new TextDecoder(); let libSig = '', libN = -1, libT = 0, libAna = 0, xid = 0; const out = new Map(); // brani che sto mandando
+  const MAXF = 400e6, PIECE = 32768, WIN = 196608;
+  // from = da dove riprendere; job = un brano: quelli chiesti in anticipo (bg) si fermano finché passa quello che serve a un deck
+  async function ship(kind, meta, u, from = 0, job = null) {
+    const ch = core().bulk; if (!ch) return false; const id = ++xid; ch.bufferedAmountLowThreshold = 262144; let told = 0;
+    ch.send(JSON.stringify(Object.assign({ x: 'head', id, kind, size: u.length, from }, meta)));
+    for (let o = from; o < u.length; o += PIECE) {
+      while (job && job.bg && !job.dead && [...out.values()].some((j) => !j.bg && !j.prep)) { const t = performance.now(); if (t - told > 2000) { told = t; send('soon', { k: meta.k }); } await new Promise((r) => setTimeout(r, 80)); }
+      // mai più di 192 KB in viaggio: chi riceve conferma man mano. Spinto a raffica il canale perde pacchetti e si ferma per secondi
+      while (job && job.w && !job.dead && o - job.ak > WIN && ch.readyState === 'open') await new Promise((r) => { const t = setTimeout(r, 500); job.wake = () => { clearTimeout(t); r(); }; });
+      if (job && job.dead) return false;
       if (ch.bufferedAmount > 1048576) await new Promise((r) => { const f = () => { ch.removeEventListener('bufferedamountlow', f); ch.removeEventListener('close', f); r(); }; ch.addEventListener('bufferedamountlow', f); ch.addEventListener('close', f); });
       if (ch.readyState !== 'open') return false;
       const p = u.subarray(o, o + PIECE), b = new Uint8Array(p.length + 4); new DataView(b.buffer).setUint32(0, id); b.set(p, 4); ch.send(b);
@@ -270,13 +277,14 @@ const Jam = (() => {
   }
   function onBulk(data) {
     if (typeof data === 'string') {
-      let h; try { h = JSON.parse(data); } catch (e) { return; } if (!h || h.x !== 'head' || !(h.size >= 0 && h.size <= MAXF) || (h.kind !== 'lib' && !(h.kind === 'file' && asks.has(h.k)))) return;
+      let h; try { h = JSON.parse(data); } catch (e) { return; } if (h && h.x === 'ak') { const j = out.get(h.k); if (j) { j.ak = Math.max(j.ak, num(h.n, 0, MAXF, 0)); if (j.wake) j.wake(); } return; } if (!h || h.x !== 'head' || !(h.size >= 0 && h.size <= MAXF) || (h.kind !== 'lib' && !(h.kind === 'file' && asks.has(h.k)))) return;
       if (h.kind === 'lib' && h.size > 40e6) return;
-      for (const [i, o] of inn) if (o.h.kind === h.kind && o.h.k === h.k) inn.delete(i); // un invio rimasto a metà
-      const x = { h, u: new Uint8Array(h.size), n: 0 }; inn.set(h.id, x); if (!h.size) done(x); return;
+      const from = num(h.from, 0, h.size, 0) | 0; let half = null; for (const [i, o] of inn) if (o.h.kind === h.kind && o.h.k === h.k) { inn.delete(i); half = o; } // un invio rimasto a metà
+      if (from && !(half && half.u.length === h.size && half.n >= from)) return; // la metà che manca non c'è: si richiede da capo
+      const x = from ? { h, u: half.u, n: from } : { h, u: new Uint8Array(h.size), n: 0 }; inn.set(h.id, x); if (!h.size) done(x); return;
     }
     const v = new DataView(data), x = inn.get(v.getUint32(0)), p = new Uint8Array(data, 4); if (!x || x.n + p.length > x.u.length) return;
-    x.u.set(p, x.n); x.n += p.length; const a = x.h.kind === 'file' && asks.get(x.h.k); if (a) { a.at = performance.now(); a.show(x.n / x.u.length); } if (x.n === x.u.length) done(x);
+    x.u.set(p, x.n); x.n += p.length; const a = x.h.kind === 'file' && asks.get(x.h.k); if (a) { a.at = performance.now(); a.show(x.n / x.u.length); const ch = core().bulk; if (ch && (x.n - (x.ak || 0) >= PIECE * 2 || x.n === x.u.length)) { x.ak = x.n; try { ch.send(JSON.stringify({ x: 'ak', k: x.h.k, n: x.n })); } catch (e) { /* canale chiuso: si riprende dopo */ } } } if (x.n === x.u.length) done(x);
   }
   function done(x) {
     inn.delete(x.h.id);
@@ -286,33 +294,63 @@ const Jam = (() => {
     if (!an || !an.wave) return a.no(new Error('Il brano è arrivato senza analisi'));
     a.ok({ a: an, file: new File([x.u.subarray(na + n * 3)], str(x.h.name, 200) || 'brano'), hot: x.h.hot, cue: x.h.cu });
   }
-  // il socio chiede un file: solo brani della libreria che condivido
+  // il socio chiede un file: solo brani della libreria che condivido. up = quello chiesto in anticipo ora serve a un deck
   async function give(p) {
-    const k = str(p.k, 400), t = opt.share && lib.tracks.find((x) => x.key === k); if (!t || !core().bulk) return send('nofile', { k });
-    if (giving.has(k)) return send('soon', { k }); giving.add(k); // lo sto ancora analizzando (sulle chiavette succede solo quando serve)
+    const k = str(p.k, 400), was = out.get(k); if (p.up) { if (was) was.bg = false; return; }
+    const t = opt.share && lib.tracks.find((x) => x.key === k); if (!t || !core().bulk) return send('nofile', { k });
+    if (was && was.prep) { if (!p.bg) was.bg = false; return send('soon', { k }); } // lo sto ancora analizzando (sulle chiavette succede solo quando serve)
+    if (was) was.dead = true; const job = { bg: !!p.bg, prep: true, w: !!p.w, ak: 0 }; out.set(k, job);
     try {
-      if (t.lazy) await prepTrack(t); if (!t.a) { Analyzer.bump(t); if (!await wait(() => t.a, 40000)) return send('nofile', { k }); } giving.delete(k);
+      if (t.lazy) await prepTrack(t); if (!t.a) { Analyzer.bump(t); if (!await wait(() => t.a, 40000)) return send('nofile', { k }); }
       const a = gridView(t), w = a.wave, h = enc.encode(pack(a)), f = new Uint8Array(await t.file.arrayBuffer()), n = w.low.length, u = new Uint8Array(h.length + n * 3 + f.length);
-      if (u.length > MAXF) return send('nofile', { k }); u.set(h); u.set(w.low, h.length); u.set(w.mid, h.length + n); u.set(w.high, h.length + n * 2); u.set(f, h.length + n * 3);
-      await ship('file', { k, ana: h.length, wn: n, fps: w.fps, name: t.name, hot: t.hot, cu: t.cue }, u); sendCover(t, k);
-    } catch (e) { console.warn('Invio al socio', e); send('nofile', { k }); } finally { giving.delete(k); }
+      if (u.length > MAXF) return send('nofile', { k }); u.set(h); u.set(w.low, h.length); u.set(w.mid, h.length + n); u.set(w.high, h.length + n * 2); u.set(f, h.length + n * 3); job.prep = false;
+      const from = p.sz === u.length ? num(p.from, 0, u.length - 1, 0) | 0 : 0; job.ak = from;
+      if (await ship('file', { k, ana: h.length, wn: n, fps: w.fps, name: t.name, hot: t.hot, cu: t.cue }, u, from, job)) sendCover(t, k);
+    } catch (e) { console.warn('Invio al socio', e); if (!job.dead) send('nofile', { k }); } finally { if (out.get(k) === job) out.delete(k); }
   }
-  // brano del socio da caricare qui: file e analisi arrivano insieme
-  function pull(t, d) {
-    if (t.file) return Promise.resolve(t); if (t._pull) return t._pull;
-    const say = (f) => { if (d && d.loading) { const e = d.el.querySelector('.title'), s = `Arriva da ${mate()} · ${Math.round(f * 100)}%`; if (e.textContent !== s) e.textContent = s; d.el.classList.remove('loading'); } };
-    // il canale dei file può mancare un attimo (appena collegati, rete ballerina): si aspetta prima di dire di no
-    const go = linked() && core().bulk ? Promise.resolve(1) : (say(0), wait(() => linked() && core().bulk, 6000));
-    return t._pull = go.then((up) => { if (!up) throw new Error('Serve il collegamento diretto con il socio'); return new Promise((ok, no) => {
-      const a = { ok, no, show: say, at: performance.now(), n: 0 }; asks.set(t.key, a); send('get', { k: t.key }); say(0);
-      // fermo da 6 s (rete ballerina, canale rifatto): si richiede, tre volte
-      a.tm = setInterval(() => { if (performance.now() - a.at < 6000) return; if (++a.n > 3) return no(new Error('Il file non arriva')); a.at = performance.now(); send('get', { k: t.key }); }, 500);
-    }); }).then((r) => {
-      Object.assign(t, { a: r.a, file: r.file, hot: Array.isArray(r.hot) ? [0, 1, 2, 3].map((i) => num(r.hot[i], 0, r.a.duration, null)) : null, cue: num(r.cue, 0, r.a.duration, null), bpmMult: 1 });
-      // in memoria restano solo gli ultimi brani presi
-      const full = shelf.list.filter((x) => x.file); for (const x of full.slice(0, Math.max(0, full.length - 8))) if (x !== t && !list().some((q) => q.track === x)) { x.file = x.a = null; }
-      return t;
-    }).finally(() => { const a = asks.get(t.key); if (a) clearInterval(a.tm); asks.delete(t.key); t._pull = null; });
+  // brano del socio da caricare qui: file e analisi arrivano insieme. bg = preso in anticipo, senza fretta
+  function pull(t, d, bg) {
+    if (t.file) return Promise.resolve(t);
+    if (d) { for (const a of asks.values()) a.dk.delete(d); }
+    const old = asks.get(t.key); if (t._pull) { if (old) { if (d) { old.dk.add(d); old.show(old.f); } if (!bg && old.bg) { old.bg = false; send('get', { k: t.key, up: 1 }); } } return t._pull; }
+    const a = { dk: new Set(d ? [d] : []), bg: !!bg, f: 0, n: 0, at: performance.now(), off: 0 }; asks.set(t.key, a);
+    a.show = (f) => {
+      a.f = f; const s = `Arriva da ${mate()} · ${Math.round(f * 100)}%`; if (s === a.s && !d) return; a.s = s;
+      for (const q of a.dk) if (q.loading) { const e = q.el.querySelector('.title'); if (e.textContent !== s) e.textContent = s; q.el.classList.remove('loading'); }
+      for (const e of $$('.bb-get')) if (+e.dataset.id === t.id && e.textContent !== s) e.textContent = s;
+    };
+    const ask = () => { let from = 0, sz = 0; for (const o of inn.values()) if (o.h.kind === 'file' && o.h.k === t.key) { from = o.n; sz = o.u.length; } a.at = performance.now(); a.ch = core().bulk; send('get', { k: t.key, bg: a.bg ? 1 : 0, from, sz, w: 1 }); };
+    const P = t._pull = new Promise((ok, no) => {
+      Object.assign(a, { ok, no }); a.show(0); if (linked() && core().bulk) ask(); else a.off = performance.now();
+      // fermo da 6 s: si richiede quello che manca, tre volte. Se cade la rete si aspetta che torni e si riprende da lì
+      a.tm = setInterval(() => {
+        const now = performance.now(), up = linked() && core().bulk;
+        if (!up) { if (!a.off) a.off = now; if (now - a.off > (linked() ? 20000 : 60000)) no(new Error('Serve il collegamento diretto con il socio')); return; }
+        a.off = 0; if (a.ch !== up) { a.n = 0; return ask(); } // canale nuovo: quello che era in viaggio sul vecchio è perso
+        if (now - a.at < 6000) return; if (++a.n > 3) return no(new Error('Il file non arriva')); ask();
+      }, 200);
+    }).then((r) => {
+      Object.assign(t, { a: r.a, file: r.file, hot: Array.isArray(r.hot) ? [0, 1, 2, 3].map((i) => num(r.hot[i], 0, r.a.duration, null)) : null, cue: num(r.cue, 0, r.a.duration, null), bpmMult: 1, _got: performance.now() });
+      tidy(); return t;
+    }).finally(() => { clearInterval(a.tm); if (asks.get(t.key) === a) asks.delete(t.key); for (const [i, o] of inn) if (o.h.k === t.key) inn.delete(i); t._pull = null; if (jobs().some((x) => x.k === t.key)) core().paintJam(); });
+    if (jobs().some((x) => x.k === t.key)) core().paintJam();
+    return P;
+  }
+  // in memoria restano gli ultimi brani presi, fino a 12 e a 500 MB, più quelli sui deck, in coda e quello selezionato
+  function tidy() {
+    const busy = new Set([...list().map((q) => q.track), ...jobs().map((x) => shelf.m.get(x.k)), lib.sel]); let n = 0, sz = 0;
+    for (const x of shelf.list.filter((x) => x.file).sort((p, q) => q._got - p._got)) { n++; sz += x.file.size; if ((n > 12 || sz > 500e6) && !busy.has(x) && n > 1) { x.file = x.a = null; } }
+  }
+  // brani del socio che stanno per servire: i miei prossimi due in coda e quello che ho selezionato. Uno per volta, così al momento buono sono già qui
+  let early = null, selT = 0, selK = null;
+  function ahead() {
+    if (!linked()) return; const now = performance.now(); if (lib.sel !== selK) { selK = lib.sel; selT = now; }
+    const L = jobs().filter(own).slice(0, 2).map((x) => (x.k && byKey(x.k)) || core().mine(x)); if (selK && now - selT > 600) L.push(selK.peer ? shelf.m.get(selK.key) : null);
+    for (const t of L) {
+      if (!t) continue; if (!t.peer) { if (t.lazy && !t._ah) { t._ah = 1; prepTrack(t); } continue; }
+      if (t.file || t._pull || early || !core().bulk || now < (t._no || 0)) continue;
+      early = t; pull(t, null, true).catch(() => { t._no = performance.now() + 20000; }).finally(() => { early = null; });
+    }
   }
   function drop(why) { for (const a of asks.values()) a.no(new Error(why)); asks.clear(); inn.clear(); }
   // elenco: titolo, artista, dove sta (PC o quale chiavetta), BPM, tonalità, energia, durata, più le playlist. I file restano a casa finché non servono
@@ -515,18 +553,20 @@ const Jam = (() => {
     if (ev === 'cmd') return void run(p); if (ev === 'ui') return gotUi(p); if (ev === 'wv') return gotWave(p);
     if (ev === 'ana') { const k = str(p.k, 400), a = unpack(p.a), x = wvIn.get(k), o = anas.get(k); if (a) { a.wave = x && x.w || o && o.wave || null; redo(k, a); } return; }
     if (ev === 'cov') { const k = str(p.k, 400); if (core().okPhoto(p.img)) { covers.set(k, p.img); if (covers.size > 60) covers.delete(covers.keys().next().value); const t = shelf.m.get(k); if (t) t.cover = p.img; for (const id of IDS) if (decks[id] && decks[id].k === k) decks[id].track.cover = p.img; } return; }
-    if (ev === 'get') return void give(p); if (ev === 'soon') { const a = asks.get(p.k); if (a) a.n = 0; return; } if (ev === 'nofile') { const a = asks.get(p.k); if (a) a.no(new Error('Il socio non può mandare questo brano')); return; }
+    if (ev === 'get') return void give(p); if (ev === 'soon') { const a = asks.get(p.k); if (a) { a.n = 0; a.at = performance.now(); } return; } if (ev === 'nofile') { const a = asks.get(p.k); if (a) a.no(new Error('Il socio non può mandare questo brano')); return; }
     if (ev === 'amReq') return void onReq(p); if (ev === 'amMix') return onMix(p); if (ev === 'amStop') { if (Automix.trans && Automix.trans.mx === p.n) undo(); return; }
     if (ev === 'amOk') { const q = Automix.plan; if (q && q.sent === p.n) q.ok = true; return; }
     if (asked && asked.n === p.n) { if (ev === 'amNo') asked.no = true; if (ev === 'amReady' && (p.d === 'A' || p.d === 'B')) { asked.k = str(p.k, 400); asked.d = p.d; } }
   }
   // dal giro di b2b.js, 10 volte al secondo
+  let beat = 0;
   function tick(remote) {
     // il socio è caduto un attimo: i suoi deck restano dove sono finché ha il posto tenuto
     const on = linked(); if (on) { pal = core().partner; lostAt = 0; } else if (up && !lostAt) lostAt = performance.now();
     show(on || (up && core().away && performance.now() - lostAt < 60000)); if (!up) return; who(); if (!on) return watch();
     if (remote.am && remote.at !== amAt) { amAt = remote.at; const a = remote.am; am = { on: !!a.on, lead: SIDE[a.lead] ? a.lead : null, tr: !!a.tr, ctl: a.ctl !== false }; seeMix(a.mx); }
     for (const id of IDS) if (remote.at) decks[id].apply(remote[SIDE[id]]);
+    if (++beat % 5 === 0) ahead();
     for (const d of [decks.A, decks.B]) {
       mirror(d); const t = d.track; if (!t || !d.a || d.loading) continue; const s = sentA[d.id] || (sentA[d.id] = {}), k = t.key;
       if (s.w !== d.a.wave && d.a.wave) { s.w = d.a.wave; s.a = null; sendWave(k, d.a.wave); sendCover(t, k); } if (s.a !== d.a) { s.a = d.a; send('ana', { k, a: pack(d.a) }); }
@@ -536,7 +576,7 @@ const Jam = (() => {
   function draw() { if (up) for (const id of IDS) decks[id].draw(); }
   const set = (k, v) => { opt[k] = v; localStorage.mmJam = JSON.stringify(opt); if (k === 'share') { libSig = ''; libT = 0; } };
   return {
-    msg, tick, draw, onBulk, extra, cleanExtra, amInfo, decks: list, tracks, inShelf, join, side, others: () => others().length, get mate() { return mate(); }, get joined() { return joined(); }, byId: (n) => shelf.list.find((t) => t.id === n), pull, byKey, queued, opt, set,
+    msg, tick, draw, mirrors() { if (linked()) { mirror(decks.A); mirror(decks.B); } }, onBulk, extra, cleanExtra, amInfo, decks: list, tracks, inShelf, join, side, others: () => others().length, get mate() { return mate(); }, get joined() { return joined(); }, byId: (n) => shelf.list.find((t) => t.id === n), pull, byKey, queued, opt, set,
     turn, plan, ready, lost, wait: hold, follow, passed, first, press: cmd,
     stopped() { if (sent) { send('amStop', { n: sent.n }); sent = null; } asked = null; count = 0; tension = offAt = 0; },
     waiting: () => { const I = SetPath.next && [decks.A, decks.B].find((d) => d.track === SetPath.next && !d.playing); return I ? AutomixUI.card(I.id, I.track, 'Pronto, tocca a te', 'next') : `<div class="am-msg">In onda c'è ${escapeHtml(mate())}. Quando tocca a te, il tuo brano entra a tempo.</div>`; },

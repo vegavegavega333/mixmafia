@@ -13,6 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
   const pc = async (name, files) => {
     const p = await (await b.createBrowserContext()).newPage(); p.on('pageerror', (e) => errs.push(name + ': ' + e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) errs.push(name + ': ' + m.text()); });
     await p.evaluateOnNewDocument((port, name, photo) => { if (location.protocol !== 'http:') return; localStorage.setItem('mm_rt', `ws://127.0.0.1:${port}/socket`); localStorage.setItem('mmProfile', JSON.stringify({ name, photo, dirty: true })); }, PORT, name, AV[name === 'Vega' ? 0 : 1]);
+    await p.evaluateOnNewDocument(() => { const R = window.RTCPeerConnection; window.__pc = []; window.RTCPeerConnection = function (...a) { const c = new R(...a); __pc.push(c); return c; }; window.RTCPeerConnection.prototype = R.prototype; }); // per far cadere il collegamento
     await p.setViewport({ width: 1536, height: 730 }); await p.goto(`http://127.0.0.1:${PORT}/app`); await (await p.$('#fileInput')).uploadFile(...files);
     await p.waitForFunction((n) => __dj.lib.tracks.length === n && __dj.lib.tracks.every((t) => t.status === 'pronto'), { timeout: 150000, polling: 300 }, files.length); return p;
   };
@@ -62,6 +63,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
   await G.evaluate(() => __dj.decks.D.el.querySelector('.play').click()); ok(await wf(H, () => __dj.decks.B.playing), 'e lo fa partire'); await G.evaluate(() => __dj.decks.D.el.querySelector('.play').click()); ok(await wf(H, () => !__dj.decks.B.playing), 'e lo ferma');
   await H.evaluate(() => __dj.Jam.set('ctl', false)); await sleep(500); const was = await H.evaluate(() => __dj.decks.A.playing); await G.evaluate(() => __dj.decks.C.el.querySelector('.play').click()); await sleep(400);
   ok(await H.evaluate(() => __dj.decks.A.playing) === was, 'con "Il socio può usare i miei deck" spento non risponde'); await H.evaluate(() => __dj.Jam.set('ctl', true));
+
+  // un tasto premuto da Marco torna acceso sul suo schermo quasi subito
+  const lag = []; for (let i = 0; i < 6; i++) lag.push(await G.evaluate(() => new Promise((r) => { const d = __dj.decks.C, was = d.playing, t = performance.now(); d.el.querySelector('.play').click(); const f = () => (d.playing !== was ? r(performance.now() - t) : performance.now() - t > 2000 ? r(2000) : setTimeout(f, 2)); f(); })).then((x) => sleep(160).then(() => x)));
+  lag.sort((a, b) => a - b); ok(lag[3] < 200, `Play sul deck del socio: risposta in ${lag[3].toFixed(0)} ms`);
+
+  // brani del socio presi in anticipo: messo in coda, arriva da solo; se l'invio si blocca a metà riprende da lì
+  await G.evaluate(() => { const ch = __dj.B2B.core.bulk, s = ch.send.bind(ch); let n = 0; window.__heads = []; ch.send = (d) => { if (typeof d === 'string') { const h = JSON.parse(d); if (h.kind === 'file') { __heads.push(h); if (h.from) ch.send = s; } } else if (++n > 40) return; s(d); }; });
+  const pre = await H.evaluate(() => { const t = __dj.Jam.shelf.list.find((x) => !x.file); __dj.B2B.addTrack(t); return t.key; });
+  ok(await wf(H, () => /Arriva da Marco · \d+%/.test((document.querySelector('#bbJam .bb-get') || {}).textContent || ''), 5000), 'in coda si vede quanto manca al brano del socio');
+  ok(await wf(H, (k) => { const t = __dj.Jam.byKey(k); return t.file && t.a && t.a.wave; }, 15000, pre), 'il brano in coda arriva prima che serva');
+  const heads = await G.evaluate(() => __heads.map((h) => [h.from, h.size])), sum = (p) => p.evaluate(async (k) => { const u = await crypto.subtle.digest('SHA-256', await __dj.Jam.byKey(k).file.arrayBuffer()); return [...new Uint8Array(u)].join(); }, pre);
+  ok(heads.length === 2 && heads[1][0] > 1e6, `invio bloccato: riprende da ${(heads[1] ? heads[1][0] / 1e6 : 0).toFixed(1)} MB invece che da capo`); ok(await sum(H) === await sum(G), 'e il file è identico');
+  // cade il collegamento a metà di un file: si rifà da solo e il brano riprende
+  await G.evaluate(() => { const ch = __dj.B2B.core.bulk, s = ch.send.bind(ch); let n = 0; ch.send = (d) => { if (typeof d !== "string" && ++n > 40) return; s(d); }; });
+  await H.evaluate(() => { window.__t = __dj.Jam.shelf.list.find((x) => !x.file); window.__r = 0; __dj.Jam.pull(__t).then(() => { __r = 1; }, () => { __r = -1; }); }); await sleep(700);
+  await G.evaluate(() => __pc.forEach((c) => c.close())); ok(await wf(H, () => __r, 25000) && await H.evaluate(() => __r === 1 && __dj.B2B.state.link === 'direct'), 'collegamento caduto a metà brano: si rifà da solo e il brano arriva'); if (fails.length) for (const p of [H, G]) console.log('     ', JSON.stringify(await p.evaluate(() => [__dj.B2B.state.link, !!__dj.B2B.core.bulk, window.__r, __pc.map((c) => c.connectionState)])));
+  await H.evaluate(() => { for (const x of __dj.B2B.state.jam.slice()) __dj.B2B.jamDo({ op: 'rm', j: x.j }); }); await sleep(200);
 
   // Automix in due con la coda: Vega ne mette uno, Marco due, poi Vega; poi due a testa
   await H.evaluate(() => { __dj.decks.A.pause(); }); const add = (p, i) => p.evaluate((i) => __dj.Automix.add(__dj.lib.tracks[i]), i);

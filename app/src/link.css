@@ -33,33 +33,55 @@
 /* ---------- B2B ---------- */
 /* richiesta di ingresso */
 /* sezione */
-.bb-row{display:flex;gap:6px}
-.bb-row button{flex:1}
-.bb-code-in{flex:none;width:100%;font-weight:700;letter-spacing:1px;text-transform:uppercase}
-.bb-code-in::placeholder{font-weight:500;letter-spacing:0;text-transform:none}
-.bb-code{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:rgba(0,0,0,.22)}
-.bb-code span{font-size:13px;color:var(--dim)}
-.bb-code b{font:800 22px/1 var(--num);font-stretch:80%;letter-spacing:1px;cursor:copy;background:linear-gradient(90deg,#7cb8ff,#c4a6ff 50%,#ffa477);-webkit-background-clip:text;background-clip:text;color:transparent}
-.bb-avs{display:inline-flex;margin-right:2px}.bb-avs .mm-av{margin-left:-6px;box-shadow:0 0 0 2px #1a1c22}.bb-avs .mm-av:first-child{margin-left:0}
+.bb-row{display:flex;gap:8px}
+.bb-row button{flex:1;height:42px}
+#tab-connect .bb-code-in{flex:none;width:100%;height:52px;text-align:center;font:800 24px/1 var(--num);font-stretch:76%;letter-spacing:1px;text-transform:uppercase}
+.bb-code-in::placeholder{font-size:15px;font-weight:550;font-stretch:92%;letter-spacing:0;text-transform:none}
+/* i due DJ: a sinistra io con i miei colori, a destra il socio con i suoi */
+.bb-duo{display:grid;grid-template-columns:76px 1fr 76px;align-items:start;padding:10px 0 6px}
+.bb-dj{display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0}
+.bb-dj b{max-width:100%;font:700 14.5px/1.2 var(--num);font-stretch:84%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tab-connect .bb-dj .mm-av{display:inline-grid;width:54px;height:54px;font-size:17px;box-shadow:0 0 0 3px var(--panel),0 0 0 5px var(--a)}
+#tab-connect .bb-dj.mate .mm-av{box-shadow:0 0 0 3px var(--panel),0 0 0 5px var(--jc)}
+.bb-free{width:54px;height:54px;border-radius:50%;border:2px dashed var(--line2)}.bb-free+b{color:var(--dim)}
+.bb-link{position:relative;height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0}
+.bb-link>i{position:absolute;left:2px;right:2px;top:26px;height:2px;border-radius:2px;background:var(--line2)}.on .bb-link>i{background:linear-gradient(90deg,var(--a),var(--jc))}
+.bb-link span{display:flex;align-items:center;gap:6px;position:relative;margin-top:44px;font-size:13px;color:var(--dim);white-space:nowrap}
+.bb-duo:not(.on) .bb-link span{white-space:normal;text-align:center}
+.meet .bb-dj{animation:bbMeet .62s cubic-bezier(.34,1.45,.5,1) var(--t) backwards}.meet .bb-dj.mate{--x:-34px}
+.meet .bb-link>i{animation:bbLine .5s cubic-bezier(.16,1,.3,1) calc(var(--t) + .26s) backwards}
+@keyframes bbMeet{from{opacity:0;transform:translateX(var(--x,34px)) scale(.7)}}@keyframes bbLine{from{transform:scaleX(0)}}
+.bb-code{align-self:center;height:auto;padding:4px 16px;border:0;border-radius:14px;background:none;cursor:copy}.bb-code:hover{background:rgba(255,255,255,.06)}
+.bb-code b{font:850 52px/1.05 var(--num);font-stretch:70%;letter-spacing:1px;background:linear-gradient(90deg,#7cb8ff,#c4a6ff 50%,#ffa477);-webkit-background-clip:text;background-clip:text;color:transparent}
+.bb-code+.hint{text-align:center}
+.bb-opts{display:flex;flex-direction:column;border-top:1px solid var(--line);margin-top:4px}
+.bb-end{display:flex;align-items:center;gap:10px}.bb-end span{font-size:13px;color:var(--dim);cursor:copy}.bb-end span:hover{color:var(--text)}.bb-end button{margin-left:auto}
+@media (prefers-reduced-motion:reduce){.meet .bb-dj,.meet .bb-link>i{animation:none}}
 /* coda jam */
 .bb-jam.over{border-color:rgba(255,255,255,.3);background:rgba(255,255,255,.07)}
 .bb-jl{display:flex;flex-direction:column;gap:2px}
-.bb-ji{display:flex;align-items:center;gap:7px;padding:5px 4px;border-radius:9px;transition:transform .2s var(--ease),background .2s}
+.bb-ji{display:flex;align-items:center;gap:12px;padding:5px 4px;border-radius:10px;transition:transform .2s var(--ease),background .2s}
 .bb-ji:hover{background:rgba(255,255,255,.04)}
 .bb-ji.drag{background:rgba(44,47,56,.97);box-shadow:0 10px 26px rgba(0,0,0,.5);transition:none;position:relative;z-index:3}
 .bb-ji.done{opacity:.45}.bb-ji.done .bb-jt b{text-decoration:line-through;text-decoration-color:rgba(255,255,255,.35)}
 .bb-jt{flex:1;min-width:0;display:flex;flex-direction:column}
 .bb-jt b{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bb-jt span{font-size:12.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bb-jm{font-size:12.5px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
-.bb-jm .keychip{font-size:12.5px;min-width:0;padding:1px 5px}
-.bb-ja{display:flex;gap:2px}
-.bb-ja button{width:26px;height:26px;padding:0;font-size:12.5px;font-weight:700;border-radius:6px;color:var(--dim)}
-.bb-ja button[data-d="A"]:hover{color:var(--a);border-color:color-mix(in srgb,var(--a) 50%,transparent)}
-.bb-ja button[data-d="B"]:hover{color:var(--b);border-color:color-mix(in srgb,var(--b) 50%,transparent)}
-.bb-no{width:54px;text-align:center;color:var(--faint);font-size:11px}
+/* copertina con la foto di chi l'ha messo: suona dal suo PC */
+.bb-cv{position:relative;flex:none;width:36px;height:36px}.bb-cv .cov{display:block;width:36px;height:36px;margin:0;border-radius:7px}
+.bb-cv .mm-av.sm{display:inline-grid;position:absolute;right:-5px;bottom:-4px;width:18px;height:18px;font-size:8px;box-shadow:0 0 0 1.5px var(--panel),0 0 0 3px var(--a)}.bb-ji.mate .mm-av.sm{box-shadow:0 0 0 1.5px var(--panel),0 0 0 3px var(--jc)}
+.bb-jt .bb-get{color:var(--jc);font-variant-numeric:tabular-nums}
+/* BPM e tonalità; passando sopra lasciano il posto ai tasti per caricarlo */
+.bb-jr{display:grid;justify-items:end;align-items:center;flex:none}.bb-jr>*{grid-area:1/1;transition:opacity .18s}
+.bb-jm{font:650 13.5px/1 var(--num);color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+.bb-jm .keychip{font-size:12.5px;min-width:0;padding:1px 6px;margin-left:4px}
+.bb-ja{display:flex;gap:4px;opacity:0;z-index:1}
+.bb-ja button{width:30px;height:28px;padding:0;font-size:13px;font-weight:750;border:0;border-radius:8px;background:rgba(255,255,255,.08)}
+.bb-ja button[data-d="A"]{color:var(--a)}.bb-ja button[data-d="B"]{color:var(--b)}.bb-ja button:hover{background:rgba(255,255,255,.16)}
+.bb-ji:is(:hover,:focus-within) .bb-ja{opacity:1}.bb-ji:is(:hover,:focus-within) .bb-jm:not(:only-child){opacity:0}
 .bb-x{width:18px;height:20px;padding:0;color:var(--faint);opacity:0;transition:opacity .2s}
-.bb-ji:hover .bb-x{opacity:1}
+.bb-ji:is(:hover,:focus-within) .bb-x{opacity:1}
+@media (hover:none){.bb-ja,.bb-x{opacity:1}.bb-jm:not(:only-child){opacity:0}}
 .bb-h{width:16px;display:grid;place-items:center;color:var(--faint);cursor:grab;touch-action:none}
 .bb-h *{pointer-events:none}
 /* consiglio: una freccina tenue, niente di più */
