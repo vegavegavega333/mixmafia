@@ -559,6 +559,13 @@ const FxPop = {
   leave() { this.over = false; clearTimeout(this.t); this.t = setTimeout(() => this.close(), 240); },
   peek(d, what, ms = 1500) { if (this.over || document.hidden) return; if (!d.el.querySelector(what === 'fx' ? '.fxcar' : '.rollcar').offsetWidth) return; clearTimeout(this.t); this.open(d, what); this.t = setTimeout(() => this.close(), ms); },
   close() { if (this.el) this.el.hidden = true; this.d = null; },
+  // dalla console: mentre giri la rotella l'elenco resta aperto, premendola si conferma e si chiude subito (da chiuso, premerla lo apre)
+  hold(d) { if (this.d !== d || this.what !== 'fx' || this.over) return; clearTimeout(this.t); this.t = setTimeout(() => this.close(), 6000); },
+  confirm(d) {
+    if (this.d !== d || this.what !== 'fx' || !this.el || this.el.hidden) { this.over = false; this.peek(d, 'fx', 6000); return; }
+    clearTimeout(this.t); this.over = false; this.close();
+    const c = d.el.querySelector('.fxcar'); if (c.offsetWidth && !Motion.still) c.animate([{ transform: 'none' }, { transform: 'scale(1.07)' }, { transform: 'none' }], { duration: 220, easing: 'ease-out' });
+  },
   open(d, what) {
     let el = this.el;
     if (!el) {

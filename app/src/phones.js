@@ -1,20 +1,21 @@
 // ======================= Cuffia: preascolto dei deck =======================
 // Il deck si sente prima del fader (con gain, EQ, filtro e scratch), qualunque cosa senta il pubblico. Deck e master passano dallo
-// stesso limitatore, così in cuffia restano allineati fra loro. Tre strade: un'altra uscita del computer, i canali 3-4 della
-// console, un cavo a Y (casse a sinistra, cuffia a destra). outBus non cambia mai: la registrazione è sempre quella del master.
+// stesso limitatore, così in cuffia restano allineati fra loro. Le strade: il jack della console
+// (casse e cuffia insieme sulla sua scheda), un'altra uscita del computer, i canali 3-4, un cavo a Y (casse a sinistra, cuffia a destra). outBus non cambia mai: la registrazione è sempre quella del master.
 // In Automix il brano in attesa è fermo: col tasto acceso si sente solo in cuffia, dal punto in cui entrerà.
 const Phones = {
-  K: 'mmPhones', s: { mode: 'off', dev: '', devName: '', main: '', mainName: '', mix: 0.3, vol: 0.7 }, cue: { A: false, B: false },
+  K: 'mmPhones', s: { mode: 'off', dev: '', devName: '', main: '', mainName: '', mix: 0.3, vol: 0.7, card: '', pair: 2, soft: false, seen: false }, cue: { A: false, B: false },
   n: null, devs: [], live: false, why: '', want: null, layout: 'st', extra: [], auto: false, el: null, elDev: '', pk: null, timer: null, box: null,
   ICON: '<svg class="hpi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 13.5V12a7.5 7.5 0 0 1 15 0v1.5"/><rect class="pl" x="3" y="13" width="4.6" height="7" rx="2" fill="currentColor"/><rect class="pr" x="16.4" y="13" width="4.6" height="7" rx="2" fill="currentColor"/></svg>',
 
   init() {
     try {
       const v = JSON.parse(localStorage.getItem(this.K) || '{}');
-      for (const k of ['mode', 'dev', 'devName', 'main', 'mainName']) if (typeof v[k] === 'string') this.s[k] = v[k];
+      for (const k of ['mode', 'dev', 'devName', 'main', 'mainName', 'card']) if (typeof v[k] === 'string') this.s[k] = v[k];
       for (const k of ['mix', 'vol']) if (v[k] >= 0 && v[k] <= 1) this.s[k] = +v[k];
+      for (const k of ['soft', 'seen']) this.s[k] = v[k] === true; if ([4, 6].includes(v.pair)) this.s.pair = v.pair;
     } catch (e) { }
-    if (!['off', 'dev', 'ch34', 'split'].includes(this.s.mode)) this.s.mode = 'off';
+    if (!['off', 'con', 'dev', 'ch34', 'split'].includes(this.s.mode)) this.s.mode = 'off';
     const c = audio(), G = (v) => { const g = c.createGain(); g.gain.value = v; return g; };
     const n = this.n = { A: G(0), B: G(0), cue: G(1), mas: G(0), lim: c.createDynamicsCompressor(), out: G(0) };
     n.lim.threshold.value = -4; n.lim.knee.value = 0; n.lim.ratio.value = 20; n.lim.attack.value = 0.002; n.lim.release.value = 0.12;
@@ -24,23 +25,26 @@ const Phones = {
     $('#hpBtn').innerHTML = this.ICON;
     document.addEventListener('click', (e) => { const b = e.target.closest('[data-pfl]'); if (b) this.toggle(b.dataset.pfl, null, b); });
     $('#hpBtn').onclick = () => this.box ? this.close() : this.open();
-    const md = navigator.mediaDevices; if (md && md.addEventListener) md.addEventListener('devicechange', () => this.find().then(() => this.route()));
+    const md = navigator.mediaDevices; if (md && md.addEventListener) md.addEventListener('devicechange', () => { this.tried = false; this.find().then(() => this.route()); });
     this.levels(); this.find().then(() => this.route());
   },
   save() { try { localStorage.setItem(this.K, JSON.stringify(this.s)); } catch (e) { } },
 
   // ---------- cosa si sente ----------
   // accendendo un deck i comandi si aprono da soli nella barra in alto, e con l'ultimo spento si richiudono (se non li hai aperti tu)
-  toggle(id, v, from) {
+  // con = tasto premuto sulla console: la prima volta cuffia e casse passano al suo jack, poi vale quello che scegli dal menu
+  toggle(id, v, from, con) {
     const on = v == null ? !this.cue[id] : v;
+    if (this._con) { this.want = on ? id : null; return; }
+    if (on && (!this.live || con) && !this.s.seen && !this.tried && this.s.mode !== 'con' && ctx.setSinkId && this.card()) { this.console(id).then((ok) => { if (!ok) this.toggle(id, true, from); }); return; }
     if (on && !this.live) { this.want = id; this.open(true); if (!AutomixUI.close) this.menuOut(); return; } // prima serve un'uscita: appena la scegli il deck si accende
     this.cue[id] = on; if (on) this.open(true); this.levels();
     if (on && from) this.spark(id, from); if (!this.cue.A && !this.cue.B && this.auto) this.close();
   },
   levels() {
-    const n = this.n, t = ctx.currentTime, set = (p, v) => p.setTargetAtTime(v, t, 0.012), a = Math.cos(this.s.mix * Math.PI / 2), m = Math.sin(this.s.mix * Math.PI / 2);
+    const n = this.n, t = ctx.currentTime, set = (p, v) => p.setTargetAtTime(v, t, 0.012), hw = this.hw(), a = hw ? 1 : Math.cos(this.s.mix * Math.PI / 2), m = hw ? 0 : Math.sin(this.s.mix * Math.PI / 2);
     for (const id of ['A', 'B']) set(n[id].gain, this.cue[id] ? 1 : 0);
-    set(n.cue.gain, a); set(n.mas.gain, m); set(n.out.gain, this.live ? this.s.vol * this.s.vol : 0);
+    set(n.cue.gain, a); set(n.mas.gain, m); set(n.out.gain, !this.live ? 0 : hw ? 1 : this.s.vol * this.s.vol);
     const any = this.cue.A || this.cue.B; clearInterval(this.timer); this.timer = any ? setInterval(() => this.peek(), 120) : null; this.peek(); this.paint();
   },
   // Automix: il brano che aspetta sul deck libero, solo in cuffia. Il deck non si muove; appena parte davvero si sente lui
@@ -71,7 +75,33 @@ const Phones = {
   pick(id, name) { const o = this.outs(); return id ? o.find((d) => d.deviceId === id) || (name && o.find((d) => d.label === name)) || null : null; },
   // l'uscita vera dietro "quella del computer"
   sys() { const f = this.devs.find((d) => d.deviceId === 'default'), o = this.outs(), g = f && o.filter((d) => d.groupId && d.groupId === f.groupId); return f && (o.find((d) => d.label && f.label.endsWith(d.label)) || (g.length === 1 && g[0])) || null; },
-  mainDev() { return this.pick(this.s.main, this.s.mainName) || this.sys(); },
+  // ---------- jack della console ----------
+  // la console collegata via MIDI ha anche una scheda audio: la si trova dal nome
+  card() {
+    let g = null; for (const i of Midi.inputs.values()) { if (i.preset && i.preset.audio) return i.preset.audio; g = g || { name: Midi.port(i.name).replace(/^MIDI\d+\s*\((.*)\)$/i, '$1').replace(/^\d+- /, '') }; }
+    return g && g.name.length > 3 ? g : null;
+  },
+  cardOf(name) { const p = MIDI_PRESETS.find((x) => x.audio && x.audio.name === name); return p ? p.audio : { name }; },
+  // Windows può mostrarla come una scheda a più canali o come più uscite a due canali: main = casse, cue = uscita della cuffia se è separata
+  plan(c = this.cardOf(this.s.card)) {
+    if (!c.name) return null; const N = (t) => t.toLowerCase().replace(/[^a-z0-9]/g, ''), o = this.outs().filter((d) => d.label && (c.re ? c.re.test(d.label) : N(d.label).includes(N(c.name)))); if (!o.length) return null;
+    const cue = o.length > 1 && o.find((d) => /(^|\D)3\s*[-/|&+]\s*4(\D|$)|head|phone|cuff|\bcue\b/i.test(d.label)) || null, r = o.filter((d) => d !== cue);
+    return { main: r.find((d) => /(^|\D)1\s*[-/|&+]\s*2(\D|$)|main|master/i.test(d.label)) || r[0], cue, alt: r[1] || null };
+  },
+  // la console mescola da sola deck e master con le sue manopole: qui le si manda soltanto il deck, a volume pieno
+  hw() { return this.live && this.s.mode === 'con' && !this.s.soft && !!this.cardOf(this.s.card).mix; },
+  byHand() { if (!this.hw()) return false; toast('Con la cuffia nella console si regola dalle sue manopole'); this.paint(); return true; },
+  async console(id) {
+    const c = this.card(), s = this.s, old = [s.mode, s.card]; if (!c || this._con) return false; this._con = true; this.tried = true; this.want = id || null;
+    try {
+      await this.find(); if (!this.plan(c)) await this.find(true);
+      if (!this.plan(c)) { toast(`Non trovo l'uscita audio della ${c.name}. ${this.NOTE.nocon}`, 9000); return false; }
+      s.mode = 'con'; s.card = c.name; await this.route(); const why = this.why;
+      if (!this.live) { [s.mode, s.card] = old; await this.route(); toast(this.NOTE[why] || this.NOTE.fail, 14000); return false; }
+      s.seen = true; toast(`Casse e cuffia ora escono dalla ${c.name}`, 4000); return true;
+    } finally { this._con = false; this.save(); this.paint(); }
+  },
+  mainDev() { if (this.s.mode === 'con') { const p = this.plan(); return p && p.main; } return this.pick(this.s.main, this.s.mainName) || this.sys(); },
   route() { return this._r = (this._r || Promise.resolve()).then(() => this.wire()).catch((e) => console.warn('Cuffia:', e)); },
   // cambiando uscita il browser ferma il motore per qualche millesimo: si aspetta che riparta, perché un secondo cambio in quel momento lo lascerebbe fermo
   async sink(id) {
@@ -81,24 +111,29 @@ const Phones = {
     }
   },
   async wire() {
-    const c = ctx, n = this.n, D = c.destination, s = this.s; let why = '';
+    const c = ctx, n = this.n, D = c.destination, s = this.s, con = s.mode === 'con' ? this.plan() : null; let why = s.mode === 'con' && !con ? 'nocon' : '';
     // casse: se l'uscita scelta non c'è più la musica passa subito su quella del computer, e torna quando la ricolleghi
-    if (c.setSinkId) { const m = this.pick(s.main, s.mainName), id = m ? m.deviceId : ''; if ((c.sinkId || '') !== id) try { await this.sink(id); } catch (e) { why = 'main'; try { if (c.sinkId) await this.sink(''); } catch (x) { } } }
+    if (c.setSinkId) { const m = con ? con.main : this.pick(s.main, s.mainName), id = m ? m.deviceId : ''; if ((c.sinkId || '') !== id) try {
+      if (/^ch/.test(this.layout)) { this.layout = ''; try { D.channelCount = 2; } catch (e) { } } // quattro canali su un'uscita che ne ha due non partirebbero
+      await this.sink(id); } catch (e) { why = 'main'; try { if (c.sinkId) await this.sink(''); } catch (x) { } } }
     let dev = null;
     if (s.mode === 'dev') {
       dev = this.pick(s.dev, s.devName); const m = this.mainDev();
       if (!dev) why = 'gone'; else if (m && m.deviceId === dev.deviceId) { why = 'same'; dev = null; } // mai il preascolto nelle casse del pubblico
     }
+    const wide4 = D.maxChannelCount >= 4;
+    if (con && !why) { dev = con.cue || (!wide4 && con.alt) || null; if (!dev && !wide4) why = 'con2'; }
     if (s.mode === 'ch34' && D.maxChannelCount < 4) why = 'two';
     // l'uscita master si ricollega solo se cambia davvero il giro dei canali
-    const lay = s.mode === 'ch34' && why !== 'two' ? 'ch34' : s.mode === 'split' ? 'split' : 'st';
+    const pair = D.maxChannelCount >= s.pair + 2 ? s.pair : 2, multi = s.mode === 'ch34' && why !== 'two' || con && !why && !dev;
+    const lay = multi ? pair > 2 ? 'ch' + pair : 'ch34' : s.mode === 'split' ? 'split' : 'st';
     if (lay !== this.layout) {
       try { outBus.disconnect(this.direct || D); } catch (e) { } try { n.out.disconnect(); } catch (e) { }
       for (const x of this.extra) x.disconnect(); this.extra = []; this.direct = null; this.drop();
-      const wide = lay === 'ch34'; try { D.channelCount = wide ? 4 : Math.min(2, D.maxChannelCount || 2); D.channelInterpretation = wide ? 'discrete' : 'speakers'; } catch (e) { }
-      if (lay === 'ch34') {
-        const m = c.createChannelMerger(4), a = c.createChannelSplitter(2), b = c.createChannelSplitter(2);
-        a.connect(m, 0, 0); a.connect(m, 1, 1); b.connect(m, 0, 2); b.connect(m, 1, 3); m.connect(D); outBus.connect(a); n.out.connect(b); this.direct = a; this.extra = [a, b, m];
+      const wide = multi; try { D.channelCount = wide ? pair > 2 ? D.maxChannelCount : 4 : Math.min(2, D.maxChannelCount || 2); D.channelInterpretation = wide ? 'discrete' : 'speakers'; } catch (e) { }
+      if (multi) {
+        const m = c.createChannelMerger(pair + 2), a = c.createChannelSplitter(2), b = c.createChannelSplitter(2);
+        a.connect(m, 0, 0); a.connect(m, 1, 1); b.connect(m, 0, pair); b.connect(m, 1, pair + 1); m.connect(D); outBus.connect(a); n.out.connect(b); this.direct = a; this.extra = [a, b, m];
       } else if (lay === 'split') {
         const mono = () => { const g = c.createGain(); g.channelCount = 1; g.channelCountMode = 'explicit'; return g; }, a = mono(), b = mono(), m = c.createChannelMerger(2);
         a.connect(m, 0, 0); b.connect(m, 0, 1); m.connect(D); outBus.connect(a); n.out.connect(b); this.direct = a; this.extra = [a, b, m];
@@ -132,6 +167,10 @@ const Phones = {
       if (!this.outs().length) return toast(r === 'denied' ? 'Consenti il microfono per vedere le uscite. Non registro niente.' : this.NONE, 4500);
       await this.route(); return this.menuOut();
     }
+    if (v === 'con') { this.tried = false; if (!await this.console() && !this.live) this.open(true); return; }
+    if (v === 'soft') { s.soft = !s.soft; this.save(); this.levels(); return toast(s.soft ? 'Bilanciamento e volume della cuffia: li fa MixMafia' : 'Bilanciamento e volume della cuffia: li fa la console'); }
+    if (v.startsWith('p:')) { s.pair = +v.slice(2); this.save(); return this.route(); }
+    s.seen = true;
     if (v.startsWith('d:')) { const d = this.outs().find((x) => 'd:' + x.deviceId === v); if (!d) return; s.mode = 'dev'; s.dev = d.deviceId; s.devName = d.label; } else s.mode = v;
     if (v === 'off') this.want = null;
     const was = this.live; this.save(); await this.route(); if (!was || this.live) this.say(); // se si è appena spenta l'avviso c'è già
@@ -165,7 +204,7 @@ const Phones = {
     hit.onpointerdown = (e) => { hit.setPointerCapture(e.pointerId); arc.classList.add('drag'); inp.focus({ preventScroll: true }); drag(e); e.preventDefault(); };
     hit.onpointermove = (e) => { if (hit.hasPointerCapture(e.pointerId)) drag(e); }; hit.onpointerup = hit.onpointercancel = () => arc.classList.remove('drag');
     hit.ondblclick = () => this.mix(0.3); inp.oninput = () => this.mix(+inp.value);
-    m.querySelector('[data-hp=vol]').oninput = (e) => { this.s.vol = +e.target.value; this.levels(); this.save(); };
+    m.querySelector('[data-hp=vol]').oninput = (e) => { if (this.byHand()) return; this.s.vol = +e.target.value; this.levels(); this.save(); };
     m.querySelector('[data-hp=out]').onclick = () => this.menuOut();
     m.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); this.close(); btn.focus({ preventScroll: true }); } };
     this.paint(); this.unroll(m);
@@ -190,17 +229,20 @@ const Phones = {
     $('#hpBtn').setAttribute('aria-expanded', 'false'); document.body.classList.remove('hp-open'); m.classList.add('bye'); if (Motion.still) return m.remove();
     m.animate([{ clipPath: 'inset(-8px 0 -8px -8px)', opacity: 1 }, { clipPath: 'inset(-8px 0 -8px 100%)', opacity: 0.4 }], { duration: 240, easing: 'cubic-bezier(.5,0,.75,.3)', fill: 'forwards' }); setTimeout(() => m.remove(), 240);
   },
-  mix(v) { this.s.mix = Math.round(clamp(v, 0, 1) * 100) / 100; this.levels(); this.save(); },
+  mix(v) { if (this.byHand()) return; this.s.mix = Math.round(clamp(v, 0, 1) * 100) / 100; this.levels(); this.save(); },
   // manopole della console: si muovono anche coi comandi chiusi
   knob(k, v) { v = Math.round(clamp(v, 0, 1) * 100) / 100; if (v === this.s[k]) return; this.s[k] = v; this.levels(); this.save(); },
   // tutto quello che si sceglie una volta sola sta in questo menu: dove è la cuffia, la prova, dove sono le casse
   menuOut() {
     if (!this.box) return; const a = this.box.querySelector('[data-hp=out]'), s = this.s, m = this.mainDev(), o = this.outs();
-    const list = [['off', 'Nessuna cuffia'], ...o.filter((d) => !m || d.deviceId !== m.deviceId).map((d) => ['d:' + d.deviceId, d.label || 'Uscita senza nome'])];
+    const cd = ctx.setSinkId && (this.card() || s.mode === 'con' && this.cardOf(s.card)), ch = ctx.destination.maxChannelCount;
+    const list = [['off', 'Nessuna cuffia'], ...(cd ? [['con', `Nella console: ${cd.name}`]] : []), ...o.filter((d) => !m || d.deviceId !== m.deviceId).map((d) => ['d:' + d.deviceId, d.label || 'Uscita senza nome'])];
     if (!o.length && (!Phone.on || ctx.setSinkId)) list.push(['find', Phone.on ? 'Un\'altra uscita…' : 'Un\'altra uscita del computer…']);
-    if (ctx.destination.maxChannelCount >= 4) list.push(['ch34', 'Canali 3 e 4 della console']);
+    if (ch >= 4 && s.mode !== 'con') list.push(['ch34', 'Canali 3 e 4 della console']);
     list.push(['split', 'Cavo a Y']);
-    if (this.live) list.push(['test', 'Prova il suono in cuffia']); if (ctx.setSinkId) list.push(['main', 'Cambia uscita delle casse…']);
+    if (this.live && ch >= 6 && /^ch/.test(this.layout)) for (const k of [2, 4, 6]) if (ch >= k + 2 && k !== s.pair) list.push(['p:' + k, `Passa ai canali ${k + 1} e ${k + 2}`]);
+    if (this.live && s.mode === 'con' && cd.mix) list.push(['soft', s.soft ? 'Fai mescolare alla console' : 'Fai mescolare a MixMafia']);
+    if (this.live) list.push(['test', 'Prova il suono in cuffia']); if (ctx.setSinkId && s.mode !== 'con') list.push(['main', 'Cambia uscita delle casse…']);
     const d = this.pick(s.dev, s.devName); AutomixUI.pop(a, 'Dove è collegata la cuffia', list, s.mode === 'dev' ? d ? 'd:' + d.deviceId : '' : s.mode, (v) => v === 'test' ? this.test(true) : v === 'main' ? this.menuMain() : this.choose(v));
     const sep = $(`.am-menu [data-v="${this.live ? 'test' : 'main'}"]`); if (sep) { sep.classList.add('sep'); sep.parentNode.style.maxHeight = parseFloat(sep.parentNode.style.maxHeight) + 10 + 'px'; }
   },
@@ -209,8 +251,10 @@ const Phones = {
     const a = this.box.querySelector('[data-hp=out]'), m = this.pick(this.s.main, this.s.mainName);
     AutomixUI.pop(a, 'Uscita delle casse', [['', 'Casse: quelle del computer'], ...this.outs().map((d) => [d.deviceId, d.label || 'Uscita senza nome'])], m ? m.deviceId : '', (v) => this.chooseMain(v));
   },
+  // per la segnalazione: cosa vede davvero il browser delle uscite audio
+  report() { const D = ctx.destination; return [`Cuffia: ${this.s.mode}${this.s.card ? ' ' + this.s.card : ''} | attiva: ${this.live ? 'sì' : 'no'}${this.why ? ' (' + this.why + ')' : ''} | canali: ${this.layout}, massimo ${D.maxChannelCount} | A ${this.cue.A ? 1 : 0} B ${this.cue.B ? 1 : 0} | mix ${this.s.mix} volume ${this.s.vol}${this.hw() ? ' (li fa la console)' : ''}`, ...this.outs().map((d) => `Uscita: ${d.label || 'senza nome'}${d.deviceId === ctx.sinkId ? ' (casse)' : ''}`)]; },
   NONE: 'Il browser non mostra altre uscite. Usa il cavo a Y o l\'app per Windows.',
-  NOTE: { gone: 'Cuffia scollegata. Riprende da sola quando la ricolleghi.', same: 'Casse e cuffia sono la stessa uscita: cambiane una, o il pubblico sente tutto.', two: 'Questa scheda audio ha solo due canali.', fail: 'Non riesco a usare questa uscita. Provane un\'altra.', main: 'Uscita delle casse non disponibile: uso quella del computer.' },
+  NOTE: { nocon: 'Controlla che sia collegata e in modalità computer.', con2: 'Windows usa solo due canali della console. Apri il Pannello di controllo audio, scegli la console, premi Configura e poi Quadrifonico. Poi riprova.', gone: 'Cuffia scollegata. Riprende da sola quando la ricolleghi.', same: 'Casse e cuffia sono la stessa uscita: cambiane una, o il pubblico sente tutto.', two: 'Questa scheda audio ha solo due canali.', fail: 'Non riesco a usare questa uscita. Provane un\'altra.', main: 'Uscita delle casse non disponibile: uso quella del computer.' },
   paint() {
     const { A, B } = this.cue, c = A && B ? 'ab' : A ? 'a' : B ? 'b' : '';
     for (const b of $$('[data-pfl]')) { const on = this.cue[b.dataset.pfl]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
@@ -222,7 +266,7 @@ const Phones = {
     q('.cup.l').classList.toggle('on', s.mix < 0.4); q('.cup.r').classList.toggle('on', s.mix > 0.4);
     for (const x of m.querySelectorAll('.cup.l text')) x.textContent = A === B ? 'AB' : A ? 'A' : 'B';
     const ix = q('[data-hp=mix]'); ix.value = s.mix; ix.setAttribute('aria-valuetext', s.mix < 0.03 ? 'Solo il deck' : s.mix > 0.97 ? 'Solo il master' : Math.round(s.mix * 100) + '% master'); q('[data-hp=vol]').value = s.vol;
-    const d = this.pick(s.dev, s.devName), name = this.live ? { ch34: 'Canali 3 e 4', split: 'Cavo a Y', dev: d ? d.label : s.devName }[s.mode] : s.mode === 'off' ? 'Collega la cuffia' : { gone: 'Cuffia scollegata', same: 'Uguale alle casse' }[this.why] || 'Cambia uscita';
+    const d = this.pick(s.dev, s.devName), name = this.live ? { con: s.card, ch34: `Canali ${s.pair + 1} e ${s.pair + 2}`, split: 'Cavo a Y', dev: d ? d.label : s.devName }[s.mode] : s.mode === 'off' ? 'Collega la cuffia' : { nocon: 'Console scollegata', gone: 'Cuffia scollegata', same: 'Uguale alle casse' }[this.why] || 'Cambia uscita';
     const out = q('[data-hp=out]'); out.querySelector('b').textContent = name; out.title = this.NOTE[this.why] || 'Dove è collegata la cuffia: ' + name; out.classList.toggle('ask', !this.live);
   }
 };

@@ -5,7 +5,7 @@ const MIDI_ACTIONS = [
   ['play', 'Play / pausa'], ['cue', 'Cue'], ['sync', 'Sync'], ['rate', 'Pitch (tempo)'], ['jog', 'Jog wheel'],
   ['fader', 'Volume canale'], ['trim', 'Gain'], ['hi', 'EQ alti'], ['mid', 'EQ medi'], ['low', 'EQ bassi'], ['filter', 'Filtro'],
   ['hot1', 'Hot cue 1'], ['hot2', 'Hot cue 2'], ['hot3', 'Hot cue 3'], ['hot4', 'Hot cue 4'], ['loop', 'Loop acceso/spento'], ['loopsel', 'Rotella: lunghezza del loop'], ['load', 'Carica brano selezionato'],
-  ['touch', 'Piatto: tocco (scratch)'], ['fxsel', 'Rotella: scegli effetto'], ['fxon', 'Effetto on/off'], ['fxamt', 'Quantità effetto'],
+  ['touch', 'Piatto: tocco (scratch)'], ['fxsel', 'Rotella: scegli effetto'], ['fxok', 'Rotella premuta: conferma effetto'], ['fxon', 'Effetto on/off'], ['fxamt', 'Quantità effetto'],
   ['rollsel', 'Rotella: scegli roll'], ['roll', 'Roll (tieni premuto)'], ['loopoff', 'Esci dal loop'], ['brake', 'Stop vinile (tasto o manopola)'], ['bpmback', 'BPM originale piano piano'], ['keylock', 'Blocca la tonalità'],
   ['jumpb', 'Salta indietro di 4 beat'], ['jumpf', 'Salta avanti di 4 beat'], ['bendm', 'Rallenta finché tieni premuto'], ['bendp', 'Accelera finché tieni premuto'], ['vinyl', 'Vinile: il tocco fa lo scratch'], ['fxbeat', 'Rotella: tempo dell\'effetto']
 ];
@@ -37,11 +37,11 @@ const MIDI_PRIME2 = (() => {
       [n, 34, 'keylock', d, dim], [n, 35, 'vinyl', d, dim], [n, 38, 'loopoff', d], [n, 39, 'loop', d, dim], [c, 32, 'loopsel', d], [c, 37, 'brake', d],
       [n, 33, 'touch', d], [c, 0x4D, 'jog', d, { seq: 1000 }], [c, 0x1F, 'rate', d, { fine: true }], [c, 0x4B, 'rateLsb', d, { hi: 0x1F }],
       [xc, 3, 'trim', d], [xc, 4, 'hi', d], [xc, 6, 'mid', d], [xc, 8, 'low', d], [xc, 11, 'filter', d], [xc, 14, 'fader', d], [xn, 13, 'pfl', d, dim],
-      [fn, 6, 'fxon', d, dim], [fc, 33, 'fxsel', d], [fc, 34, 'fxbeat', d], [fc, 4, 'fxamt', d, { any: true }]);
+      [fn, 6, 'fxon', d, dim], [fc, 33, 'fxsel', d], [fn, 7, 'fxok', d], [fc, 34, 'fxbeat', d], [fc, 4, 'fxamt', d, { any: true }]);
     ['cue', 'loop', 'roll'].forEach((k, j) => m.push([n, 11 + j, 'pads', d, { mode: k, on: MIDI_PADS[k], off: 21 }]));
     for (let k = 0; k < 8; k++) m.push([n, 15 + k, 'pad', d, { i: k }]);
   });
-  return { name: 'Denon DJ Prime 2', match: [], re: /(^|[^a-z0-9])prime[\s_-]*2(?![\d.])|jc16/i, map: m };
+  return { name: 'Denon DJ Prime 2', audio: { name: 'Prime 2', re: /prime[\s_-]*2(?![\d.])|jc16/i, mix: true }, match: [], re: /(^|[^a-z0-9])prime[\s_-]*2(?![\d.])|jc16/i, map: m };
 })();
 MIDI_PRESETS.push(MIDI_PRIME2);
 const Midi = {
@@ -217,7 +217,7 @@ const Midi = {
   report() {
     const L = ['MixMafia, comandi sentiti dalla console']; for (const i of this.inputs.values()) L.push(`Porta: ${i.name} | luci: ${i.out ? i.out.name : 'no'} | mappa: ${i.preset ? i.preset.name : 'nessuna'}${i.busy ? ' | OCCUPATA' : ''}`);
     for (const [k, s] of this.seen) { const p = k.split('|'), no = p.pop(), st = +p.pop(); L.push(`${p.join('|')} | ${st.toString(16)} ${no} | ${s.n} volte, da ${s.lo} a ${s.hi} | ${s.first.join(' ')} | ${this.what(s.m)}`); }
-    return L.join('\n');
+    L.push(...Phones.report()); return L.join('\n');
   },
   act(info, m, type, st, no, v, lsb) {
     let a = m.a; const d = m.d ? decks[m.d] : focusDeck;
@@ -251,7 +251,7 @@ const Midi = {
     // rotelle: valore relativo; se è un tasto passa al successivo
     if (a === 'fxsel' || a === 'rollsel' || a === 'loopsel') {
       const k = type === 0xB0 ? Math.sign(this.rel(v, info.name + '|' + st + '|' + no)) : v > 0 ? 1 : 0, h = Hands.S[d.id]; if (!k) return;
-      if (a === 'fxsel') Hands.setFx(d, h.fx.sel + k); else if (a === 'loopsel') Hands.setLoopLen(d, type === 0xB0 ? h.loop + k : (h.loop + 1) % HAND_LOOPS.length); else Hands.setRoll(d, type === 0xB0 ? h.roll + k : (h.roll + 1) % HAND_ROLLS.length); return;
+      if (a === 'fxsel') { Hands.setFx(d, h.fx.sel + k); FxPop.hold(d); } else if (a === 'loopsel') Hands.setLoopLen(d, type === 0xB0 ? h.loop + k : (h.loop + 1) % HAND_LOOPS.length); else Hands.setRoll(d, type === 0xB0 ? h.roll + k : (h.roll + 1) % HAND_ROLLS.length); return;
     }
     if (v === 0) { // rilascio (anche dei tasti che mandano CC)
       if (a === 'cue') this.release(a, d);
@@ -266,7 +266,8 @@ const Midi = {
       case 'sync': d.syncBtn(); break;
       case 'hot1': case 'hot2': case 'hot3': case 'hot4': d.hotCue(+a.slice(3) - 1, false); break;
       case 'loop': Hands.loopBtn(d); updateDeckUI(d); break;
-      case 'pfl': Phones.toggle(d.id); break;
+      case 'pfl': Phones.toggle(d.id, null, null, true); break;
+      case 'fxok': FxPop.confirm(d); break;
       case 'pads': this.padOff(d); this.pad[d.id] = m.mode; break;
       case 'vinyl': this.vinyl[d.id] = !this.vinyl[d.id]; if (!this.vinyl[d.id]) Hands.scratchEnd(d); toast(this.vinyl[d.id] ? `Deck ${d.id}: il tocco del piatto fa lo scratch` : `Deck ${d.id}: il piatto spinge soltanto`); break;
       case 'jumpb': d.beatJump(-4); break;
@@ -339,7 +340,7 @@ const Midi = {
   // fa saltare: comanda di nuovo da quando ci passa sopra. A deck fermo prende subito la posizione vera.
   abs(info, a, d, id, x) {
     const one = MIDI_ONE.has(a), hp = a === 'hpvol' || a === 'hpmix', live = hp ? Phones.live : one ? decks.A.playing || decks.B.playing : d.playing;
-    if (this.soft && MIDI_PICK[a]) {
+    if (this.soft && MIDI_PICK[a] && !(hp && (a === 'hpmix' || Phones.hw()))) { // il bilanciamento lo senti solo tu: segue subito la manopola. Il volume no, per non saltare forte nelle orecchie
       const key = info.name + '|' + a + '|' + (one ? '' : id || d.id), c = this.ctl.get(key) || {}, cur = this.curVal(a, d, id); this.ctl.set(key, c);
       const mine = c.set != null && cur != null && Math.abs(cur - c.set) < 0.004;
       const prev = c.x; c.x = x;
