@@ -158,5 +158,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
   ok('"Mixa ora" subito dopo il drop: aspetta, ma al massimo 4 battute in più', r.presto > r.due && r.presto - r.due <= 16 && r.tardi - r.tardiDue <= 16, r);
 
+  // voci separate pronte mentre tieni premuto CENSOR: il brano normale non deve tornare fuori sopra quello al contrario
+  r = await p.evaluate(async () => {
+    const { decks: { A }, Hands: H, ctx: c } = __dj, zz = (ms) => new Promise((r) => setTimeout(r, ms)); await c.resume(); A.play(null, 30); await zz(200);
+    const b0 = A.buffer, nb = c.createBuffer(b0.numberOfChannels, b0.length, b0.sampleRate); for (let i = 0; i < nb.numberOfChannels; i++) nb.copyToChannel(b0.getChannelData(i), i);
+    const g = A.src; H.censor(A, true); const on = !!A._cen; A.swapBuffer(nb); await zz(300); const muto = A.src === g && g._g.gain.value < 0.05; H.censor(A, false); await zz(100); const torna = A.src._g.gain.value > 0.95;
+    await zz(900); const dopo = A.buffer === nb; A.stop(); return { on, muto, torna, dopo };
+  });
+  ok('CENSOR: se arrivano le voci separate il brano sotto resta muto, il cambio aspetta il rilascio', r.on && r.muto && r.torna && r.dopo, r);
+
   ok('nessun errore', !errs.length, errs); await b.close(); console.log(bad ? bad + ' errori' : 'TUTTO OK'); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
