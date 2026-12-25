@@ -604,7 +604,7 @@ const FxPop = {
   bind(d, car, what) {
     car.addEventListener('pointerenter', (e) => { if (e.pointerType === 'touch') return; this.over = true; clearTimeout(this.t); this.t = setTimeout(() => this.open(d, what), this.d ? 0 : 110); });
     car.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') this.leave(); });
-    car.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') this.peek(d, what, 3500); });
+    car.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !Phone.on) this.peek(d, what, 3500); });
   },
   leave() { this.over = false; clearTimeout(this.t); this.t = setTimeout(() => this.close(), 240); },
   // il selettore si vede? Lo dice l'osservatore: chiederlo alla pagina a ogni scatto della rotella la farebbe rimisurare tutta
@@ -612,7 +612,7 @@ const FxPop = {
     const c = d.el.querySelector(what === 'fx' ? '.fxcar' : '.rollcar'); if (c._w != null) return c._w > 0;
     (this.ro = this.ro || new ResizeObserver((es) => { for (const e of es) e.target._w = e.contentRect.width; })).observe(c); return (c._w = c.offsetWidth) > 0;
   },
-  peek(d, what, ms = 1500) { if (this.over || document.hidden || !this.shown(d, what)) return; clearTimeout(this.t); this.open(d, what); this.t = setTimeout(() => this.close(), ms); },
+  peek(d, what, ms = 1500) { if (Phone.on) return this.sync(d); if (this.over || document.hidden || !this.shown(d, what)) return; clearTimeout(this.t); this.open(d, what); this.t = setTimeout(() => this.close(), ms); },
   close() { if (this.el) this.el.hidden = true; this.d = null; },
   // dalla console: mentre giri la rotella l'elenco resta aperto, premendola si conferma e si chiude subito (da chiuso, premerla lo apre)
   hold(d) { if (this.d !== d || this.what !== 'fx' || this.over) return; clearTimeout(this.t); this.t = setTimeout(() => this.close(), 6000); },
@@ -625,8 +625,14 @@ const FxPop = {
     let el = this.el;
     if (!el) {
       el = this.el = document.createElement('div'); el.className = 'fxpop'; el.hidden = true; document.body.appendChild(el);
-      el.addEventListener('pointerenter', () => { this.over = true; clearTimeout(this.t); }); el.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') this.leave(); });
-      el.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (!b || !this.d) return; if (this.what === 'fx') Hands.setFx(this.d, +b.dataset.i); else Hands.setRoll(this.d, +b.dataset.i); });
+      // col dito non arriva mai il "fuori": si chiude a tempo, sul telefono toccando altrove
+      el.addEventListener('pointerenter', (e) => { clearTimeout(this.t); if (e.pointerType !== 'touch') this.over = true; else if (!Phone.on) this.t = setTimeout(() => this.close(), 6000); });
+      if (Phone.on) {
+        let down = false; addEventListener('pointerdown', (e) => { down = !el.hidden && el.contains(e.target); if (!el.hidden && !down) this.close(); }, true);
+        el.addEventListener('click', (e) => { if (!down) { e.preventDefault(); e.stopPropagation(); } }, true); // il clic in ritardo del tocco che l'ha aperto non sceglie nulla
+      }
+      el.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') this.leave(); });
+      el.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (!b || !this.d) return; if (this.what === 'fx') Hands.setFx(this.d, +b.dataset.i); else Hands.setRoll(this.d, +b.dataset.i); if (Phone.on) this.close(); });
       el.addEventListener('change', (e) => { Hands.setMode(this.what === 'fx' ? 'auto' : 'safe', e.target.checked); this.open(this.d, this.what); });
       window.addEventListener('resize', () => this.close()); document.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.close(); });
     }
@@ -636,6 +642,7 @@ const FxPop = {
     const rows = (fx ? HAND_FX : HAND_ROLLS).map(([id, n], i) => `<button data-i="${i}"${best.includes(id) ? ' class="best" title="Adatto a questo momento del brano"' : ''}><i>✱</i><b>${n}</b></button>`).join('');
     el.classList.toggle('two', fx); el.innerHTML = `<div class="fxpop-l">${rows}</div><label class="toggle"><input type="checkbox"${on ? ' checked' : ''}><span class="sw"></span><span>${fx ? 'Su misura per il brano' : 'Roll protetti'}</span></label>`;
     el.style.setProperty('--dc', getComputedStyle(d.el).getPropertyValue('--dc')); el.hidden = false; this.sync(d);
+    if (Phone.on) return Phone.list(el, d);
     const r = d.el.querySelector(fx ? '.fxcar' : '.rollcar').getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, up = r.bottom + 6 + h > innerHeight && r.top - 6 - h > 0;
     el.style.left = clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8) + 'px'; el.style.top = (up ? r.top - 6 - h : Math.min(r.bottom + 6, innerHeight - h - 8)) + 'px';
   },

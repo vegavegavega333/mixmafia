@@ -21,7 +21,9 @@ const Jam = (() => {
     ['.hbeat', 1], ['.rollcar .hprev'], ['.rollcar .hsel', 1, 1], ['.rollcar .hnext'], ['.rseg button', 1], ['.d2'], ['.x2'], ['.brk', 1], ['.reset'],
     ['.hn', 1], ['.hwait', 1], ['.hprev span', 1], ['.hnext span', 1], ['.brk b', 1], ['.hamt', 2]];
   const AMT = KEYS.length - 1 + '.0', parts = new WeakMap();
-  const keysOf = (el) => { let m = parts.get(el); if (!m) { m = new Map(); KEYS.forEach(([q, mir, hold], s) => el.querySelectorAll(q).forEach((e, n) => m.set(s + '.' + n, { e, mir, hold }))); parts.set(el, m); } return m; };
+  // sul telefono i selettori stanno in un altro ordine: i numeri devono valere uguali sui due schermi
+  const CAR = ['loopcar', 'fxcar', 'rollcar'], carOf = (e) => { const c = e.closest('.hcar'); return c ? CAR.findIndex((k) => c.classList.contains(k)) : 0; };
+  const keysOf = (el) => { let m = parts.get(el); if (!m) { m = new Map(); KEYS.forEach(([q, mir, hold], s) => [...el.querySelectorAll(q)].sort((a, b) => carOf(a) - carOf(b)).forEach((e, n) => m.set(s + '.' + n, { e, mir, hold }))); parts.set(el, m); } return m; };
   const chOf = (id) => $(`.ch[data-ch="${id}"]`);
   const LIVE = new Set(['n', 'p', 'flash', 'in']); // classi di un'animazione in corso: non si copiano
 
@@ -95,7 +97,8 @@ const Jam = (() => {
   // su uno schermo basso quattro deck interi non ci stanno: una coppia è intera, l'altra tiene disco, onda, Cue, Play e Sync. Un clic e si scambiano
   let open = false;
   function fit(move) {
-    if (!decks.C) return; const all = ['A', 'B', ...IDS].map((id) => decks[id].el), y0 = all.map((e) => e.getBoundingClientRect().top), low = innerHeight < 940, lib = document.body.classList.contains('browse');
+    if (!decks.C) return; if (Phone.on) return Phone.jam(up); // sul telefono si vede una coppia di deck per volta
+    const all = ['A', 'B', ...IDS].map((id) => decks[id].el), y0 = all.map((e) => e.getBoundingClientRect().top), low = innerHeight < 940, lib = document.body.classList.contains('browse');
     for (const e of all) { const m = up && (lib || (low && e.classList.contains('jd') !== open)); e.classList.toggle('mini', m); e.classList.toggle('slim', up && !m); const x = m && !lib ? 'Clicca per aprire tutti i comandi' : ''; if (x) e.title = x; else e.removeAttribute('title'); }
     if (move && !matchMedia('(prefers-reduced-motion:reduce)').matches) all.forEach((e, i) => {
       const y = y0[i] - e.getBoundingClientRect().top; if (y) e.animate([{ transform: `translateY(${y}px)` }, { transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.34,1.45,.5,1)' });
@@ -148,7 +151,7 @@ const Jam = (() => {
       return set;
     };
     const amt = el.querySelector('.hamt'); knob(amt, (v) => cmd({ d: id, a: 'amt', v })); amt.addEventListener('dblclick', () => cmd({ d: id, a: 'amt0' }));
-    const ch = chOf(id); ch.querySelectorAll('.knob').forEach((k) => { const set = knob(k, (v) => cmd({ d: id, a: 'mix', k: k.dataset.k, v })); k.addEventListener('dblclick', () => set(+k.dataset.def)); });
+    const ch = chOf(id); ch.querySelectorAll('.knob').forEach((k) => { const set = k._set = knob(k, (v) => cmd({ d: id, a: 'mix', k: k.dataset.k, v })); k.addEventListener('dblclick', () => set(+k.dataset.def)); });
     const f = ch.querySelector('.fader'); f.oninput = () => { f._mine = performance.now(); cmd({ d: id, a: 'mix', k: 'fader', v: +f.value }); }; f.ondblclick = () => { f.value = 0.85; f.oninput(); };
     // disco: lo scratch si fa da qui, il suono è sul suo PC
     const D = el.querySelector('.disc'), ang = (e) => { const r = D.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2; return Math.hypot(x, y) < 8 ? null : Math.atan2(y, x); };

@@ -144,5 +144,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
   ok('voci pronte subito dopo uno switch a mano: il brano uscito si ferma', r.mix && r.cambia && !r.fuori && r.su, r);
 
+  // dai voti: un brano con la strofa leggera e il ritornello pieno lontano non deve entrare al ritornello; chi non ha bassi prima resta com'era
+  r = await p.evaluate(() => {
+    const M = __dj.Automix, mk = (f, over) => { const lowBeats = Uint8Array.from({ length: 320 }, (_, k) => f(k)); return Object.assign({ nBeats: 320, beatLen: 60 / 95, barOffset: 0, phraseOffset: 0, firstSoundBeat: 0, mixIn: 0, introEnd: 164, lowBeats, sec: [] }, over); };
+    return { leggera: M.dropOf(mk((k) => k < 32 ? 5 : k < 164 ? 90 : 240)), senza: M.dropOf(mk((k) => k < 164 ? 5 : 240)), solito: M.dropOf(mk((k) => k < 84 ? 60 : 240)), corta: M.dropOf(mk((k) => k < 32 ? 5 : 240)) };
+  });
+  ok('ingresso: mai saltare mezza canzone se i bassi entrano prima', r.leggera === 32 && r.senza === 164 && r.solito === 84 && r.corta === 32, r);
+
+  // dai voti: "Mixa ora" subito dopo il drop aspetta qualche battuta; più tardi, o premuto due volte, non cambia niente
+  r = await p.evaluate(async () => {
+    const { Automix: M, lib, decks } = __dj, { A, B } = decks; await A.load(lib.tracks[0]); await B.load(lib.tracks[1]); A._amFrom = null; const d = M.dropOf(A.a), at = (k, w) => { A.pausedPos = A.posOfBeat(k); const c = A.beatOf(A.pos), q = M.makePlan(A, B, 'now', 'bassswap', w); return q.m - c; };
+    return { presto: at(d + 6, true), due: at(d + 6, false), tardi: at(d + 34, true), tardiDue: at(d + 34, false) };
+  });
+  ok('"Mixa ora" subito dopo il drop: aspetta, ma al massimo 4 battute in più', r.presto > r.due && r.presto - r.due <= 16 && r.tardi - r.tardiDue <= 16, r);
+
   ok('nessun errore', !errs.length, errs); await b.close(); console.log(bad ? bad + ' errori' : 'TUTTO OK'); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

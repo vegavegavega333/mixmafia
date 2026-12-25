@@ -2034,9 +2034,16 @@ const Automix = {
       }
       return (b._drop = best <= first + 96 ? best : first);
     }
-    for (let k = bar0; k <= to; k += 4) if (k > b.mixIn && solid(k) && mean(k - 8, k) <= mean(k, k + 8) * 0.55) return (b._drop = mean(k + 4, k + 8) > mean(k, k + 4) * 1.7 ? k + 4 : k); // la battuta prima è solo la rullata
+    // il primo blocco pieno è lontanissimo (oltre 96 beat e un minuto): se prima i bassi entrano già, anche più leggeri, il brano comincia lì.
+    // Entrare al ritornello finale salta mezza canzone ("Lontano": beat 164, pollice giù)
+    const near = (d) => {
+      if (d <= first + 96 || d * b.beatLen < 60) return d;
+      for (let k = bar0; k <= first + 96; k += 4) { const m = mean(k, k + 8); if (k > b.mixIn && m >= hi * 0.3 && mean(k, k + 16) >= hi * 0.3 && mean(k - 8, k) <= m * 0.55) return mean(k + 4, k + 8) > mean(k, k + 4) * 1.7 ? k + 4 : k; }
+      return d;
+    };
+    for (let k = bar0; k <= to; k += 4) if (k > b.mixIn && solid(k) && mean(k - 8, k) <= mean(k, k + 8) * 0.55) return (b._drop = near(mean(k + 4, k + 8) > mean(k, k + 4) * 1.7 ? k + 4 : k)); // la battuta prima è solo la rullata
     // i bassi salgono piano, senza un ingresso netto: fine dell'intro secondo le parti, altrimenti il primo blocco pieno
-    const x = (b.sec || []).find(x => x.from === 'intro' && x.to !== 'intro' && x.beat <= to); return (b._drop = x ? x.beat : base);
+    const x = (b.sec || []).find(x => x.from === 'intro' && x.to !== 'intro' && x.beat <= to); return (b._drop = near(x ? x.beat : base));
   },
   // quanti beat suonano insieme i due brani prima del drop del nuovo. 32 di solito, 16 se le tonalità stonano o i tempi sono lontani.
   // Se Vega mixa a mano, conta la lunghezza dei suoi mix (Set memory). Poi si adatta all'intro del nuovo, mai sotto i 16.
@@ -2554,7 +2561,10 @@ const Automix = {
       // "Mixa ora": se entro 4 battute c'è un punto migliore (cambio di parte, fine frase, chi canta che si ferma) si aspetta quello
       if (wait) {
         const sung = (x, y) => Stems.ready(O) ? Stems.voiceIn(O, O.posOfBeat(x), O.posOfBeat(y)) || 0 : 0, m0 = m;
-        const good = (k) => ((a.sec || []).some(x => x.beat === k) ? 0.6 : 0) + ((((k - a.phraseOffset) % 16) + 16) % 16 === 0 ? 0.4 : (((k - a.phraseOffset) % 8) + 8) % 8 === 0 ? 0.2 : 0) - 0.4 * Math.min(sung(k - 1, k), sung(k, k + 1)) - (k - m0) / 40;
+        // il drop di chi è in onda è appena passato: finché non ha suonato 32 beat, entro le stesse 4 battute conviene lasciarlo respirare.
+        // I due "Mixa ora" partiti subito dopo il drop hanno preso un pollice giù, quelli arrivati più tardi un cuore
+        const from = O._amFrom || 0, dr = this.dropOf(a), born = dr >= from ? dr : from, young = (k) => clamp(1 - (k - born) / 32, 0, 1);
+        const good = (k) => ((a.sec || []).some(x => x.beat === k) ? 0.6 : 0) + ((((k - a.phraseOffset) % 16) + 16) % 16 === 0 ? 0.4 : (((k - a.phraseOffset) % 8) + 8) % 8 === 0 ? 0.2 : 0) - 0.4 * Math.min(sung(k - 1, k), sung(k, k + 1)) - (k - m0) / 40 - young(k);
         for (let k = m0 + 4; k <= m0 + 16 && k + room <= endBeat; k += 4) if (good(k) > good(m) + 0.05) m = k;
         if (m > m0) where = 'tra poche battute, sul punto giusto';
       }
@@ -3254,7 +3264,7 @@ function updateDeckLive(d) {
   if (cv._k === ok) return; cv._k = ok;
   const g = cv._g || (cv._g = cv.getContext('2d'));
   g.clearRect(0, 0, W, H);
-  if (d.overviewImg) g.drawImage(d.overviewImg, 0, 0);
+  if (d.overviewImg && d.overviewImg.width) g.drawImage(d.overviewImg, 0, 0);
   if (dur) {
     const x = p / dur * W;
     g.fillStyle = 'rgba(7,8,11,.55)'; g.fillRect(0, 0, x, H);
@@ -3559,7 +3569,7 @@ const Settings = {
       h += this.row('Sfondo', `<div class="st-seg st-bgs" data-k="bg" role="group" aria-label="Sfondo">${BG_THEMES.map(t => `<button data-v="${t.id}" class="bgt-${t.id}${s.bg === t.id ? ' on' : ''}" title="${t.name}" aria-label="${t.name}" aria-pressed="${s.bg === t.id}">${t.id === 'image' ? this.IMG : ''}</button>`).join('')}</div>` + (s.bg === 'image' ? `<button class="st-img" id="stBgPick">Scegli immagine</button>` : ''), bg.name);
       h += this.row('Deck', this.seg('deckBg', [['glass', 'Vetro'], ['tint', 'Colorato'], ['solid', 'Pieno'], ['clear', 'Trasparente']]));
       h += this.row('Onde', this.seg('wave', [['deck', 'Colore deck'], ['rgb', 'Frequenze'], ['mono', 'Bianche']]), s.wave === 'rgb' ? 'Rosso bassi, verde medi, blu alti' : '');
-      h += this.row('Layout', this.seg('layout', [['standard', 'Standard'], ['compact', 'Compatto'], ['nowaves', 'Senza onde in alto']]));
+      if (!Phone.on) h += this.row('Layout', this.seg('layout', [['standard', 'Standard'], ['compact', 'Compatto'], ['nowaves', 'Senza onde in alto']]));
       h += this.row('Righe della libreria', this.seg('density', [['comfort', 'Comoda'], ['compact', 'Fitta']]));
       h += this.row('Animazioni', this.seg('motion', [['full', 'Complete'], ['reduced', 'Ridotte']]), 'Ridotte sui PC lenti');
     } else if (this.sec === 'logo') {
