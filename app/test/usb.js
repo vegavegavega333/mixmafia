@@ -12,7 +12,7 @@ await p.evaluate(()=>window.__usbCb([{root:'/tmp/usb/MIXKEY',name:'MIXKEY'}]));
 await p.waitForFunction(()=>__dj.Usb.dev&&!__dj.Usb.busy,{timeout:30000});await sleep(500);
 console.log(await p.evaluate(()=>JSON.stringify({box:document.querySelector('#usbBox').textContent,tracks:__dj.lib.tracks.map(t=>[t.name,t.usb,t.title,t.artist,t.hot,t.cue,t.grid&&Math.round(t.grid.bpm*10)/10]),pl:__dj.Playlists.list.map(x=>[x.name,x.src,x.keys.map(k=>k.split('|')[0]+(k.startsWith('rb-missing')?'?':''))]),toast:document.querySelector('.toast').textContent})));
 await p.waitForFunction(()=>__dj.lib.tracks.every(t=>t.a),{timeout:120000});
-await p.evaluate(()=>{document.querySelector('[data-lv="usb"]').click()});await sleep(300);
+await p.evaluate(()=>{document.querySelector('[data-lv^="usb:"]').click()});await sleep(300);
 console.log('vista usb righe',await p.evaluate(()=>document.querySelectorAll('#libBody tr, tbody tr.trk').length));
 await p.evaluate(async()=>{await __dj.decks.A.load(__dj.lib.tracks.find(t=>t.name==='t2.wav'),{force:true});__dj.decks.A.play()});await sleep(1500);
 console.log('deck',await p.evaluate(()=>JSON.stringify({t:__dj.decks.A.track.name,playing:__dj.decks.A.playing,pos:__dj.decks.A.pos,cue:__dj.decks.A.cue,bpm:__dj.decks.A.a.bpm,imp:__dj.decks.A.a.imported})));

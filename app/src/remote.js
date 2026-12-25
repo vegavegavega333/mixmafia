@@ -150,7 +150,7 @@ const Remote = {
     return st;
   },
   state() {
-    return { decks: [this.deck(decks.A), this.deck(decks.B)], am: this.amState(), q: Automix.queue.slice(0, 40).map(linkTrack), master: +(+$('#master').value).toFixed(3), lib: lib.tracks.length, name: Profile.get().name };
+    return { decks: [this.deck(decks.A), this.deck(decks.B)], am: this.amState(), q: Automix.queue.slice(0, 40).map(linkTrack), master: +(+$('#master').value).toFixed(3), lib: Usb.pool().length, name: Profile.get().name };
   },
   push(force) {
     if (!this.C || !this.phones.length || !ctx) return;
@@ -191,7 +191,7 @@ const Remote = {
   find(q, n = 40) {
     const w = String(q || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter(Boolean);
     const cur = (Automix.lead && Automix.lead.track) || (decks.A.playing ? decks.A.track : decks.B.playing ? decks.B.track : null);
-    let list = lib.tracks;
+    let list = Usb.pool();
     if (w.length) list = list.filter((t) => { const s = (t.title + ' ' + t.artist).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); return w.every((x) => s.includes(x)); });
     else if (cur && cur.a) {
       const used = new Set([...Automix.played, ...Automix.queue.map((t) => t.id), decks.A.track && decks.A.track.id, decks.B.track && decks.B.track.id]);
