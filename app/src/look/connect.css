@@ -1,7 +1,7 @@
 
 /* ---------- Collega: tre sezioni richiudibili, un solo scorrimento ---------- */
 .sidepanel #tab-connect{gap:0;padding-top:12px;container:collega/size}
-.cn-me{padding-bottom:12px}.cn-me .mm-av.lg{display:inline-grid}/* .lg da sola è nascosta nei pannelli stretti */
+.cn-me{padding:2px 0 14px}.cn-me .mm-av.lg{display:inline-grid}/* .lg da sola è nascosta nei pannelli stretti */
 .cn-fold{flex:none;position:relative;border-top:1px solid var(--line);background:var(--panel)}
 /* mentre si apre sta sopra: le altre le escono da sotto, niente si sovrappone */
 .cn-fold.opening{z-index:2}
@@ -94,3 +94,4 @@
   .cn-fold>summary{min-height:50px}.cn-me{padding-bottom:8px}
 }
 @media (prefers-reduced-motion:reduce){.cn-in,.cs-list,.mg-t b,.ck.ask .mv{animation:none!important}}
+.cn-fold:first-child{border-top:0}

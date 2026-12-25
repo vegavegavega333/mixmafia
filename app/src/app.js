@@ -1242,7 +1242,7 @@ function setLibView(v) {
   if (p) { if (Playlists.editable(p)) Playlists.active = p.id; Analyzer.bump(Playlists.tracks(p)); Playlists.wakeView(p); }
   let b = null; $$('#sideNav [data-lv]').forEach(x => { const on = x.dataset.lv === v; x.classList.toggle('on', on); if (on) b = x; });
   if (b && b.hasAttribute('aria-expanded')) Playlists.renderSide();
-  $('#libViewLabel').textContent = p ? '' : b ? (b.querySelector('.nm,.tnm') || b).textContent : '';
+  $('#libViewLabel').textContent = p ? '' : b ? b.classList.contains('lvd') ? b.title : (b.querySelector('.nm,.tnm') || b).textContent : '';
   renderLibrary(); updateLibHeader();
 }
 
@@ -1700,11 +1700,18 @@ function libFiltered() {
   if (k === 'idx' && lib.pos) return arr; // playlist del socio: nel suo ordine
   return sortTracks(arr, k, dir);
 }
-const ANA_SORT = new Set(['bpm', 'key', 'energy', 'dur']);
+const ANA_SORT = new Set(['bpm', 'key', 'genre', 'dur']);
+// genere da mostrare: quello scritto nel file; se manca, quello che l'Automix sente dal ritmo (own = false, più tenue)
+const GENRE_NAMES = { club: 'House', reggaeton: 'Reggaeton', rap: 'Rap', trap: 'Trap' };
+function genreView(t) {
+  const own = (t.genre || '').split('; ')[0].trim(); if (own) return { name: own, own: true };
+  const g = t.a && GENRE_NAMES[Automix.genreOf(t.a, t)]; return g ? { name: g, own: false } : null;
+}
+function genreHtml(t) { const g = genreView(t); return g ? `<span class="gen${g.own ? '' : ' est'}" title="${escapeHtml(g.name)}${g.own ? '' : ', stimato dal ritmo'}">${escapeHtml(g.name)}</span>` : ''; }
 const AZ = new Intl.Collator('it', { numeric: true, sensitivity: 'base' });
 // chi non ha ancora il valore (analisi in corso, artista vuoto) resta in fondo in tutti e due i sensi
 function sortTracks(arr, k, dir) {
-  const val = (t) => k === 'idx' ? Math.abs(t.id) : k === 'title' ? t.title.trim() : k === 'artist' ? t.artist.trim() : !rowData(t) ? null : k === 'bpm' ? trackBpm(t) : k === 'key' ? rowData(t).key.camelotNum * 2 + (rowData(t).key.camelotLetter === 'B' ? 1 : 0) : k === 'energy' ? rowData(t).energy : rowData(t).duration;
+  const val = (t) => k === 'idx' ? Math.abs(t.id) : k === 'title' ? t.title.trim() : k === 'artist' ? t.artist.trim() : k === 'genre' ? (genreView(t) || {}).name : !rowData(t) ? null : k === 'bpm' ? trackBpm(t) : k === 'key' ? rowData(t).key.camelotNum * 2 + (rowData(t).key.camelotLetter === 'B' ? 1 : 0) : rowData(t).duration;
   const m = new Map(arr.map(t => [t, val(t)])), no = (v) => v == null || v === '';
   return arr.sort((x, y) => { const a = m.get(x), b = m.get(y); if (no(a) || no(b)) return no(a) - no(b); return (typeof a === 'string' ? AZ.compare(a, b) : a - b) * dir; });
 }
@@ -1742,7 +1749,7 @@ function rowHtml(t) {
   const st = t.peer && Jam.joined && !Jam.inShelf() ? `<span class="status mate">${escapeHtml(Jam.mate)}</span>` : t.status === 'pronto' ? '' : `<span class="status ${t.status === 'errore' ? 'err' : ''}">${t.status}</span>`;
   return `<td class="num">${lib.pos && lib.pos.get(t.id) || Math.abs(t.id)}</td><td title="${escapeHtml(t.name)}">${covHtml(t)}${escapeHtml(t.title)} ${st}</td><td>${escapeHtml(t.artist)}</td>` +
     `<td class="num">${a ? trackBpm(t).toFixed(1) : '--'}</td><td>${a ? keyChip(a.key.camelotNum, a.key.camelotLetter) : '--'}</td>` +
-    `<td class="num">${a ? `<span class="en" style="--e:${a.energy}">${a.energy}<i></i></span>` : '--'}</td><td class="num">${a ? fmtDur(a.duration) : '--'}</td>` +
+    `<td>${genreHtml(t)}</td><td class="num">${a ? fmtDur(a.duration) : '--'}</td>` +
     `<td class="act"><div class="rowact"><button data-act="A">A</button> <button data-act="B">B</button> <button data-act="Q" title="Aggiungi alla scaletta Automix">+Q</button> <button data-act="M" title="Mostra con quali brani si abbina meglio (BPM e tonalità)" aria-label="Abbina"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/></svg></button> ${Playlists.editable(Playlists.atView(lib.view)) ? '<button data-act="up" title="Sposta su">↑</button> <button data-act="down" title="Sposta giù">↓</button> <button data-act="PX" title="Togli dalla playlist">−</button>' : '<button data-act="P" title="Aggiungi alla playlist attiva (o trascina il brano su una playlist)">+P</button> <button data-act="X" title="Togli dalla libreria">✕</button>'}</div></td>`;
 }
 // Righe della tabella: con liste lunghe stanno nella pagina solo quelle vicine a quelle visibili, il resto è spazio vuoto sopra e sotto.
@@ -1906,7 +1913,7 @@ const Info = {
       <div class="inum"><div><b>${a.bpm.toFixed(2)}</b><span>BPM</span></div><div>${keyChip(a.key.camelotNum, a.key.camelotLetter)}<span>${a.key.name}</span></div></div>
       <div class="seg am-seg imul"><button data-mult="0.5" title="Dimezza il BPM">÷2</button><button data-mult="1" title="Torna al BPM dell'analisi">Originale</button><button data-mult="2" title="Raddoppia il BPM">×2</button></div>
       <div class="istr" title="Struttura del brano a blocchi di 8 battute. Colorati: con i bassi pieni">${ph}</div>
-      ${row('Energia', a.energy + '/10')}${row('Intro', 'fino alla battuta ' + (Math.floor(a.introEnd / 4) + 1))}${row('Outro', 'dalla battuta ' + (Math.floor(a.outroStart / 4) + 1))}${row('Primo beat', `${a.firstBeat.toFixed(3)} s, downbeat sul ${a.barOffset + 1}`)}${row('Tonalità sicura al', Math.round(a.key.confidence * 100) + '%')}${row('File', escapeHtml(t.name))}`;
+      ${row('Genere', genreHtml(t) || '--')}${row('Intro', 'fino alla battuta ' + (Math.floor(a.introEnd / 4) + 1))}${row('Outro', 'dalla battuta ' + (Math.floor(a.outroStart / 4) + 1))}${row('Primo beat', `${a.firstBeat.toFixed(3)} s, downbeat sul ${a.barOffset + 1}`)}${row('Tonalità sicura al', Math.round(a.key.confidence * 100) + '%')}${row('File', escapeHtml(t.name))}`;
     AutomixUI.covers(el);
   }
 };
@@ -3453,23 +3460,22 @@ const Settings = {
       h += this.row('Layout', this.seg('layout', [['standard', 'Standard'], ['compact', 'Compatto'], ['nowaves', 'Senza onde in alto']]));
       h += this.row('Righe della libreria', this.seg('density', [['comfort', 'Comoda'], ['compact', 'Fitta']]));
       h += this.row('Animazioni', this.seg('motion', [['full', 'Complete'], ['reduced', 'Ridotte']]), 'Ridotte sui PC lenti');
-      h += this.row('Consigli', `<label class="toggle"><input type="checkbox" id="stCoach" ${Coach.on ? 'checked' : ''}><span class="sw"></span></label>`, 'Illumina il comando che ci starebbe adesso');
     } else if (this.sec === 'logo') {
       h += `<h3>Logo</h3><div class="st-sub">Simbolo a sinistra</div><div class="st-logos">${LOGO_DEFS.map(l => `<button class="st-logo ${s.logo === l.id ? 'on' : ''}" data-logo="${l.id}">${l.svg}<span>${l.name}</span></button>`).join('')}</div>`;
       h += `<div class="st-sub">Scritta al centro</div><div class="st-words">${WORDMARKS.map(w => `<button class="st-word ${s.word === w.id ? 'on' : ''}" data-word="${w.id}"><span class="brandname-demo wm-${w.id}">${w.text}</span><small>${w.name}</small></button>`).join('')}</div>`;
     } else if (this.sec === 'fx') {
-      h += `<h3>Switch</h3><div class="st-hint">Quelli spenti spariscono dalla scheda Switch e l'Automix non li sceglie.</div>
+      h += `<h3>Switch</h3>`;
+      h += this.row('Il tuo stile', `<label class="toggle"><input type="checkbox" id="stLearn" ${SetMemory.on ? 'checked' : ''}><span class="sw"></span><span style="white-space:nowrap">${SetMemory.sum() || 'Ancora niente'}</span></label><button id="stLearnExp" title="Salva un file con i dettagli dei tuoi mix a mano">Esporta</button>`, 'L\'Automix impara dai cuori, dai pollici giù e dai tuoi mix a mano' + (Taste.top().length ? '. Ti piacciono: ' + Taste.top().join(', ') : ''));
+      h += `<div class="st-sub">Quali usare</div><div class="st-hint">Quelli spenti spariscono dalla scheda Switch e l'Automix non li sceglie.</div>
         <div class="st-actions"><button data-fxall="1">Tutti</button><button data-fxall="blend">Solo fusi</button><button data-fxall="fx">Solo a effetto</button></div>` +
         [['blend', 'Fusi'], ['fx', 'A effetto']].map(([k, t]) => `<div class="st-sub">${t}</div><div class="st-fx">${FX.filter(f => f.kind === k).map(f => `<label class="st-fxi toggle" title="${f.desc}">${AutomixUI.fxGlyph(f.id)}<b>${f.name}</b><input type="checkbox" data-fxon="${f.id}" ${s.fxOff.includes(f.id) ? '' : 'checked'}><span class="sw"></span></label>`).join('')}</div>`).join('');
     } else if (this.sec === 'live') {
       h += `<h3>Set</h3>`;
       h += this.row('Protezione del set', `<label class="toggle"><input type="checkbox" id="stGuard" ${s.guard !== false ? 'checked' : ''}><span class="sw"></span></label>`, 'Sul deck in onda CUE e caricamento aspettano la pausa. In Automix il crossfader resta al centro');
       h += this.row('Eco sui tagli secchi', `<label class="toggle"><input type="checkbox" id="stCutEcho" ${s.cutEcho !== false ? 'checked' : ''}><span class="sw"></span></label>`, 'Se passi di colpo da un deck all\'altro, una coda a tempo copre il vuoto');
+      h += this.row('Consigli', `<label class="toggle"><input type="checkbox" id="stCoach" ${Coach.on ? 'checked' : ''}><span class="sw"></span></label>`, 'Illumina il comando che ci starebbe adesso');
       const rg = $('#bpmRange'); h += this.row('Intervallo BPM', `<div class="seg am-seg st-seg" data-k="bpm">${[...rg.options].sort((x, y) => x.value - y.value).map(o => `<button data-v="${o.value}" class="${o.value === rg.value ? 'on' : ''}">${o.textContent}</button>`).join('')}</div>`, 'Per la drum & bass 88–176. Se lo cambi, i brani si rianalizzano');
-    } else if (this.sec === 'rec') {
-      h += `<h3>Registrazione</h3>`;
-      h += `<div class="st-hint">Il mix si scrive sul disco mentre suoni. Se l'app si chiude all'improvviso, alla riapertura puoi salvare quello che c'era.</div>`;
-      h += this.row('Formato', this.seg('rec', [['wav', 'WAV'], ['small', 'Compatto']]), 'WAV: qualità piena, circa 600 MB all\'ora. Compatto: circa 115 MB all\'ora');
+      h += this.row('Registrazione', this.seg('rec', [['wav', 'WAV'], ['small', 'Compatto']]), 'WAV circa 600 MB all\'ora, Compatto circa 115. Si salva mentre suoni: se l\'app si chiude, alla riapertura il mix c\'è');
     } else if (this.sec === 'account') {
       const st = window.MixMafiaLicense ? MixMafiaLicense.state : { tier: PLAN.tier };
       const L = window.MixMafiaLicense;
@@ -3477,7 +3483,6 @@ const Settings = {
       if (L && !L.linked) h += this.row('Accesso', `<button data-pf="link">Collega account</button>`, 'Così il profilo ti segue su ogni computer');
       h += this.row('Piano', `<span class="st-plan ${st.tier === 'free' ? '' : 'pro'}">${st.tier === 'free' ? 'Free' : 'Pro'}${st.license && st.license.until ? ' · fino al ' + new Date(st.license.until * 1000).toLocaleDateString('it-IT') : ''}</span>${L && L.linked ? '<button class="ghost" data-pf="bill">Fatturazione</button>' : ''}`);
       h += this.row('Codice', `<div class="st-code"><input id="stCode" placeholder="Inserisci codice" autocomplete="off" spellcheck="false" maxlength="40"><button class="primary" id="stCodeGo">Attiva</button></div><div class="st-msg" id="stCodeMsg"></div>`, 'Hai ricevuto un codice? Attiva qui il Pro');
-      h += this.row('Il tuo stile', `<label class="toggle"><input type="checkbox" id="stLearn" ${SetMemory.on ? 'checked' : ''}><span class="sw"></span><span style="white-space:nowrap">${SetMemory.sum() || 'Ancora niente'}</span></label><button id="stLearnExp" title="Salva un file con i dettagli dei tuoi mix a mano">Esporta</button>`, 'L\'Automix impara dai cuori, dai pollici giù e dai tuoi mix a mano' + (Taste.top().length ? '. Ti piacciono: ' + Taste.top().join(', ') : ''));
       if (VoteSync.lic) h += this.row('Copia dei voti', `<label class="toggle"><input type="checkbox" id="stVoteOn" ${VoteSync.on ? 'checked' : ''}><span class="sw"></span><span id="stVotes">${VoteSync.text()}</span></label>`, 'Il tuo stile su ogni computer, e ci aiuta a migliorare gli switch. Spenta, la copia si cancella');
       h += '</div>';
     }
@@ -3625,13 +3630,14 @@ const SegInd = {
     }
   }
 };
-let zoomSec = 8;
+let zoomSec = clamp(+localStorage.getItem('mmZoom') || 8, 2, 40);
 // battute sull'onda, su tutta l'altezza: beat sottile, inizio battuta (ogni 4) netto, inizio frase (ogni 32) più spesso.
 // I tratti pieni in alto e in basso si leggono anche dove l'onda è chiara. Con lo zoom largo i beat troppo fitti
 // spariscono e restano battute e frasi. Solo rettangoli: a ogni fotogramma non costa quasi nulla.
+const WAVE_FONT = '"Archivo MM","Segoe UI",sans-serif';
 function drawGrid(g, W, H, a, t0, pxPerSec) {
   const u = devicePixelRatio, beatPx = a.beatLen * pxPerSec / u, every = beatPx >= 18 ? 1 : beatPx * 4 >= 9 ? 4 : 32;
-  const kB = Math.floor(gBeatOf(a, t0 + W / pxPerSec));
+  const kB = Math.floor(gBeatOf(a, t0 + W / pxPerSec)), num = !Phone.on && H >= 38 * u; if (num) { g.font = `700 ${12.5 * u}px ${WAVE_FONT}`; g.fontStretch = 'condensed'; }
   for (let k = Math.ceil(gBeatOf(a, t0)); k <= kB; k++) {
     const phrase = ((k - a.phraseOffset) % 32 + 32) % 32 === 0, bar = phrase || ((k - a.barOffset) % 4 + 4) % 4 === 0;
     if (every > 1 && !(every === 4 ? bar : phrase)) continue;
@@ -3639,6 +3645,8 @@ function drawGrid(g, W, H, a, t0, pxPerSec) {
     if (bar) { g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(x - w / 2 - u, 0, w + 2 * u, H); } // bordo scuro: stacca dalla cassa
     g.fillStyle = phrase ? 'rgba(255,255,255,.7)' : bar ? 'rgba(255,255,255,.42)' : 'rgba(255,255,255,.22)'; g.fillRect(x - w / 2, 0, w, H);
     g.fillStyle = bar ? '#fff' : 'rgba(255,255,255,.6)'; g.fillRect(x - w / 2, 0, w, t); g.fillRect(x - w / 2, H - t, w, t);
+    // a ogni frase il numero della battuta: si vede a colpo d'occhio se le frasi dei due brani partono insieme
+    if (phrase && num && k > a.barOffset) { const s = String(Math.round((k - a.barOffset) / 4) + 1), tw = g.measureText(s).width; g.fillStyle = 'rgba(8,9,12,.78)'; g.fillRect(x + w / 2, 0, tw + 9 * u, 16 * u); g.fillStyle = '#fff'; g.fillText(s, x + w / 2 + 4.5 * u, 12.5 * u); }
   }
 }
 // sz: misure tenute da un osservatore. Leggerle dalla pagina qui, a ogni fotogramma, la costringe a rimisurarsi
@@ -3649,7 +3657,7 @@ function drawZoom(d, cv, sz) {
   const W = cw, H = ch, g = cv._g || (cv._g = cv.getContext('2d'));
   g.clearRect(0, 0, W, H);
   const col = WAVE_PAL[d.id][1];
-  if (!d.buffer) { if (Phone.on) return; g.fillStyle = '#848b9b'; g.font = `${12 * devicePixelRatio}px sans-serif`; g.fillText('Deck ' + d.id + ': vuoto', 12, H / 2 + 4); return; }
+  if (!d.buffer) { if (Phone.on) return; g.fillStyle = '#848b9b'; g.font = `600 ${13 * devicePixelRatio}px ${WAVE_FONT}`; g.fillText('Deck ' + d.id + ': vuoto', 12, H / 2 + 4); return; }
   const p = d.pos, span = zoomSec * d.rate, t0 = p - span / 2, pxPerSec = W / span;
   if (d.a && d.a.wave) {
     // la forma d'onda si disegna una volta sola a pezzi (tile) e poi si sposta: sui PC lenti ridisegnare migliaia
@@ -3686,11 +3694,12 @@ function drawZoom(d, cv, sz) {
     if (Automix.on && Automix.plan && Automix.lead === d) {
       const x = (d.posOfBeat(Automix.plan.m) - t0) * pxPerSec, x2 = (d.posOfBeat(Automix.plan.m + Automix.plan.L) - t0) * pxPerSec;
       g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(x, 0, Math.max(2, x2 - x), H);
-      g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(x, 0, 1.5 * devicePixelRatio, H); g.font = `600 ${10 * devicePixelRatio}px -apple-system,system-ui,sans-serif`; g.fillText('Mix', x + 5 * devicePixelRatio, H - 6 * devicePixelRatio);
+      g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(x, 0, 1.5 * devicePixelRatio, H); g.font = `700 ${12.5 * devicePixelRatio}px ${WAVE_FONT}`; g.fillText('Mix', x + 5 * devicePixelRatio, H - 6 * devicePixelRatio);
     }
-  } else { g.fillStyle = '#848b9b'; g.font = `${12 * devicePixelRatio}px sans-serif`; g.fillText('Analisi in corso…', 12, H / 2 + 4); }
+  } else { g.fillStyle = '#848b9b'; g.font = `600 ${13 * devicePixelRatio}px ${WAVE_FONT}`; g.fillText('Analisi in corso…', 12, H / 2 + 4); }
   if (d.loop) { g.fillStyle = 'rgba(255,204,77,.18)'; g.fillRect((d.loop.start - t0) * pxPerSec, 0, (d.loop.end - d.loop.start) * pxPerSec, H); }
   const cx = (d.cue - t0) * pxPerSec; g.fillStyle = '#ffcc4d'; g.fillRect(cx - 1, 0, 2, H * 0.3);
+  g.font = `700 ${12.5 * devicePixelRatio}px ${WAVE_FONT}`;
   d.hot.forEach((h, i) => { if (h != null) { const x = (h - t0) * pxPerSec; g.fillStyle = HOT_COLORS[i]; g.fillRect(x - 1, 0, 3, H); g.fillText(String(i + 1), x + 4, H - 6); } });
   // testina: linea bianca con alone (strisce trasparenti: shadowBlur a ogni fotogramma costa molto di più)
   g.fillStyle = col; for (const [r, al] of [[7, 0.08], [4.5, 0.12], [2.5, 0.2]]) { g.globalAlpha = al; g.fillRect(W / 2 - r * devicePixelRatio, 0, 2 * r * devicePixelRatio, H); }
@@ -4306,8 +4315,11 @@ function init() {
   $('#amAuto').addEventListener('change', (e) => { if (e.target.checked) SetPath.sync(); else SetPath.strip(); });
   $('#amState').addEventListener('click', (e) => { const b = e.target.closest('[data-ent]'); if (b) setNextEntry(b.dataset.ent); });
   $('#queue').addEventListener('click', (e) => { if (e.target.dataset.qe != null) { const t = Automix.queue[+e.target.dataset.qe]; t.entry = nextEntry(t.entry); Automix.renderQueue(); return; } const qa = e.target.dataset.qa, i = +e.target.dataset.i; if (qa === 'up' || qa === 'down') AutomixUI.held = Automix.queue[i].id; if (qa === 'up') Automix.move(i, -1); if (qa === 'down') Automix.move(i, 1); if (qa === 'rm') Automix.remove(i); });
-  $('#zoomIn').onclick = () => { zoomSec = Math.max(2, zoomSec / 1.5); };
-  $('#zoomOut').onclick = () => { zoomSec = Math.min(40, zoomSec * 1.5); };
+  const zoom = (f) => { zoomSec = clamp(zoomSec * f, 2, 40); try { localStorage.setItem('mmZoom', zoomSec.toFixed(2)); } catch (e) { } };
+  $('#zoomIn').onclick = () => zoom(1 / 1.5);
+  { let acc = 0; $('#waves').addEventListener('wheel', (e) => { e.preventDefault(); acc += e.deltaY * (e.deltaMode ? 30 : 1); if (Math.abs(acc) >= 30) { zoom(acc > 0 ? 1.25 : 0.8); acc = 0; } }, { passive: false }); }
+  $('#zoomOut').onclick = () => zoom(1.5);
+  $('#lvMatch').onclick = () => setLibView(decks.B.playing && !decks.A.playing ? 'B' : 'A');
   $('#rec').onclick = () => Rec.toggle(); Rec.init();
   $('#helpBtn').onclick = () => Settings.open('help');
   Votes.load().then(() => SetMemory.render()); SetMemory.load(); $('#amLearn').checked = SetMemory.on; $('#amLearn').onchange = (e) => { SetMemory.on = e.target.checked; localStorage.setItem('mmLearn', SetMemory.on ? '1' : '0'); };

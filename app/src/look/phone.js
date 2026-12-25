@@ -178,7 +178,7 @@ this.btn.title = 'Apri il menu'; this.btn.setAttribute('aria-label', 'Apri il me
   // Automix su due colonne: comandi a sinistra, coda a destra
   automix() {
     const T = $('#tab-automix'), l = document.createElement('div'), r = document.createElement('div'); l.className = 'ph-l'; r.className = 'ph-r';
-    let into = l; for (const n of [...T.childNodes]) { if (n.classList && n.classList.contains('am-qh')) into = r; into.append(n); } T.append(l, r);
+    let into = l; for (const n of [...T.childNodes]) { if (n.classList && n.classList.contains('am-qh')) into = r; into.append(n); } T.append(l, r); $('#amMore').open = true; // qui la coda ha la sua colonna: le regolazioni restano aperte
   },
   // Con un dito già giù il browser non manda il "clic" del secondo: play sul deck B mentre si tiene il fader non partirebbe.
   // Qui il clic lo facciamo noi: subito al tocco per ciò che va a tempo, al rilascio per il resto.
