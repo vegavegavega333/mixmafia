@@ -22,7 +22,7 @@ export async function api(path, data) {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...(s ? { authorization: 'Bearer ' + s.access_token } : {}) },
     body: JSON.stringify(data || {}),
-  });
+  }).catch(() => { throw new Error('Non riesco a collegarmi. Controlla la connessione e riprova.'); });   // senza rete il browser risponde in inglese
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error || 'Errore ' + r.status), { status: r.status });
   return j;

@@ -56,7 +56,7 @@ const { chromium } = require('playwright'), path = require('path');
   });
   ok('BPM originale raggiunto prima del drop', bk.drop.drop && bk.rate === 1 && bk.beat < bk.drop.beat && bk.beat > bk.drop.beat - 2, bk); ok('salita graduale e altro deck ancora a tempo', bk.step < 0.003 && Math.abs(bk.f1 - bk.f0) < 0.01);
   // --- effetti ---
-  const fx = await p.evaluate(async () => { B.pause(); A.buffer = sine; A.play(null, 30); const f = H.S.A.fx, out = []; for (let i = 0; i < 7; i++) { H.setFx(A, i); f.amt = 0.8; f.start(); await wait(250); recStart(); await wait(350); const x = recEnd(); f.stop(); out.push([f.sel, x.max, x.jump]); await wait(60); } await wait(300); recStart(); await wait(150); return { out }; });
+  const fx = await p.evaluate(async () => { B.pause(); A.buffer = sine; A.play(null, 30); const f = H.S.A.fx, out = []; for (let i = 0; i < 16; i++) { H.setFx(A, i); f.amt = 0.8; f.start(); await wait(250); recStart(); await wait(350); const x = recEnd(); f.stop(); out.push([f.sel, x.max, x.jump]); await wait(60); } await wait(300); recStart(); await wait(150); return { out }; });
   ok('ogni effetto suona senza saturare', fx.out.every(x => x[1] > 0.08 && x[1] < 1.6), fx.out);
   const tail = await p.evaluate(async () => { A.pause(); await wait(9500); recStart(); await wait(300); const q = recEnd(); A.play(null, 30); await wait(200); recStart(); await wait(300); return { q, n: recEnd(), base }; });
   ok('spenti gli effetti il suono torna identico', tail.q.max < 0.003 && Math.abs(tail.n.max - tail.base.max) < 0.01, tail);

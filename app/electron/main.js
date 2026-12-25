@@ -4,6 +4,7 @@ const path = require('path');
 const { fileURLToPath } = require('url');
 const fs = require('fs');
 const os = require('os');
+const { execFile } = require('child_process');
 const SITE_HOSTS = ['mixmafia.vercel.app'];
 // aggiornamenti automatici dai Release GitHub: scarica in background e installa alla chiusura
 let autoUpdater = null;
@@ -79,7 +80,7 @@ function createWindow() {
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 // ---------- chiavette: come sulle console, si vedono appena inserite ----------
 // Si considerano solo le unità con "Engine Library" o "PIONEER" e si leggono soltanto, mai scritte.
-let drives = [], picked = null;
+let drives = [], picked = [];
 function candidates() {
   if (process.platform === 'win32') { const out = []; for (let c = 68; c <= 90; c++) out.push(String.fromCharCode(c) + ':\\'); return out; }
   const dirs = process.platform === 'darwin' ? ['/Volumes'] : ['/media/' + os.userInfo().username, '/run/media/' + os.userInfo().username, '/media', '/mnt'];
@@ -87,21 +88,42 @@ function candidates() {
   for (const d of dirs) { try { for (const n of fs.readdirSync(d)) out.push(path.join(d, n)); } catch { } }
   return out;
 }
-const driveName = (r) => path.basename(r) || r.replace(/[\\/:]+$/, '');
+// Windows: la radice "E:\\" non ha un nome. Si chiede l'etichetta dell'unità (con due chiavette D ed E non dicono quale è quale) e la
+// si tiene finché l'unità resta collegata; se non arriva resta la lettera. Comando fisso, senza niente che venga da fuori.
+const letterOf = (r) => (path.basename(r) ? '' : r.replace(/[\\/:]+$/, ''));
+const labels = new Map();
+function readLabels() {
+  return new Promise((done) => {
+    const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const cmd = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; [IO.DriveInfo]::GetDrives() | ? { $_.IsReady } | % { $_.Name + '|' + $_.VolumeLabel }";
+    execFile(exe, ['-NoProfile', '-NonInteractive', '-Command', cmd], { timeout: 6000, windowsHide: true }, (err, out) => {
+      const m = new Map(); if (!err) for (const l of String(out).split(/\r?\n/)) { const i = l.indexOf('|'); if (i > 0) m.set(l.slice(0, i).toUpperCase(), l.slice(i + 1).trim()); }
+      done(m);
+    });
+  });
+}
+async function nameDrives(list) {
+  for (const r of labels.keys()) if (!list.some((d) => d.root === r)) labels.delete(r);
+  if (process.platform === 'win32' && list.some((d) => letterOf(d.root) && !labels.has(d.root))) {
+    const m = await readLabels(); for (const d of list) if (letterOf(d.root) && !labels.has(d.root)) labels.set(d.root, m.get(d.root.toUpperCase()) || '');
+  }
+  for (const d of list) { d.letter = letterOf(d.root); d.name = labels.get(d.root) || path.basename(d.root) || d.letter; }
+  return list;
+}
 // Asincrona: un disco lento, addormentato o di rete non deve bloccare la finestra (prima si aspettavano tutti prima di aprirla).
 const exists = (p) => fs.promises.access(p).then(() => true, () => false);
 async function scanDrives() {
   const list = [];
-  // cartella o chiavetta scelta a mano: resta finché esiste
-  const was = picked; if (was && !(await exists(was)) && picked === was) picked = null;
+  // cartelle o chiavette scelte a mano: restano finché esistono
+  for (const p of picked.slice()) if (!(await exists(p))) picked = picked.filter((x) => x !== p);
   await Promise.all(candidates().map(async (r) => {
     if (!(await exists(r))) return;
     const [engine, pioneer, serato] = await Promise.all([exists(path.join(r, 'Engine Library', 'Database2', 'm.db')), exists(path.join(r, 'PIONEER', 'rekordbox', 'export.pdb')), exists(path.join(r, '_Serato_', 'Subcrates'))]);
-    if (engine || pioneer || serato) list.push({ root: r, name: driveName(r), engine, pioneer, serato });
+    if (engine || pioneer || serato) list.push({ root: r, engine, pioneer, serato });
   }));
   list.sort((a, b) => (a.root < b.root ? -1 : 1));
-  if (picked && !list.some(d => d.root === picked)) list.unshift({ root: picked, name: driveName(picked) });
-  return list;
+  for (const p of picked) if (!list.some(d => d.root === p)) list.push({ root: p });
+  return nameDrives(list);
 }
 function assertLocal(e) { if (!isLocal(e.sender)) throw new Error('accesso negato'); }
 function inside(root, rel) {
@@ -124,8 +146,8 @@ ipcMain.handle('usb:pick', async (e) => {
   assertLocal(e);
   const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: 'Scegli la chiavetta o la cartella con i brani', properties: ['openDirectory'] });
   if (r.canceled || !r.filePaths[0]) return null;
-  await polling; picked = r.filePaths[0]; await pollDrives(true);
-  return drives.find(d => d.root === picked);
+  const root = r.filePaths[0]; await polling; if (!picked.includes(root)) picked.push(root); await pollDrives(true);
+  return drives.find(d => d.root === root);
 });
 ipcMain.handle('usb:list', async (e, root, rel) => {
   assertLocal(e);

@@ -4,7 +4,7 @@
 // Un voto conta tutto dove i BPM sono distanti uguale e il genere è lo stesso, meno altrove. Senza voti tutto resta com'era.
 // Segue l'interruttore "Il tuo stile". Va tutto in locale: funziona anche senza account e senza rete.
 const Taste = {
-  _t: null, _k: '', LIKED: 2.5, // LIKED: almeno due cuori nella stessa situazione
+  _t: null, _k: '', _id: null, _n: -1, LIKED: 2.5, // LIKED: almeno due cuori nella stessa situazione
   get on() { return SetMemory.on; },
   // di ogni voto resta la situazione: distanza di BPM e genere di chi usciva. I pollici giù dati prima di segnarla la prendono dallo storico
   feat(how) { return how && typeof how.diff === 'number' ? { d: +how.diff.toFixed(3), g: how.g || null } : null; },
@@ -14,15 +14,21 @@ const Taste = {
     for (const [a, m] of Votes.from) for (const [b, r] of m) if (VoteSync.mine(r)) for (const st of Object.keys(r.s)) {
       if (!fxById(st)) continue; // set vecchi, senza tipo
       let f = r.f && r.f[st]; if (!f) { f = this.feat(r.how && r.how.style === st ? r.how : (H = H || VoteSync.past().H).get([a, b, st].join('\n'))); if (f) (r.f = r.f || {})[st] = f; }
-      L.push({ st, v: r.s[st], b: f ? SetMemory.bucket(f.d) : null, g: f && f.g });
+      L.push({ st, v: r.s[st], b: f ? SetMemory.bucket(f.d) : null, g: f && f.g, a });
     }
     this._k = k; return (this._t = L);
+  },
+  // genere di chi usciva. Fino al 24/12/2026 anche il rap era segnato come reggaeton: se il brano è in libreria si guarda com'è adesso
+  genre(x) {
+    if (!Automix.freeBpm(x.g)) return x.g;
+    if (this._n !== lib.tracks.length) { this._n = lib.tracks.length; this._id = new Map(lib.tracks.map((t) => [Votes.id(t.key), t])); }
+    const t = this._id.get(x.a); return t && t.a ? Automix.genreOf(t.a, t) : x.g;
   },
   // quanto pesa un tipo: 1 = come sempre, sopra piace, sotto no. Un voto solo sposta poco, tanti d'accordo spostano molto, mai fino a zero
   w(st, diff, g) {
     if (!this.on || !Votes.from.size) return 1;
-    const bk = SetMemory.bucket(diff); let up = 0, dn = 0;
-    for (const x of this.list()) if (x.st === st) { const q = (x.b === bk ? 1 : x.b ? 0.35 : 0.5) * (x.g && x.g === g ? 1 : 0.7); if (x.v > 0) up += q; else dn += q; }
+    const bk = SetMemory.bucket(diff), fam = Automix.family(g); let up = 0, dn = 0;
+    for (const x of this.list()) if (x.st === st) { const q = (x.b === bk ? 1 : x.b ? 0.35 : 0.5) * (x.g && Automix.family(this.genre(x)) === fam ? 1 : 0.7); if (x.v > 0) up += q; else dn += q; }
     return clamp((1 + 0.9 * up) / (1 + 0.9 * dn), 0.12, 6);
   },
   // a sorte, ma pesata. Con pesi tutti uguali è la scelta di prima

@@ -121,9 +121,23 @@ class MMScratch extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor('mm-scratch', MMScratch);`;
+registerProcessor('mm-scratch', MMScratch);
+// Crush: meno campioni al secondo e meno bit, come i vecchi campionatori
+class MMCrush extends AudioWorkletProcessor {
+  constructor() { super(); this.h = 1; this.q = 2048; this.n = 0; this.y = [0, 0]; this.on = 1; this.port.onmessage = (e) => { if (e.data.end) this.on = 0; else { this.h = e.data.h; this.q = e.data.q; } }; }
+  process(ins, outs) {
+    const i = ins[0], o = outs[0]; if (!this.on) return false;
+    for (let k = 0; k < o[0].length; k++) { this.n++; if (this.n >= this.h) { this.n -= this.h; for (let c = 0; c < 2; c++) { const x = i[c] || i[0]; this.y[c] = x ? Math.round(x[k] * this.q) / this.q : 0; } } for (let c = 0; c < o.length; c++) o[c][k] = this.y[c]; }
+    return true;
+  }
+}
+registerProcessor('mm-crush', MMCrush);`;
 
-const HAND_FX = [['echo', 'Echo'], ['reverb', 'Riverbero'], ['flanger', 'Flanger'], ['phaser', 'Phaser'], ['gate', 'Gate'], ['wah', 'Wah'], ['crush', 'Crush']];
+// nomi come sulle console: quasi tutti dai manuali Denon (Prime 2 e Engine DJ), Dub Echo e Noise da Pioneer DJM. Gli id non cambiano mai: ci sono salvate sopra le regolazioni
+const HAND_FX = [['echo', 'Echo'], ['delay', 'Delay'], ['pingpong', 'Ping Pong'], ['dub', 'Dub Echo'], ['echoout', 'Echo Out'], ['reverb', 'Reverb'], ['hall', 'Hall'], ['rise', 'Reverb Rise'], ['flanger', 'Flanger'], ['phaser', 'Phaser'], ['wah', 'LFO Filter'], ['gate', 'Auto Gate'], ['crush', 'Crush'], ['revroll', 'Rev. Roll'], ['break', 'Beat Break'], ['noise', 'Noise']];
+const HAND_FX_OLD = ['echo', 'reverb', 'flanger', 'phaser', 'gate', 'wah', 'crush']; // fino alla 0.1.7x si salvava il numero e non l'id
+// Beat Break: quale mezzo beat della battuta suona in ognuno degli otto posti
+const BREAKS = [[0, 1, 0, 1, 4, 5, 4, 4], [0, 0, 2, 3, 0, 0, 6, 7], [0, 1, 2, 2, 4, 1, 6, 6], [0, 3, 2, 3, 4, 4, 4, 7]];
 const HAND_BEATS = [[0.25, '¼'], [0.5, '½'], [0.75, '¾'], [1, '1'], [2, '2'], [4, '4']];
 const HAND_LOOPS = [[0.5, '1/2'], [1, '1'], [2, '2'], [4, '4'], [8, '8'], [16, '16'], [32, '32']];
 const HAND_ROLLS = [[0.0625, '1/16'], [0.125, '1/8'], [0.25, '1/4'], [0.5, '1/2'], [1, '1'], [2, '2']];
@@ -144,21 +158,57 @@ class HandFx {
     const bi = (type, f, q) => { const b = N(c.createBiquadFilter()); b.type = type; b.frequency.value = f; b.Q.value = q == null ? 0.7 : q; return b; };
     const to = (p, v, tc) => p.setTargetAtTime(v, c.currentTime, tc || 0.015);
     const u = { id, inp, out, nodes, src, tail: 0.15, dry: () => 1, set: () => { }, lfo: null };
-    if (id === 'echo') {
-      const dl = N(c.createDelay(6)), fb = N(c.createGain()), hp = bi('highpass', 180), lp = bi('lowpass', 7000);
-      chain(inp, dl, hp, lp, out); chain(lp, fb, dl); u.tail = 9; dl.delayTime.value = clamp(this.beatSec() * this.beat, 0.03, 5.9);
-      u.set = (a) => { to(out.gain, 0.35 + a * 0.6); to(fb.gain, 0.3 + a * 0.5); to(dl.delayTime, clamp(this.beatSec() * this.beat, 0.03, 5.9), 0.05); };
+    const time = (m = 1) => clamp(this.beatSec() * this.beat * m, 0.03, 5.9), soft = () => { const w = N(c.createWaveShaper()), cu = new Float32Array(1025); for (let i = 0; i < 1025; i++) cu[i] = Math.tanh((i / 512 - 1) * 1.6) / 1.6; w.curve = cu; return w; }; // satura piano: le ripetizioni non scappano mai di volume
+    // sinistra e destra separate, per gli effetti che si allargano
+    const wide = (make) => { const sp = N(c.createChannelSplitter(2)), mg = N(c.createChannelMerger(2)), r = [0, 1].map(k => { const [a, z, more] = make(k); sp.connect(a, k); z.connect(mg, 0, k); return more; }); inp.channelCount = 2; inp.channelCountMode = 'explicit'; inp.connect(sp); mg.connect(out); return r; };
+    const room = (q) => { const cv = N(c.createConvolver()); cv.buffer = q ? SongFx.ir(this.d, q) : this.d.ch.rev.buffer; return cv; }, song = this.song || {};
+    if (id === 'echo' || id === 'dub') {
+      const dub = id === 'dub', dl = N(c.createDelay(6)), fb = N(c.createGain()), hp = bi('highpass', dub ? 260 : 180), lp = bi('lowpass', dub ? 2400 : 7000);
+      chain(inp, dl, hp, lp, out); chain(lp, fb, soft(), dl); u.tail = dub ? 12 : 9; dl.delayTime.value = time(); if (dub) osc(0.45, 0.0009, dl.delayTime);
+      u.set = (a) => { to(out.gain, dub ? 0.5 + a * 0.6 : 0.35 + a * 0.6); to(fb.gain, dub ? 0.5 + a * 0.4 : 0.3 + a * 0.5); to(dl.delayTime, time(), 0.05); };
+    } else if (id === 'delay') {
+      const dl = N(c.createDelay(6)); chain(inp, dl, bi('highpass', 120), out); dl.delayTime.value = time(); u.tail = 6;
+      u.set = (a) => { to(out.gain, 0.3 + a * 0.65); to(dl.delayTime, time(), 0.05); };
+    } else if (id === 'pingpong') {
+      const m = N(c.createGain()), l = N(c.createDelay(6)), r = N(c.createDelay(6)), fb = N(c.createGain()), mg = N(c.createChannelMerger(2)); m.channelCount = 1; m.channelCountMode = 'explicit';
+      chain(inp, m, bi('highpass', 200), l, bi('lowpass', 7500), r, fb, soft(), l); l.connect(mg, 0, 0); r.connect(mg, 0, 1); mg.connect(out); l.delayTime.value = r.delayTime.value = time(); u.tail = 10;
+      u.set = (a) => { to(out.gain, 0.45 + a * 0.75); to(fb.gain, 0.25 + a * 0.5); to(l.delayTime, time(), 0.05); to(r.delayTime, time(), 0.05); };
+    } else if (id === 'echoout') {
+      // prende l'ultimo beat, poi il brano tace e restano le ripetizioni. Rispegnendolo il brano rientra dove sarebbe arrivato
+      const d = this.d, now = c.currentTime, cap = N(c.createGain()), dl = N(c.createDelay(6)), fb = N(c.createGain()); u.tail = 9;
+      u.cut = d.playing && d.a && !d.loop ? d.timeAtPos(d.posOfBeat(Math.ceil(d.beatOf(d.pos) + 0.5))) : now + this.beatSec(); dl.delayTime.value = time();
+      chain(inp, cap, dl, bi('highpass', 160), bi('lowpass', 8000), out); chain(dl, fb, soft(), dl); cap.gain.setTargetAtTime(0, u.cut, 0.003); this.dry.gain.cancelScheduledValues(now); this.dry.gain.setTargetAtTime(0, u.cut, 0.003);
+      u.dry = () => c.currentTime < u.cut ? null : 0; u.set = (a) => { to(out.gain, 0.95); to(fb.gain, 0.5 + a * 0.42); };
     } else if (id === 'reverb') {
-      const cv = N(c.createConvolver()); cv.buffer = this.song && this.song.ir ? SongFx.ir(this.d, this.song.ir) : this.d.ch.rev.buffer; chain(inp, bi('highpass', 200), cv, out); u.tail = 4;
+      chain(inp, bi('highpass', 200), room(song.ir), out); u.tail = 4;
       u.dry = (a) => 1 - a * 0.45; u.set = (a) => to(out.gain, a * 1.1);
+    } else if (id === 'hall') {
+      // ripetizioni che si sciolgono in una sala grande
+      const dl = N(c.createDelay(6)), fb = N(c.createGain()), pre = N(c.createGain()); chain(inp, bi('highpass', 220), pre, room(song.ir), out); chain(pre, dl, fb, soft(), pre); dl.delayTime.value = time(); u.tail = 9;
+      u.dry = (a) => 1 - a * 0.25; u.set = (a) => { to(out.gain, a * 1.05); to(fb.gain, 0.2 + a * 0.45); to(dl.delayTime, time(), 0.05); };
+    } else if (id === 'rise') {
+      // cresce e toglie i bassi fino al drop (o alla fine della frase), poi si apre di colpo
+      const d = this.d, lo = N(c.createGain()), k0 = d.a ? d.beatOf(d.pos) : 0, dr = d.a ? SongFx.drop(d.a, k0 + 1, k0 + 40) : null; u.tail = 4; lo.gain.value = 0;
+      chain(inp, bi('highpass', 250), room(song.ir), out); chain(inp, bi('lowpass', 180, 0.5), lo); lo.connect(d.ch.xf);
+      const kE = dr != null ? dr : d.a ? d.a.phraseOffset + Math.ceil((k0 + 6 - d.a.phraseOffset) / 16) * 16 : 16; let x = 0; out.gain.value = 0;
+      u.dry = (a) => 1 - a * x * 0.4; u.set = (a) => { to(out.gain, a * 1.7 * Math.pow(x, 1.4), 0.05); to(lo.gain, -Math.min(1, a * 1.3) * x, 0.05); };
+      u.off = () => to(lo.gain, 0);
+      u.poll = () => { if (!d.playing || !d.a) return; const k = d.beatOf(d.pos); if (k >= kE - 0.03) { u.tail = 0.4; this.stop(); return Hands.uiDeck(d); } x = clamp((k - k0) / (kE - k0), 0, 1); this.apply(); };
     } else if (id === 'flanger') {
-      const dl = N(c.createDelay(0.05)), fb = N(c.createGain()); dl.delayTime.value = 0.004; chain(inp, dl, out); chain(dl, fb, dl);
-      const o = osc(0.25, 0.0032, dl.delayTime); u.dry = (a) => 1 - a * 0.3;
-      u.set = (a) => { to(out.gain, a * 0.8); to(fb.gain, a * 0.72); to(o.frequency, 1 / (this.beatSec() * this.beat * 4)); };
+      // i due lati si muovono in direzioni opposte
+      const w = wide((k) => { const dl = N(c.createDelay(0.05)), fb = N(c.createGain()); dl.delayTime.value = 0.004; chain(dl, fb, dl); return [dl, dl, { fb, dl, k }]; });
+      const os = w.map(x => osc(0.25, x.k ? -0.0032 : 0.0032, x.dl.delayTime)); u.dry = (a) => 1 - a * 0.3;
+      u.set = (a) => { to(out.gain, a * 0.8); w.forEach(x => to(x.fb.gain, a * 0.72)); os.forEach(o => to(o.frequency, 1 / (this.beatSec() * this.beat * 4))); };
     } else if (id === 'phaser') {
-      const ap = [350, 700, 1400, 2800, 4200, 5600].map(f => bi('allpass', f, 0.6)), fb = N(c.createGain()); chain(inp, ...ap, out); chain(ap[5], fb, ap[0]);
-      const os = ap.map(x => osc(0.25, 1500, x.detune)); u.dry = (a) => 1 - a * 0.4;
-      u.set = (a) => { to(out.gain, a * 0.65); to(fb.gain, a * 0.6); os.forEach(o => to(o.frequency, 1 / (this.beatSec() * this.beat * 4))); };
+      const w = wide((k) => { const ap = [350, 700, 1400, 2800, 4200, 5600].map(f => bi('allpass', f, 0.6)), fb = N(c.createGain()); chain(...ap); chain(ap[5], fb, ap[0]); return [ap[0], ap[5], { ap, fb, k }]; });
+      const o = c.createOscillator(); o.frequency.value = 0.25; o.start(); src.push(o); w.forEach(x => { const g = N(c.createGain()); g.gain.value = x.k ? -1500 : 1500; o.connect(g); x.ap.forEach(b => g.connect(b.detune)); }); u.dry = (a) => 1 - a * 0.4;
+      u.set = (a) => { to(out.gain, a * 0.65); w.forEach(x => to(x.fb.gain, a * 0.6)); to(o.frequency, 1 / (this.beatSec() * this.beat * 4)); };
+    } else if (id === 'revroll' || id === 'break') this.slices(u, id, N, to);
+    else if (id === 'noise') {
+      // soffio che sale a tempo; passa dal fader del canale come il brano
+      const n = c.createBufferSource(), b = c.createBuffer(2, c.sampleRate * 2, c.sampleRate), f = bi('bandpass', 500, 0.8), am = N(c.createGain()), dep = N(c.createGain()), da = N(c.createGain()); for (let k = 0; k < 2; k++) { const x = b.getChannelData(k); for (let i = 0; i < x.length; i++) x[i] = Math.random() * 2 - 1; }
+      n.buffer = b; n.loop = true; n.start(); src.push(n); am.gain.value = 0; dep.gain.value = 5400; da.gain.value = 1; chain(n, f, am, out); dep.connect(f.detune); dep.connect(da); da.gain.value = 1 / 5400; da.connect(am.gain); out.gain.value = 0;
+      u.mul = 4; u.lfo = { to: dep, shape: (x) => x < 0.985 ? x : (1 - x) / 0.015 }; u.post = false; u.set = (a) => to(out.gain, this.d.playing ? a * 0.7 : 0); u.poll = () => u.set(this.amt);
     } else if (id === 'gate' && this.song) {
       // su misura: toglie solo sopra i 150 Hz (cassa e 808 restano) seguendo il ritmo del brano. Parte e finisce sul beat scelto
       const h = bi('highpass', 150, 0.5), g = N(c.createGain()), dep = N(c.createGain()); g.gain.value = 0; out.gain.value = 0; chain(inp, h, g, out); dep.connect(g.gain);
@@ -170,19 +220,54 @@ class HandFx {
       const g = N(c.createGain()), dep = N(c.createGain()); g.gain.value = 0; chain(inp, g, out); dep.connect(g.gain); dep.gain.value = 1;
       u.dry = (a) => 1 - Math.min(1, a * 1.25); u.set = (a) => to(out.gain, Math.min(1, a * 1.25)); u.lfo = { to: dep, shape: (x) => x < 0.5 ? Math.min(1, x * 60, (0.5 - x) * 60) : 0 };
     } else if (id === 'wah') {
-      const f = bi('lowpass', this.song && this.song.f || 260, 7), dep = N(c.createGain()); chain(inp, f, out); dep.connect(f.detune); dep.gain.value = 5200; out.gain.value = 0.8;
-      u.dry = (a) => 1 - a; u.set = (a) => to(out.gain, a * 0.85); u.lfo = { to: dep, shape: (x) => 0.5 - 0.5 * Math.cos(2 * Math.PI * x) };
+      // tutto il suono passa dal filtro: la quantità dice quanto scende (fino alla nota del brano)
+      const f = bi('lowpass', 12000, 6), dep = N(c.createGain()); chain(inp, f, out); dep.connect(f.detune); dep.gain.value = 0; out.gain.value = 0;
+      u.dry = () => 0; u.set = (a) => { const lo = 12000 * Math.pow((song.f || 260) / 12000, Math.min(1, a * 1.25)); to(out.gain, 0.9); to(f.frequency, lo); to(dep.gain, 1200 * Math.log2(12000 / lo)); }; u.lfo = { to: dep, shape: (x) => 0.5 - 0.5 * Math.cos(2 * Math.PI * x) };
+    } else if (Hands.ok) {
+      const w = N(new AudioWorkletNode(c, 'mm-crush', { outputChannelCount: [2] })), lp = bi('lowpass', 16000); chain(inp, w, lp, out); out.gain.value = 0; u.kill = () => w.port.postMessage({ end: 1 });
+      u.dry = () => 0; u.set = (a) => { to(out.gain, 0.95); w.port.postMessage({ h: 1 + a * a * 14, q: Math.pow(2, 11 - 8 * a) }); to(lp.frequency, 16000 - a * 9000); };
     } else {
       const ws = N(c.createWaveShaper()), lp = bi('lowpass', 9000); chain(inp, ws, lp, out); u.dry = (a) => 1 - Math.min(1, a * 1.6);
       u.set = (a) => { to(out.gain, Math.min(1, a * 1.6) * 0.8); const st = Math.round(28 - a * 24); if (u.st !== st) { u.st = st; const cu = new Float32Array(4097); for (let i = 0; i < 4097; i++) cu[i] = Math.round((i / 2048 - 1) * st) / st; ws.curve = cu; } to(lp.frequency, 11000 - a * 7000); };
     }
-    this.d.ch.fader.connect(inp); out.connect(this.d.ch.xf);
+    if (u.post !== false) this.d.ch.fader.connect(inp); out.connect(u.post === false ? this.d.ch.fader : this.d.ch.xf);
     return u;
+  }
+  // ---- Rev. Roll e Beat Break: il brano scorre in silenzio e al suo posto suonano pezzi ricomposti, sempre sulla griglia. Passano dagli stessi filtri del deck ----
+  slices(u, id, N, to) {
+    const d = this.d, c = ctx, bus = N(c.createGain()); bus.connect(d.ch.gate); u.post = null; u.tail = 0.1; bus.gain.value = 1;
+    const level = () => Math.min(1, this.amt * 1.25), ramp = Math.round(0.003 * c.sampleRate); let q = [], k = null, t = 0, was = null, bar = 0, rev = null;
+    // copia i pezzi [beat di partenza, lunghezza in beat] uno dietro l'altro, con bordi di 3 ms
+    const make = (list, back) => {
+      const b = d.buffer, a = d.a, sr = b.sampleRate, L = list.map(x => Math.round(x[1] * a.beatLen * sr)), o = c.createBuffer(b.numberOfChannels, Math.max(1, L.reduce((x, y) => x + y, 0)), sr);
+      for (let ch = 0; ch < b.numberOfChannels; ch++) { const s = b.getChannelData(ch), y = o.getChannelData(ch); let at = 0; list.forEach((p, i) => { const s0 = Math.round(gPosOfBeat(a, p[0]) * sr), n = L[i]; for (let j = 0; j < n; j++) y[at + j] = (s[s0 + (back ? n - 1 - j : j)] || 0) * Math.min(1, j / ramp, (n - j) / ramp); at += n; }); }
+      return o;
+    };
+    const mute = (when) => { const s = d.src; if (!s || !s._g) return; s._mute = 1 - level(); if (s !== was || when == null) s._g.gain.setTargetAtTime(s._mute, when || c.currentTime, 0.003); was = s; };
+    const clear = () => { const n = c.currentTime; for (const x of q) { x.g.gain.cancelScheduledValues(n); x.g.gain.setTargetAtTime(0, n, 0.003); try { x.s.stop(n + 0.03); } catch (e) { } } q = []; k = null; };
+    u.halt = clear;
+    u.set = () => { if (k != null) mute(); for (const x of q) x.g.gain.setTargetAtTime(level(), c.currentTime, 0.01); };
+    u.speed = (r) => { for (const x of q) x.s.playbackRate.setValueAtTime(r, c.currentTime); };
+    u.poll = () => {
+      const now = c.currentTime, tr = Automix.trans; if (tr && (tr.O === d || tr.I === d)) { this.stop(); return Hands.uiDeck(d); }
+      if (!d.playing || !d.a || !d.src || d.scr) { if (k != null) clear(); was = null; return; }
+      if (k == null) { const g = Math.min(0.5, this.beat); k = Math.ceil((d.beatOf(d.posAt(now + 0.012)) - 0.02) / g) * g; t = d.loop ? now + 0.012 : Math.max(now + 0.005, d.timeAtPos(d.posOfBeat(k))); rev = null; was = null; u.k0 = k; }
+      if (d.src !== was) mute(Math.max(now, t));
+      while (t < now + 0.25) {
+        let b, len; // Rev. Roll: l'ultimo pezzo al contrario. Beat Break: la battuta rimescolata a mezzi beat
+        if (id === 'revroll') { len = this.beat; b = rev || (rev = make([[k - len, len]], true)); }
+        else { const o = d.a.barOffset, b0 = o + Math.floor((k - o) / 4 + 1e-6) * 4, j = Math.round((k - b0) * 2), P = BREAKS[bar++ % BREAKS.length]; len = 4 - j / 2; b = make(P.slice(j).map(x => [b0 + x / 2, 0.5])); }
+        const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = d.rate; g.gain.value = level(); s.connect(g); g.connect(bus); s.start(t); const x = { s, g }; q.push(x); s.onended = () => { q = q.filter(y => y !== x); s.disconnect(); setTimeout(() => g.disconnect(), 50); };
+        k += len; t = d.loop ? t + len * d.a.beatLen / d.rate : d.timeAtPos(d.posOfBeat(k));
+      }
+    };
+    d._slice = true;
+    u.off = () => { d._slice = false; clear(); const s = d.src; if (s && s._g) { s._mute = null; s._g.gain.cancelScheduledValues(c.currentTime); s._g.gain.setTargetAtTime(1, c.currentTime, 0.004); } };
   }
   // onda a tempo: scritta in "secondi di brano", così basta seguirne la velocità e resta sul beat
   lock(resume) {
-    const u = this.cur, d = this.d; if (!u || !u.lfo) return;
-    let when = ctx.currentTime + 0.01; const T = u.period || this.beat;
+    const u = this.cur, d = this.d; if (u && u.halt) { if (d.src) d.src._mute = 1 - Math.min(1, this.amt * 1.25); u.halt(); u.poll(); return; } if (!u || !u.lfo) return;
+    let when = ctx.currentTime + 0.01; const T = u.period || this.beat * (u.mul || 1);
     if (u.lfoSrc) { try { u.lfoSrc.stop(); } catch (e) { } u.lfoSrc.disconnect(); u.lfoSrc = null; }
     if (u.period) {
       u.stopAt = null; if (!d.playing || !d.a) return;
@@ -192,9 +277,9 @@ class HandFx {
     const sr = ctx.sampleRate, P = (d.a ? d.a.beatLen : 0.5) * T, n = Math.max(64, Math.round(P * sr)), b = ctx.createBuffer(1, n, sr), x = b.getChannelData(0);
     for (let i = 0; i < n; i++) x[i] = u.lfo.shape(i / n);
     const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; s.connect(u.lfo.to);
-    const k = d.a ? (d.beatOf(d.posAt(when)) - (u.period === 4 ? d.a.barOffset : 0)) / T : 0; s.playbackRate.value = Math.max(0.05, d.rate); s.start(when, (k - Math.floor(k)) * P); u.lfoSrc = s; u.lfoRate = d.rate;
+    const k = d.a ? (d.beatOf(d.posAt(when)) - (T >= 4 ? d.a.barOffset : 0)) / T : 0; s.playbackRate.value = Math.max(0.05, d.rate); s.start(when, (k - Math.floor(k)) * P); u.lfoSrc = s; u.lfoRate = d.rate;
   }
-  apply() { const u = this.cur; if (!u) return; u.set(this.amt); this.dry.gain.setTargetAtTime(u.dry(this.amt), ctx.currentTime, 0.012); }
+  apply() { const u = this.cur; if (!u) return; u.set(this.amt); const y = u.dry(this.amt); if (y != null) this.dry.gain.setTargetAtTime(y, ctx.currentTime, 0.012); }
   // gate su misura: attacca quando arriva il punto scelto e si apre esattamente sul drop
   watch() {
     const u = this.cur, d = this.d; if (!u || !u.period || !d.playing || !d.a) return;
@@ -205,26 +290,27 @@ class HandFx {
   get armed() { return !!(this.cur && this.cur.from != null); }
   now() { const u = this.cur, d = this.d; if (this.armed && d.playing) { u.from = Math.ceil(d.beatOf(d.pos) * 2 + 0.1) / 2; this.lock(); } } // tenuto premuto: subito, sul prossimo mezzo beat
   start() {
-    if (this.on) return; this.fit(); this.on = true; if (this.song && HAND_FX[this.sel][0] === 'gate') this.tm = setInterval(() => this.watch(), 40); this.cur = this.build(HAND_FX[this.sel][0]); this.lock(); this.apply(); SetMemory.note(this.d.id, 'echo');
+    if (this.on) return; this.fit(); this.on = true; const u = this.cur = this.build(HAND_FX[this.sel][0]); if (u.poll || (this.song && u.id === 'gate')) this.tm = setInterval(() => u.poll ? u.poll() : this.watch(), 40); this.lock(); this.apply(); SetMemory.note(this.d.id, 'echo');
   }
   stop() {
-    if (!this.on) return; this.on = false; clearInterval(this.tm); const u = this.cur, now = ctx.currentTime; this.cur = null;
-    this.dry.gain.setTargetAtTime(1, now, 0.012); u.inp.gain.setTargetAtTime(0, now, 0.01);
+    if (!this.on) return; this.on = false; clearInterval(this.tm); const u = this.cur, now = ctx.currentTime; this.cur = null; if (u.off) u.off();
+    this.dry.gain.cancelScheduledValues(now); this.dry.gain.setTargetAtTime(1, now, 0.012); u.inp.gain.setTargetAtTime(0, now, 0.01);
     if (u.tail < 1) u.out.gain.setTargetAtTime(0, now, 0.012);
-    setTimeout(() => { for (const s of u.src) { try { s.stop(); } catch (e) { } s.disconnect(); } if (u.lfoSrc) { try { u.lfoSrc.stop(); } catch (e) { } u.lfoSrc.disconnect(); } try { this.d.ch.fader.disconnect(u.inp); } catch (e) { } u.nodes.forEach(n => n.disconnect()); }, u.tail * 1000 + 100);
+    setTimeout(() => { if (u.kill) u.kill(); for (const s of u.src) { try { s.stop(); } catch (e) { } s.disconnect(); } if (u.lfoSrc) { try { u.lfoSrc.stop(); } catch (e) { } u.lfoSrc.disconnect(); } try { this.d.ch.fader.disconnect(u.inp); } catch (e) { } u.nodes.forEach(n => n.disconnect()); }, u.tail * 1000 + 100);
   }
   // prende tempo, quantità e carattere consigliati per il brano (o quelli lasciati a mano l'ultima volta)
   fit(idle) {
     const s = Hands.auto ? SongFx.fx(this.d, HAND_FX[this.sel][0], idle) : null; this.song = s;
     if (s) { this.amt = s.amt; this.beat = s.beat; } else { const m = Hands.S[this.d.id].man; this.amt = m.amt; this.beat = m.beat; }
   }
+  halt() { if (this.cur && this.cur.halt) this.cur.halt(); }
   change(fn) { const was = this.on; if (was) this.stop(); fn(); if (was) this.start(); }
-  tick() { const u = this.cur; if (!u) return; const r = this.d.rate; if (Math.abs(r - (u.rate || 0)) > 0.002) { u.rate = r; u.set(this.amt); } if (u.lfoSrc && r !== u.lfoRate) { u.lfoRate = r; u.lfoSrc.playbackRate.setValueAtTime(Math.max(0.05, r), ctx.currentTime); } }
+  tick() { const u = this.cur; if (!u) return; const r = this.d.rate; if (Math.abs(r - (u.rate || 0)) > 0.002) { u.rate = r; u.set(this.amt); if (u.speed) u.speed(r); } if (u.lfoSrc && r !== u.lfoRate) { u.lfoRate = r; u.lfoSrc.playbackRate.setValueAtTime(Math.max(0.05, r), ctx.currentTime); } }
 }
 
 const Hands = {
   ready: null, S: {}, K: 'mmHands', auto: true, safe: true, // auto = effetti su misura del brano, safe = roll protetti
-  save() { const o = { auto: this.auto, safe: this.safe }; for (const id of ['A', 'B']) { const h = this.S[id]; o[id] = { fx: h.fx.sel, beat: h.man.beat, amt: h.man.amt, roll: h.roll, loop: h.loop, brake: h.brake }; } try { localStorage.setItem(this.K, JSON.stringify(o)); } catch (e) { } },
+  save() { const o = { auto: this.auto, safe: this.safe }; for (const id of ['A', 'B']) { const h = this.S[id]; o[id] = { fx: HAND_FX[h.fx.sel][0], beat: h.man.beat, amt: h.man.amt, roll: h.roll, loop: h.loop, brake: h.brake }; } try { localStorage.setItem(this.K, JSON.stringify(o)); } catch (e) { } },
   busy(d) { const tr = Automix.trans; if (tr && (tr.O === d || tr.I === d)) { toast('Aspetta la fine dello switch'); return true; } return false; },
   loadWorklet() {
     if (this.ready) return this.ready;
@@ -234,11 +320,11 @@ const Hands = {
     })();
   },
   // cambia sorgente senza buchi: la vecchia suona fino all'istante in cui parte la nuova
-  fadeSrc(s, when) { if (!s) return; s.onended = () => { if (typeof Deck._dropSrc === 'function') Deck._dropSrc(s); else s.disconnect(); }; if (s._g) { s._g.gain.setValueAtTime(1, when); s._g.gain.linearRampToValueAtTime(0, when + 0.005); } try { s.stop(when + 0.006); } catch (e) { } },
+  fadeSrc(s, when) { if (!s) return; s.onended = () => { if (typeof Deck._dropSrc === 'function') Deck._dropSrc(s); else s.disconnect(); }; if (s._g) { s._g.gain.setValueAtTime(s._mute == null ? 1 : s._mute, when); s._g.gain.linearRampToValueAtTime(0, when + 0.005); } try { s.stop(when + 0.006); } catch (e) { } },
   swap(d, when, pos) {
     this.fadeSrc(d.src, when); d.src = null;
     d.rateNow = d.rate; this._mine = true; try { d.play(when, pos); } finally { this._mine = false; }
-    if (d.src && d.src._g) { d.src._g.gain.setValueAtTime(0, when); d.src._g.gain.linearRampToValueAtTime(1, when + 0.005); }
+    if (d.src && d.src._g) { d.src._g.gain.setValueAtTime(0, when); d.src._g.gain.linearRampToValueAtTime(d.src._mute == null ? 1 : d.src._mute, when + 0.005); }
   },
 
   // ---- scratch ----
@@ -285,6 +371,7 @@ const Hands = {
     return p + (t - a) * rate;
   },
   rollStart(d, beats) {
+    if (d._slice) { this.S[d.id].fx.stop(); this.uiDeck(d); } // Rev. Roll e Beat Break lasciano il posto al roll
     if (!d.playing || !d.a || !d.src || d.scr || this.busy(d)) return;
     if (d._roll) return this.rollSize(d, beats);
     const now = ctx.currentTime, p = d.posAt(now), rate = d.rate;
@@ -392,7 +479,7 @@ const Hands = {
   resetFx(d) { const f = this.S[d.id].fx; if (!f.song) return this.setAmt(d, 0.5); SongFx.keep(d.track, HAND_FX[f.sel][0], null); f.change(() => { }); f.fit(); f.apply(); this.uiDeck(d); },
   setMode(k, on) { this[k] = on; if (k === 'auto') for (const id of ['A', 'B']) { const f = this.S[id].fx; f.change(() => { }); if (!f.on) f.fit(); this.uiDeck(decks[id]); } this.save(); },
   setBeat(d, k = 1) { const n = HAND_BEATS.length, f = this.S[d.id].fx, i = f.song && f.song.pat ? 0 : HAND_BEATS.findIndex(x => x[0] === f.beat); f.beat = HAND_BEATS[(i + k + n) % n][0]; this.mine(d, { beat: f.beat }); if (f.on && f.song && f.cur.period) f.change(() => { }); else if (f.on) { f.lock(); f.apply(); } else f.fit(); this.uiDeck(d); },
-  fxDown(d) { const h = this.S[d.id]; h.t = performance.now(); if (h.fx.on) { h.fx.stop(); h.t = 0; } else { h.fx.start(); clearTimeout(h.ht); h.ht = setTimeout(() => { if (h.t) h.fx.now(); }, 400); } this.uiDeck(d); },
+  fxDown(d) { const h = this.S[d.id]; if (!h.fx.on && /revroll|break/.test(HAND_FX[h.fx.sel][0]) && this.busy(d)) return; h.t = performance.now(); if (h.fx.on) { h.fx.stop(); h.t = 0; } else { h.fx.start(); clearTimeout(h.ht); h.ht = setTimeout(() => { if (h.t) h.fx.now(); }, 400); } this.uiDeck(d); },
   fxUp(d) { const h = this.S[d.id]; if (h.t && performance.now() - h.t > 400) h.fx.stop(); h.t = 0; this.uiDeck(d); },
   roll(d, on) { if (on) this.rollStart(d, HAND_ROLLS[this.S[d.id].roll][0]); else this.rollRelease(d); },
   uiDeck(d, dir, what) {
@@ -403,7 +490,7 @@ const Hands = {
     name(q.fxP, HAND_FX[(f.sel + n - 1) % n][1], what === 'fx'); name(q.fxX, HAND_FX[(f.sel + 1) % n][1], what === 'fx'); name(q.rollP, R(h.roll - 1), what === 'roll'); name(q.rollX, R(h.roll + 1), what === 'roll');
     q.beat.classList.toggle('song', !!(f.song && !f.song.mine)); q.amt.classList.toggle('song', !!(f.song && !f.song.mine)); FxPop.sync(d);
     q.fx.classList.toggle('on', h.fx.on); q.fx.setAttribute('aria-pressed', h.fx.on); q.beat.textContent = f.song && f.song.pat ? '✱' : (HAND_BEATS.find(x => x[0] === h.fx.beat) || ['', String(h.fx.beat)])[1];
-    q.beat.classList.toggle('na', /reverb|crush/.test(HAND_FX[h.fx.sel][0]));
+    q.beat.classList.toggle('na', /^(reverb|rise|crush|break)$/.test(HAND_FX[h.fx.sel][0]));
     q.amt.dataset.v = h.fx.amt; knobRender(q.amt);
     q.brk.classList.toggle('on', h.brake > 0); q.brk.style.setProperty('--f', Math.min(1, Math.sqrt(h.brake / 4)) * 100 + '%'); q.brkV.textContent = h.brake ? String(h.brake).replace('.', ',') + 's' : 'off';
   },
@@ -449,7 +536,7 @@ const Hands = {
     this.auto = sv.auto !== false; this.safe = sv.safe !== false;
     for (const id of ['A', 'B']) {
       const d = decks[id], s = sv[id] || {}, h = this.S[id] = { man: { beat: HAND_BEATS.some(x => x[0] === s.beat) ? s.beat : 1, amt: s.amt >= 0 ? clamp(s.amt, 0, 1) : 0.5 }, fx: new HandFx(d), roll: HAND_ROLLS[s.roll] ? s.roll : 3, loop: HAND_LOOPS[s.loop] ? s.loop : 3, brake: s.brake > 0 ? clamp(s.brake, 0, 6) : 0 };
-      if (HAND_FX[s.fx]) h.fx.sel = s.fx; h.fx.fit();
+      h.fx.sel = Math.max(0, HAND_FX.findIndex(x => x[0] === (typeof s.fx === 'number' ? HAND_FX_OLD[s.fx] : s.fx))); h.fx.fit();
       this.bind(d);
     }
     this.loadWorklet();
@@ -472,6 +559,13 @@ const FxPop = {
   leave() { this.over = false; clearTimeout(this.t); this.t = setTimeout(() => this.close(), 240); },
   peek(d, what, ms = 1500) { if (this.over || document.hidden) return; if (!d.el.querySelector(what === 'fx' ? '.fxcar' : '.rollcar').offsetWidth) return; clearTimeout(this.t); this.open(d, what); this.t = setTimeout(() => this.close(), ms); },
   close() { if (this.el) this.el.hidden = true; this.d = null; },
+  // dalla console: mentre giri la rotella l'elenco resta aperto, premendola si conferma e si chiude subito (da chiuso, premerla lo apre)
+  hold(d) { if (this.d !== d || this.what !== 'fx' || this.over) return; clearTimeout(this.t); this.t = setTimeout(() => this.close(), 6000); },
+  confirm(d) {
+    if (this.d !== d || this.what !== 'fx' || !this.el || this.el.hidden) { this.over = false; this.peek(d, 'fx', 6000); return; }
+    clearTimeout(this.t); this.over = false; this.close();
+    const c = d.el.querySelector('.fxcar'); if (c.offsetWidth && !Motion.still) c.animate([{ transform: 'none' }, { transform: 'scale(1.07)' }, { transform: 'none' }], { duration: 220, easing: 'ease-out' });
+  },
   open(d, what) {
     let el = this.el;
     if (!el) {
@@ -484,11 +578,8 @@ const FxPop = {
     if (this.d === d && this.what === what && !el.hidden && el._auto === (what === 'fx' ? Hands.auto : Hands.safe) && el._a === d.a) return this.sync(d);
     this.d = d; this.what = what; const fx = what === 'fx', on = el._auto = fx ? Hands.auto : Hands.safe, song = SongFx.of(d); el._a = d.a;
     const best = !on || !song ? [] : fx ? SongFx.best(d) : [SongFx.rollBest(d)];
-    const rows = (fx ? HAND_FX : HAND_ROLLS).map(([id, n], i) => {
-      const s = fx && on ? SongFx.fx(d, id) : null, tip = fx ? (s ? s.tip : '') : on ? `al massimo ${ROLL_MAX[id]} beat` : '';
-      return `<button data-i="${i}"${best.includes(id) ? ' class="best" title="Adatto a questo momento del brano"' : ''}><i>✱</i><b>${n}</b><span>${tip}</span></button>`;
-    }).join('');
-    el.innerHTML = `<div class="fxpop-l">${rows}</div><label class="toggle"><input type="checkbox"${on ? ' checked' : ''}><span class="sw"></span><span>${fx ? 'Su misura per il brano' : 'Roll protetti'}</span></label>`;
+    const rows = (fx ? HAND_FX : HAND_ROLLS).map(([id, n], i) => `<button data-i="${i}"${best.includes(id) ? ' class="best" title="Adatto a questo momento del brano"' : ''}><i>✱</i><b>${n}</b></button>`).join('');
+    el.classList.toggle('two', fx); el.innerHTML = `<div class="fxpop-l">${rows}</div><label class="toggle"><input type="checkbox"${on ? ' checked' : ''}><span class="sw"></span><span>${fx ? 'Su misura per il brano' : 'Roll protetti'}</span></label>`;
     el.style.setProperty('--dc', getComputedStyle(d.el).getPropertyValue('--dc')); el.hidden = false; this.sync(d);
     const r = d.el.querySelector(fx ? '.fxcar' : '.rollcar').getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, up = r.bottom + 6 + h > innerHeight && r.top - 6 - h > 0;
     el.style.left = clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8) + 'px'; el.style.top = (up ? r.top - 6 - h : Math.min(r.bottom + 6, innerHeight - h - 8)) + 'px';
@@ -504,7 +595,7 @@ const FxPop = {
   P.play = function (...a) { if (!Hands._mine) drop(this); const was = this.src, r = o.play.apply(this, a), h = Hands.S[this.id], s = this.src;
     if (s && s !== was) { const g = s._g = ctx.createGain(); s.disconnect(); s.connect(g); g.connect(this.ch.gate); } // volume della singola sorgente, per gli incroci
     if (h) h.fx.lock(!Hands._mine); return r; };
-  P.pause = function (...a) { drop(this); return o.pause.apply(this, a); };
+  P.pause = function (...a) { drop(this); const h = Hands.S[this.id]; if (h) h.fx.halt(); return o.pause.apply(this, a); };
   P.seek = function (...a) { drop(this); return o.seek.apply(this, a); };
   P.setLoop = function (...a) { if (this.scr) return; if (this._roll) Hands.rollEnd(this); return o.setLoop.apply(this, a); };
   P.exitLoop = function (...a) { if (this.scr) { this.loop = null; return; } return o.exitLoop.apply(this, a); };
@@ -515,5 +606,5 @@ const FxPop = {
     return o.toggle.apply(this, a);
   };
   // mentre la mano è sul disco (o c'è un roll/una frenata) l'Automix aspetta
-  const tk = Automix.tick; Automix.tick = function () { const O = this.lead; if (this.on && !this.trans && O && (O.scr || O._roll || O._brk)) return; return tk.call(this); };
+  const tk = Automix.tick; Automix.tick = function () { const O = this.lead; if (this.on && !this.trans && O && (O.scr || O._roll || O._brk || O._slice)) return; return tk.call(this); };
 }

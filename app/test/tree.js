@@ -1,10 +1,10 @@
 // Navigatore: cartelle dentro cartelle da Engine, rekordbox, Serato e cartelle vere; ordine; vecchi dati; ordine per compatibilità.
 // Uso: node build.js && node test/tree.js   (con playwright)
-const { chromium } = require('playwright'), path = require('path'), fs = require('fs'), assert = require('assert'), { execFileSync } = require('child_process');
+const { chromium } = require('playwright-core'), path = require('path'), fs = require('fs'), assert = require('assert'), { execFileSync } = require('child_process');
 const U = '/tmp/tree/MIXKEY'; execFileSync('python3', [path.join(__dirname, 'mktree.py'), U]);
 const R = (rel) => path.join(U, String(rel || ''));
 (async () => {
-  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] }), cx = await b.newContext({ viewport: { width: 1440, height: 900 } }), p = await cx.newPage(), errs = [];
+  const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] }), cx = await b.newContext({ viewport: { width: 1440, height: 900 } }), p = await cx.newPage(), errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'warning' || m.type() === 'error') console.log('C', m.text()); });
   await p.exposeFunction('__ul', (r, rel) => fs.readdirSync(R(rel), { withFileTypes: true }).map(d => { const st = fs.statSync(path.join(R(rel), d.name)); return d.isDirectory() ? { name: d.name, dir: true } : { name: d.name, dir: false, size: st.size, mtime: st.mtimeMs }; }));
   await p.exposeFunction('__us', (r, rel) => { const st = fs.statSync(R(rel)); return { size: st.size, mtime: st.mtimeMs }; });
@@ -43,10 +43,10 @@ const R = (rel) => path.join(U, String(rel || ''));
   await p.click('[data-pla=compat]'); const want = (await names()).map(x => x.slice(1));
   await p.screenshot({ path: path.join(__dirname, 'tree2.png') });
   await p.click('[data-pla=play]'); await p.waitForFunction(() => __dj.Automix.on);
-  assert.deepEqual(await p.evaluate(() => [__dj.decks.A.track, __dj.decks.B.track, ...__dj.Automix.queue].map(t => t.name)), want);
+  assert.deepEqual((await p.evaluate(() => [__dj.decks.A.track, __dj.decks.B.track, ...__dj.Automix.queue].map(t => t.name))).slice(0, want.length), want); // dopo, il percorso continua da solo
   await p.evaluate(() => { __dj.Automix.stop(); __dj.decks.A.stop(); __dj.decks.B.stop(); }); console.log('ok compatibilità', want.join(' > '));
   // mie cartelle: creo, sposto, copio, elimino
-  await p.click('#fdNew'); await p.keyboard.type('Capodanno'); await p.keyboard.press('Enter'); await p.click('#plNew'); await p.keyboard.type('Apertura'); await p.keyboard.press('Enter');
+  await p.evaluate(() => document.querySelector('#fdNew').click()); await p.keyboard.type('Capodanno'); await p.keyboard.press('Enter'); await p.evaluate(() => document.querySelector('#plNew').click()); await p.keyboard.type('Apertura'); await p.keyboard.press('Enter');
   const P = (f) => p.evaluate(f); assert.deepEqual(await P(() => __dj.Playlists.trail(__dj.Playlists.atView(__dj.lib.view)).map(x => x.name)), ['Capodanno', 'Apertura']);
   await row('Mia / con barra').dragTo(row('Capodanno')); assert.equal((await tree('')).find(x => x[0] === 'Capodanno')[2].length, 2);
   assert.equal(await P(() => { const L = __dj.Playlists, a = L.folders.find(f => f.name === 'Capodanno'), z = L.createFolder('Sotto', a.id); L.moveTo(a, z); return a.parent; }), null, 'una cartella non entra in se stessa');

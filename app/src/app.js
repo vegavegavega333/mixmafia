@@ -177,7 +177,7 @@ const VoiceDB = {
   }
 };
 // lascia passare un fotogramma tra due copie d'audio: un brano intero sono decine di MB, tutte insieme fanno uno scatto
-const breathe = () => new Promise(r => setTimeout(r, 16));
+const breathe = () => new Promise(r => setTimeout(r, 16)).then(() => Motion.calm()); // e aspetta che la copertina sia atterrata sul deck
 // Stems: voce e base separate una volta per brano in un worker (src/stems-worker.js), poi il brano ha quattro canali:
 // sinistra, destra e voce (sinistra e destra). Il canale del mixer somma o toglie la voce con due guadagni: nessun calcolo durante il set,
 // nessun ritardo audio, e i cambi voce/base cadono sul beat esatto.
@@ -236,7 +236,7 @@ const Stems = {
   },
   // parole e frasi buone da mandare in loop ("Parola in loop"), cercate nel worker sulla sola voce
   async findHooks(t, nb) {
-    if (t._hooks) return;
+    if (t._hooks) return; await breathe();
     const D = Math.max(1, Math.round(nb.sampleRate / 11025)), n = Math.floor(nb.length / D), x = new Float32Array(n), v = nb.getChannelData(2), w = nb.getChannelData(3);
     for (let i = 0; i < n; i++) { let s = 0; for (let j = i * D, z = j + D; j < z; j++) s += v[j] + w[j]; x[i] = s / (2 * D); if (!(i & 0x3ffff)) await breathe(); }
     const a = gridView(t), pos = []; for (let k = 0; k <= a.nBeats; k++) { const p = gPosOfBeat(a, k); if (p >= 0 && p < nb.duration) pos.push(p); }
@@ -542,7 +542,7 @@ class Deck {
   }
   // sostituisce l'audio con la versione a tre canali (stesso suono più la voce separata) senza che si senta
   swapBuffer(nb) {
-    const old = this.buffer, busy = this.scr || this._roll || this._brk || (Automix.trans && (Automix.trans.O === this || Automix.trans.I === this));
+    const old = this.buffer, busy = this.scr || this._roll || this._brk || this._slice || (Automix.trans && (Automix.trans.O === this || Automix.trans.I === this));
     if (this.playing && (busy || this.segs[this.segs.length - 1].t > ctx.currentTime)) { setTimeout(() => { if (this.buffer === old) this.swapBuffer(nb); }, 700); return; }
     this.buffer = nb; if (!this.playing || !this.src) return;
     const when = ctx.currentTime + 0.05, r = this.rate, pos = this.posAt(when), o = this.src;
@@ -598,17 +598,26 @@ class Deck {
   }
   beatJump(n) { if (this.a) this.seek(this.pos + n * this.a.beatLen); }
   // ---- loop ----
+  // Dove cucire un loop: tagliando esatto sul beat si mozza l'attacco del colpo e l'onda salta. Si anticipano insieme inizio e fine di
+  // qualche millesimo (mai più di 18), dove i due punti si somigliano di più: la durata non cambia e il giro non si sente. Torna i secondi
+  static seam(buf, a, b) {
+    const sr = buf.sampleRate, x = buf.getChannelData(0), y = buf.getChannelData(1 % buf.numberOfChannels), A = Math.round(a * sr), B = Math.round(b * sr), W = Math.round(0.0012 * sr), top = Math.min(Math.round(0.018 * sr), A - W);
+    if (B + W >= x.length || B <= A) return 0; let best = Infinity, at = 0;
+    for (let d = Math.round(0.003 * sr); d <= top; d += 2) { let e = 0; for (let k = -W; k <= W; k += 2) { const u = x[A - d + k] - x[B - d + k], v = y[A - d + k] - y[B - d + k]; e += (u * u + v * v) * (k > -3 && k < 3 ? 30 : 1); } if (e < best) { best = e; at = d; } }
+    return at / sr;
+  }
+  loopAt(start, beats) { const len = beats * this.a.beatLen, q = this.buffer ? Deck.seam(this.buffer, start, start + len) : 0; return { start: start - q, end: start + len - q, beats, raw: start }; }
   setLoop(beats) {
     if (!this.a || !this.buffer) return;
     if (this.loop && this.loop.beats === beats) return this.exitLoop();
     const now = ctx ? ctx.currentTime : 0, p = this.posAt(now);
-    let start = this.loop ? this.loop.start : ($('#quantize').checked ? this.posOfBeat(Math.floor(this.beatOf(p) + 1e-3)) : p);
+    let start = this.loop ? (this.loop.raw != null ? this.loop.raw : this.loop.start) : ($('#quantize').checked ? this.posOfBeat(Math.floor(this.beatOf(p) + 1e-3)) : p);
     if (beats < 1 && !this.loop) start = this.posOfBeat(Math.floor(this.beatOf(p) / beats) * beats);
-    const end = start + beats * this.a.beatLen;
-    if (this.playing && p > end) { this.loop = { start, end, beats }; this.seek(start); this.loop = { start, end, beats }; this.play(ctx.currentTime, start); updateDeckUI(this); return; }
+    const lp = this.loopAt(start, beats), end = lp.end; start = lp.start;
+    if (this.playing && p > end) { this.loop = lp; this.seek(start); this.loop = lp; this.play(ctx.currentTime, start); updateDeckUI(this); return; }
     // ribasa il segmento corrente prima di attivare il loop
     if (this.playing) { const s = this.segAt(now); this.segs = this.segs.filter(x => x.t < now); this.segs.push({ t: now, pos: p, rate: s.rate }); }
-    this.loop = { start, end, beats };
+    this.loop = lp;
     if (this.src) { this.src.loopStart = start; this.src.loopEnd = end; this.src.loop = true; }
     updateDeckUI(this);
   }
@@ -693,7 +702,7 @@ function gBeatOf(a, p) {
   return lo + (p - bt[lo]) / (bt[lo + 1] - bt[lo]);
 }
 // valori calcolati sulla griglia di prima (drop, genere, cassa dritta): con una griglia diversa si rifanno
-const FRESH = { _drop: null, _genre: null, _ff: null };
+const FRESH = { _drop: null, _genre: null, _ff: null, _dem: null };
 function baseGrid(t) {
   const a = t.a, g = t.grid; if (!a || !g || !(g.bpm > 0) || Math.abs(g.bpm / a.bpm - 1) > 0.03) return a;
   const bl = 60 / g.bpm; return Object.assign({}, a, { bpm: g.bpm, beatLen: bl, firstBeat: g.first + Math.round((a.firstBeat - g.first) / bl) * bl, imported: true, beatTimes: null }, FRESH);
@@ -733,34 +742,41 @@ function parseName(name) {
   const m = base.match(/^(.+?)\s+[-–]\s+(.+)$/);
   return m ? { artist: m[1].trim(), title: m[2].trim() } : { artist: '', title: base };
 }
+// da dove si legge un brano: dal PC (dev '') e/o da una o più chiavette. La stessa copia su due chiavette è un brano solo.
+const srcsOf = (t) => t.srcs || [{ dev: t.usb || '', file: t.file, dirs: t.dirs || [] }];
+function setSrcs(t, list) { t.srcs = list.sort((x, y) => !!x.dev - !!y.dev); const s = list[0]; t.file = s.file; t.usb = s.dev || null; t.dirs = s.dirs; }
 async function addFiles(files, opt = {}) {
   const list = Array.from(files).filter(f => f && f.name && AUDIO_EXT.test(f.name));
   if (!list.length) { if (opt.restore) return []; toast('Nessun file audio trovato (MP3, WAV, FLAC, AIFF, M4A, OGG)'); return []; }
-  const added = [], known = new Map(lib.tracks.map(t => [t.key, t]));
+  const added = [], known = new Map(lib.tracks.map(t => [t.key, t])), dev = opt.usb || '', woke = [];
   for (const f of list) {
     const key = f.name + '|' + f.size + '|' + f.lastModified;
     const dir = dirOf(f, opt), old = known.get(key);
-    if (old) { // stesso file già in libreria: si aggiunge solo la cartella in cui sta
-      if (opt.usb) old.usb = opt.usb;
-      for (const d of [].concat(dir || [])) if (!(old.dirs || (old.dirs = [])).includes(d)) { old.dirs.push(d); if (!opt.usb && !opt.restore) DB.get('files', key).then(r => r && DB.put('files', key, Object.assign(r, { dirs: old.dirs }))); }
+    if (old) { // stesso file già in libreria: si aggiunge solo il posto in cui sta (un'altra chiavetta, un'altra cartella)
+      const L = srcsOf(old), have = L.find(x => x.dev === dev), src = have || { dev, file: f, dirs: [] }; if (dev) src.file = f;
+      const more = [].concat(dir || []).filter(d => !src.dirs.includes(d)); src.dirs.push(...more);
+      setSrcs(old, have ? L : [...L, src]);
+      if (!dev && !opt.restore) { if (!have) DB.put('files', key, { file: f, added: Date.now(), dirs: src.dirs }); else if (more.length) DB.get('files', key).then(r => r && DB.put('files', key, Object.assign(r, { dirs: src.dirs }))); }
+      if (old.lazy && !(opt.lazy && opt.lazy.has(f))) woke.push(old);
       continue;
     }
     const pn = parseName(f.name);
     const t = { id: nextId++, key, file: f, name: f.name, title: pn.title, artist: pn.artist, status: 'in coda', a: null, bpmMult: 1, hot: null, usb: opt.usb || null, dirs: [].concat(dir || []), added: opt.usb ? f.lastModified : (opt.added && opt.added.get(f)) || Date.now() };
+    setSrcs(t, srcsOf(t));
     if (opt.lazy && opt.lazy.has(f)) { t.lazy = true; t.status = 'da analizzare'; }
     lib.tracks.push(t); added.push(t); known.set(key, t);
     if (!opt.restore && !opt.usb) DB.put('files', key, { file: f, added: Date.now(), dirs: t.dirs }).then(r => { if (r === null) toast('Spazio del browser pieno: il brano resta solo fino alla chiusura'); });
   }
   if (added.length && Playlists.list.some(p => p.keys.some(k => k.startsWith('rb-missing|')))) {
     const m = new Map(added.map(t => ['rb-missing|' + t.name.toLowerCase(), t.key]));
-    for (const p of Playlists.list) p.keys = p.keys.map(k => m.get(k) || k);
+    for (const p of Playlists.list) if (!dev || !p.dev || p.dev === dev) p.keys = p.keys.map(k => m.get(k) || k); // le playlist di una chiavetta non prendono i brani dell'altra
     Playlists.save(); Playlists.renderSide();
   }
   if (!opt.restore && !opt.usb && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   renderLibrary();
   if (added.some(t => t.dirs.length)) Playlists.renderSide();
   // a gruppi: uno alla volta la tabella si ridisegnava per ogni brano e con centinaia di brani l'apertura durava parecchi secondi
-  const prep = added.filter(t => !t.lazy);
+  const prep = [...added.filter(t => !t.lazy), ...woke];
   for (let i = 0, n = 30; i < prep.length; i += n, n = 150) await Promise.all(prep.slice(i, i + n).map(prepTrack)); // prima quelli che si vedono
   updateCounts();
   if (!opt.restore && !opt.quiet) toast(added.length + ' brani aggiunti (restano in libreria anche dopo la chiusura)');
@@ -951,7 +967,7 @@ const Playlists = {
   },
   tracks(p) {
     if (p.fixed) return p.fixed;
-    if (p.all) return lib.tracks.slice();
+    if (p.all) return Usb.pool();
     if (p.path != null) { const out = new Set(), walk = (n) => { n.items.forEach(t => out.add(t)); n.sub.forEach(walk); }; walk(p); return [...out]; }
     const m = new Map(lib.tracks.map(t => [t.key, t])); return this.keysOf(p).map(k => m.get(k)).filter(Boolean);
   },
@@ -961,7 +977,7 @@ const Playlists = {
     let arr = this.tracks(p);
     if (lib.order === 'compat') arr = this.compat(p, arr);
     else if (lib.sort.k !== 'idx') arr = sortTracks(arr, lib.sort.k, lib.sort.dir);
-    lib.pos = this.free(p) ? null : new Map(arr.map((t, i) => [t.id, i + 1])); return arr;
+    lib.pos = this.free(p) && !Usb.split ? null : new Map(arr.map((t, i) => [t.id, i + 1])); return arr;
   },
   // l'ordine per compatibilità resta fermo finché la vista è aperta: si calcola quando lo si sceglie, quando cambiano i brani
   // della playlist e una volta sola quando finiscono le loro analisi. Così la lista non si muove mentre la si legge.
@@ -1014,7 +1030,7 @@ const Playlists = {
       else { if (!roots.has(dev)) roots.set(dev, []); roots.get(dev).push(n); }
       return n;
     };
-    for (const t of lib.tracks) for (const d of t.dirs || []) if (d) at(t.usb || '', d).items.push(t);
+    for (const t of lib.tracks) for (const s of srcsOf(t)) for (const d of s.dirs) if (d) at(s.dev, d).items.push(t);
     const byName = (x, y) => x.name.localeCompare(y.name, 'it', { numeric: true, sensitivity: 'base' });
     for (const n of m.values()) { n.sub.sort(byName); n.items.sort(byName); }
     for (const r of roots.values()) r.sort(byName);
@@ -1049,11 +1065,12 @@ const Playlists = {
     el.innerHTML = (tree(this.roots(''), 0) || '<div class="hint">Nessuna playlist tua</div>') +
       groups.filter(g => g.endsWith('|')).map(g => this.groupHtml('g:' + g, label(g), (d) => tree(this.roots(g), d), 0, false, rm(g))).join('');
     // chiavette: Engine DJ, rekordbox, Serato e le cartelle vere, come le sorgenti di una console
-    const cur = Usb.dev && Usb.dev.name, devs = [...new Set([...(cur ? [cur] : []), ...groups.map(g => g.slice(g.indexOf('|') + 1)).filter(Boolean)])];
+    const on = Usb.devs.map(d => d.name), many = on.length > 1, devs = [...new Set([...on, ...groups.map(g => g.slice(g.indexOf('|') + 1)).filter(Boolean)])];
     $('#usbTree').innerHTML = devs.map(dev => {
-      const gs = groups.filter(g => g.slice(g.indexOf('|') + 1) === dev), dirs = roots.get(dev);
-      const body = (d) => gs.map(g => this.groupHtml('g:' + g, label(g), (x) => tree(this.roots(g), x), d, false, dev === cur ? '' : rm(g))).join('') + (dirs ? this.groupHtml('gd:' + dev, 'Cartelle', (x) => tree(dirs, x), d) : '');
-      return dev === cur ? body(0) : this.groupHtml('off:' + dev, dev, body, 0, true);
+      const gs = groups.filter(g => g.slice(g.indexOf('|') + 1) === dev), dirs = roots.get(dev), live = on.includes(dev);
+      const body = (d) => gs.map(g => this.groupHtml('g:' + g, label(g), (x) => tree(this.roots(g), x), d, false, live ? '' : rm(g))).join('') + (dirs ? this.groupHtml('gd:' + dev, 'Cartelle', (x) => tree(dirs, x), d) : '');
+      if (!live) return this.groupHtml('off:' + dev, dev, body, 0, true);
+      return many ? Usb.rowHtml(Usb.get(dev), true) + (this.open.has('usb:' + dev) ? body(1) : '') : body(0); // una sola: la sua riga sta già sopra (Usb.render)
     }).join('');
     // cartelle del PC
     const pc = roots.get(''); $('#dirTree').innerHTML = pc ? this.groupHtml('gd:', 'Cartelle del PC', (d) => tree(pc, d), 0) : '';
@@ -1189,6 +1206,7 @@ const Playlists = {
 function updateLibHeader() {
   const bar = $('#plBar'), p = Playlists.viewNode(lib.view); bar.dataset.n = lib.tracks.length;
   if (!p || (p.all && !lib.tracks.length)) { bar.hidden = true; return; }
+  const only = p.all && Usb.split ? Usb.cur : '';
   const trail = Playlists.trail(p), kids = Playlists.kids(p), miss = Playlists.missing(p), tr = Playlists.tracks(p), compat = lib.order === 'compat';
   const grp = p.path != null ? (p.dev || 'PC') + ' › Cartelle' : Playlists.group(p) ? (p.dev ? p.dev + ' › ' : '') + Playlists.SRC[p.src] : '';
   const can = !p.all && p.path == null && !p.dev, auto = Playlists.free(p), bpm = !compat && lib.sort.k === 'bpm', wait = compat || ANA_SORT.has(lib.sort.k) ? Playlists.waiting(tr, p) : p.smart ? Smart.waiting(p.smart) : 0, busy = compat && !!Playlists._job;
@@ -1198,7 +1216,7 @@ function updateLibHeader() {
   const ib = (a, tip, d) => `<button class="qb" data-pla="${a}" title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}">${svg(d)}</button>`;
   bar.hidden = false;
   bar.innerHTML = `<div class="crumbs">${up ? `<button class="qb" data-go="${escapeHtml(Playlists.viewOf(up))}" title="Torna a ${escapeHtml(up.name)}" aria-label="Torna a ${escapeHtml(up.name)}">${svg('M14.5 6l-6 6 6 6')}</button>` : ''}` +
-    `<b class="plname" title="${escapeHtml(path)}${can ? '. Doppio clic per rinominare' : ''}">${escapeHtml(p.name)}</b><span class="hint" title="${tr.length} brani${miss ? `, ${miss} non trovati` : ''}">${tr.length}<span class="lg"> brani</span></span>${wait ? `<span class="hint wait" title="${escapeHtml(Playlists.waitTip(wait))}">${Playlists.waitText(wait)}</span>` : busy ? '<span class="hint wait" title="Calcolo l\'ordine per compatibilità">Ordino…</span>' : ''}` +
+    `<b class="plname" title="${escapeHtml(path)}${can ? '. Doppio clic per rinominare' : ''}">${escapeHtml(p.name)}</b>${only ? `<span class="hint only" title="Le chiavette sono separate: qui, nella ricerca e nell'Automix ci sono i brani del PC e di ${escapeHtml(only)}. Con ∞ le unisci">${escapeHtml(only)}</span>` : ''}<span class="hint" title="${tr.length} brani${miss ? `, ${miss} non trovati` : ''}">${tr.length}<span class="lg"> brani</span></span>${wait ? `<span class="hint wait" title="${escapeHtml(Playlists.waitTip(wait))}">${Playlists.waitText(wait)}</span>` : busy ? '<span class="hint wait" title="Calcolo l\'ordine per compatibilità">Ordino…</span>' : ''}` +
     (kids.length === 1 ? `<button class="sub" data-go="${escapeHtml(Playlists.viewOf(kids[0]))}" title="Apri ${escapeHtml(kids[0].name)}">${Playlists.IC.fd}<span>${escapeHtml(kids[0].name)}</span></button>`
       : kids.length ? `<button class="sub" data-pla="subs" aria-haspopup="listbox" aria-expanded="false" title="Cartelle e playlist qui dentro">${Playlists.IC.fd}<span>${kids.length}</span>${svg('M7 10l5 5 5-5')}</button>` : '') + '</div>' +
     '<div class="plact">' +
@@ -1216,6 +1234,7 @@ function setLibView(v) {
   }
   lib.view = v;
   const p = Playlists.atView(v);
+  Usb.use(v.startsWith('usb:') ? v.slice(4) : p && p.dev);
   if (p) { if (Playlists.editable(p)) Playlists.active = p.id; Analyzer.bump(Playlists.tracks(p)); Playlists.wakeView(p); }
   let b = null; $$('#sideNav [data-lv]').forEach(x => { const on = x.dataset.lv === v; x.classList.toggle('on', on); if (on) b = x; });
   if (b && b.hasAttribute('aria-expanded')) Playlists.renderSide();
@@ -1282,8 +1301,9 @@ const Rekordbox = {
 // ---------- import da altri software: VirtualDJ, Serato, m3u (rekordbox sopra) ----------
 const DJImport = {
   // brano di un database: prima per percorso esatto sulla chiavetta (due file possono avere lo stesso nome), poi per nome
-  finder() {
-    const by = this.byName(), paths = new Map(); for (const t of lib.tracks) for (const d of (t.usb && t.dirs) || []) paths.set((d ? d + '/' : '').toLowerCase() + t.name.toLowerCase(), t);
+  // dev = chiavetta che si sta leggendo: con due collegate i suoi elenchi trovano prima i suoi brani
+  finder(dev = '') {
+    const by = this.byName(dev), paths = new Map(); for (const t of lib.tracks) for (const s of srcsOf(t)) if (dev ? s.dev === dev : s.dev) for (const d of s.dirs) paths.set((d ? d + '/' : '').toLowerCase() + t.name.toLowerCase(), t);
     return (path, name) => {
       const parts = []; for (const x of String(path || '').replace(/\\/g, '/').split('/')) { if (x === '..') parts.pop(); else if (x && x !== '.') parts.push(x.toLowerCase()); }
       return paths.get(parts.join('/')) || by.get(name);
@@ -1291,7 +1311,7 @@ const DJImport = {
   },
   key(t, name) { return t ? t.key : 'rb-missing|' + name; },
   base(p) { let n = String(p || '').split(/[\\/]/).pop(); try { n = decodeURIComponent(n); } catch (e) { } return n.toLowerCase(); },
-  byName() { const m = new Map(); for (const t of lib.tracks) m.set(t.name.toLowerCase(), t); return m; },
+  byName(dev) { const m = new Map(); for (const t of lib.tracks) m.set(t.name.toLowerCase(), t); if (dev) for (const t of lib.tracks) if (Usb.on(t, dev)) m.set(t.name.toLowerCase(), t); return m; },
   // salva una playlist: brani trovati come chiavi, quelli assenti in attesa (si agganciano quando li aggiungi)
   pl(name, names, src) {
     const by = this.byName(), keys = names.map(n => { const t = by.get(n); return t ? t.key : 'rb-missing|' + n; });
@@ -1373,7 +1393,7 @@ const DJImport = {
   },
   // i sotto-crate hanno il percorso nel nome del file: "Trap%%Club.crate" sta dentro "Trap"
   serato(files, dev) {
-    const find = this.finder(), items = new Map(); let n = 0, found = 0, tot = 0;
+    const find = this.finder(dev), items = new Map(); let n = 0, found = 0, tot = 0;
     const node = (path) => {
       const id = path.join('%%'); if (items.has(id)) return items.get(id);
       const parent = path.length > 1 ? node(path.slice(0, -1)).id : null;
@@ -1476,7 +1496,7 @@ const EngineDJ = {
     const db = SQLiteRO.open(await file.arrayBuffer());
     const tracks = db.select('Track'); if (!tracks) throw new Error('nessuna tabella Track');
     const perf = new Map(); for (const p of db.select('PerformanceData') || []) perf.set(p.trackId, p);
-    const find = DJImport.finder(), eng = new Map(), orig = new Map(); let matched = 0, cues = 0, grids = 0;
+    const find = DJImport.finder(dev), eng = new Map(), orig = new Map(); let matched = 0, cues = 0, grids = 0;
     for (const r of tracks) {
       const name = DJImport.base(r.filename || r.path), t = find('Engine Library/' + (r.path || ''), name), key = DJImport.key(t, name); eng.set(r.id, key);
       if (r.originDatabaseUuid) orig.set(r.originDatabaseUuid + '|' + r.originTrackId, key);
@@ -1639,16 +1659,16 @@ function updateAnaStatus() {
     if (!pend) { Analyzer._tot = 0; Analyzer._done = 0; }
   }
 }
-function updateCounts() { $('#libcount').textContent = lib.tracks.length + ' brani'; $('#emptyLib').hidden = lib.tracks.length > 0; updateAnaStatus(); }
+function updateCounts() { $('#libcount').textContent = Usb.pool().length + ' brani'; $('#emptyLib').hidden = lib.tracks.length > 0; updateAnaStatus(); }
 
 function libFiltered() {
   const q = lib.q.trim().toLowerCase();
-  let arr = lib.tracks.slice();
-  const view = lib.view || 'all';
+  const view = lib.view || 'all', dev = view.startsWith('usb:') ? view.slice(4) : '';
+  let arr = view === 'played' || dev ? lib.tracks.slice() : Usb.pool();
   const plv = Playlists.viewNode(view); lib.pos = null;
   if (plv) arr = Playlists.shown(plv);
   if (view === 'played') arr = arr.filter(t => t.wasPlayed);
-  if (view === 'usb') arr = arr.filter(t => t.usb);
+  if (dev) arr = arr.filter(t => Usb.on(t, dev));
   if (view === 'A' || view === 'B') {
     const d = decks[view];
     if (d && d.track && d.track.a) {
@@ -1807,7 +1827,7 @@ const Mashup = {
     const bv = trackView(t), on = Keylock.on, locked = decks.A.track === t ? on.B : decks.B.track === t ? on.A : on.A && on.B;
     head.innerHTML = `<div class="tk">${covHtml(t)}<div><b>${escapeHtml(t.title)}</b><span>${bv.bpm.toFixed(1)} BPM</span></div>${keyChip(bv.key.camelotNum, bv.key.camelotLetter)}</div>`;
     const res = [];
-    for (const o of lib.tracks) {
+    for (const o of Usb.pool()) {
       if (o === t || !o.a) continue;
       const c = compat(bv, trackView(o), locked);
       const type = c.key.s >= 0.85 && c.bpmDiff <= 0.03 ? 'mashup' : c.key.s > 0 && c.bpmDiff <= 0.08 ? 'armonico' : 'creativo';
@@ -1893,6 +1913,7 @@ const FX = [
   { id: 'xfilter', name: 'Filtri incrociati', kind: 'blend', beats: 0, desc: 'Il nuovo si apre dal passa-basso, il vecchio sale col passa-alto' },
   { id: 'eqblend', name: 'EQ a tre bande', kind: 'blend', beats: 0, desc: 'Alti, medi e bassi passano uno alla volta' },
   { id: 'vocalswap', name: 'Scambio voce', kind: 'blend', beats: 0, desc: 'La voce del vecchio canta sulla base del nuovo, poi entra la nuova voce' },
+  { id: 'weave', name: 'Incastro', kind: 'blend', beats: 0, desc: 'Il basso di un brano e la voce dell\'altro: ognuno suona solo quello che l\'altro lascia libero' },
   { id: 'breakdown', name: 'Blend nel break', kind: 'blend', beats: 0, desc: 'Dissolvenza morbida nel tratto senza bassi' },
   { id: 'looproll', name: 'Loop out 4→2', kind: 'fx', beats: 0, desc: 'Suonano insieme, poi il vecchio va in loop da 4, 2 e 1 beat mentre il nuovo cresce' },
   { id: 'hook', name: 'Parola in loop', kind: 'fx', beats: 4, desc: 'La parola o la frase più forte del brano che esce torna a tempo, in eco, mentre entra l\'intro del nuovo' },
@@ -1926,6 +1947,8 @@ const FAST_POOLS = {
 };
 // stili senza blend lungo: si usano quando le tonalità si scontrano
 const CUT_STYLES = ['slam', 'silence', 'echo', 'looproll', 'backspin', 'brake', 'roll', 'scratch', 'filter', 'reverb'];
+const STEM_STYLES = ['vocalswap', 'weave']; // vogliono voce e base separate
+const SEAM_IN = Float32Array.from([0, 0.36, 0.65, 0.88, 1]), SEAM_OUT = SEAM_IN.slice().reverse();
 const Automix = {
   fxChoice: 'looproll', oneShot: false, lastStyle: null,
   on: false, queue: [], lead: null, plan: null, trans: null, timer: null, played: new Set(), broken: new Set(), firstMix: false,
@@ -1988,9 +2011,9 @@ const Automix = {
   tempoFit(cur, t, mode) {
     const cb = trackBpm(cur), tr = bestTempoRatio(trackBpm(t), cb), step = tr.r - 1; // > 0: il nuovo è più veloce
     if (mode === 'climb') {
-      const g = this.genreOf(cur.a);
+      const g = this.genreOf(cur.a, cur);
       // reggaeton: il set di riferimento non sale a scala, suona i brani al loro BPM e salta anche di molto: il tempo conta poco
-      if (g === 'reggaeton') return Math.max(0.45, 1 - Math.abs(step) / 0.25);
+      if (this.freeBpm(g)) return Math.max(0.45, 1 - Math.abs(step) / 0.25);
       // house/techno: tempo vicino come sempre
       if (g === 'club') return Math.max(0, 1 - Math.abs(step) / 0.25);
       // trap: salita lenta (+1% circa); open format: gradini Maloney (+2% circa)
@@ -2035,13 +2058,13 @@ const Automix = {
   },
   // come una coda di Spotify: uno a caso tra i 5 più adatti (BPM simile prima di tutto)
   pickNext(cur, exclude, pool) {
-    let cands = (pool || lib.tracks).filter(t => t.a && !exclude.has(t.id));
+    let cands = (pool || Usb.pool()).filter(t => t.a && !exclude.has(t.id));
     // come Spotify: se ha suonato tutto, ricomincia dai brani suonati (tranne quello in onda)
     if (!cands.length) return null;
     if (!cur || !cur.a) return cands[Math.floor(Math.random() * cands.length)];
     // prima i brani con BPM simile (entro l'8%, anche metà/doppio), poi il resto
     const climb = ($('#amEnergy') || {}).value === 'climb';
-    const g = this.genreOf(cur.a), rng = !climb || g === 'club' ? [-0.08, 0.08] : g === 'reggaeton' ? [-0.25, 0.25] : g === 'trap' ? [-0.005, 0.04] : [-0.01, 0.06];
+    const g = this.genreOf(cur.a, cur), rng = !climb || g === 'club' ? [-0.08, 0.08] : this.freeBpm(g) ? [-0.25, 0.25] : g === 'trap' ? [-0.005, 0.04] : [-0.01, 0.06];
     const near = cands.filter(t => { const r = bestTempoRatio(trackBpm(t), trackBpm(cur)).r - 1; return r >= rng[0] && r <= rng[1]; });
     if (near.length >= 1) cands = near;
     // scala finita (nessun brano un filo più veloce): si riparte dal tempo più vicino, come un DJ che "resetta" la scala
@@ -2054,7 +2077,7 @@ const Automix = {
   // brano scelto da solo: mai una canzone già passata, nemmeno da un altro file
   pickFresh(cur) {
     const no = new Set(this.played); if (cur) no.add(cur.id);
-    const g = Same.group(Same.ids(no)); return this.pickNext(cur, no, lib.tracks.filter(t => t.a && !no.has(t.id) && !this.broken.has(t.id) && !g.has(t)));
+    const g = Same.group(Same.ids(no)); return this.pickNext(cur, no, Usb.pool().filter(t => t.a && !no.has(t.id) && !this.broken.has(t.id) && !g.has(t)));
   },
   // playlist scelta dal DJ: "base" = quello che era già passato prima, così rifarla da capo si può
   setList(list) { this.fromList = new Set(list); this.listBase = new Set(this.played); },
@@ -2272,16 +2295,41 @@ const Automix = {
   //            (80↔96↔105↔130) coperti da tagli e pause più lunghe, niente rincorse di pitch
   //  trap (120-160 o 60-80 BPM a mezzo tempo): set trap italiana = tempo che sale piano (+0,5…1,5% a cambio), tagli alla Maloney
   //  open  = hip hop, baile funk, edit e tutto il resto: set Maloney (gradini +1…3%, metà tempo in cima)
-  genreOf(a) {
+  //  rap   = stessi BPM del reggaeton ma senza dembow: stesse regole di tempo (freeBpm), il gusto lo impara insieme alla trap (family)
+  // il genere scritto nel file (t) decide tra rap e reggaeton; se manca o non dice niente, decide il ritmo
+  genreOf(a, t) {
     if (!a) return 'open';
-    if (a._genre) return a._genre;
-    const b = a.bpm, ff = this.fourFloor(a);
-    let g;
-    if (ff >= 0.85 && b >= 110 && b < 150) g = 'club';
-    else if (b >= 80 && b < 110) g = 'reggaeton';
-    else if ((b >= 120 && b < 160) || (b >= 60 && b < 80)) g = 'trap';
-    else g = 'open';
-    return (a._genre = g);
+    if (!a._genre) {
+      const b = a.bpm, ff = this.fourFloor(a);
+      if (ff >= 0.85 && b >= 110 && b < 150) a._genre = 'club';
+      else if (b >= 80 && b < 110) a._genre = this.dembow(a) ? 'reggaeton' : 'rap';
+      else if ((b >= 120 && b < 160) || (b >= 60 && b < 80)) a._genre = 'trap';
+      else a._genre = 'open';
+    }
+    return ((a._genre === 'rap' || a._genre === 'reggaeton') && t && this.tagGenre(t)) || a._genre;
+  },
+  // 'reggaeton', 'rap' o '' se il file non lo dice, o li dice tutti e due
+  tagGenre(t) {
+    if (!t.genre) return ''; const L = Smart.of(t).map((x) => x[0]);
+    const r = L.some((x) => /reg+aeton|dembow|perreo|latin|urbano|dancehall|moombahton/.test(x)), h = L.some((x) => /rap|hiphop|trap|drill|grime|rnb|^rb$/.test(x) && !/latin|urbano/.test(x));
+    return r === h ? '' : r ? 'reggaeton' : 'rap';
+  },
+  freeBpm(g) { return g === 'reggaeton' || g === 'rap'; }, // brani al loro BPM, salti anche grandi
+  family(g) { return g === 'rap' ? 'trap' : g; },
+  // dembow o rap? Si guardano gli alti, dove si sente il rullante. In ogni mezza battuta quello del dembow cade sul 4º sedicesimo,
+  // quello del rap sul 5º (il 2 e il 4 della battuta). Ognuno si confronta coi sedicesimi accanto, così i piatti fissi non contano
+  dembow(a) {
+    if (a._dem != null) return a._dem;
+    const w = a.wave && a.wave.high, fps = (a.wave && a.wave.fps) || 100; if (!w) return (a._dem = false);
+    const h = new Float64Array(8), n = new Float64Array(8), end = Math.min(a.outroStart || a.nBeats, a.nBeats);
+    for (let s = Math.max(0, Math.ceil((a.introEnd - a.barOffset) / 4) * 16) || 0; a.barOffset + s / 4 < end; s++) {
+      const f = Math.round((a.firstBeat + (a.barOffset + s / 4) * a.beatLen) * fps); if (f < 1 || f + 5 > w.length) continue;
+      let pk = 0; for (let i = f - 1; i <= f + 4; i++) pk = Math.max(pk, w[i]); h[s % 8] += pk; n[s % 8]++;
+    }
+    let avg = 0; for (let i = 0; i < 8; i++) avg += (h[i] /= n[i] || 1) / 8;
+    const over = (i) => h[i] - (h[(i + 6) % 8] + h[(i + 2) % 8]) / 2;
+    // anche con la battuta presa un beat dopo: tutto si sposta di 4 sedicesimi
+    return (a._dem = [0, 4].some((o) => over((3 + o) % 8) > Math.max(0, over((4 + o) % 8)) + avg * 0.04));
   },
   pace(O, I) {
     const v = ($('#amPace') || { value: 'auto' }).value;
@@ -2293,9 +2341,9 @@ const Automix = {
     if (sel && sel !== 'random' && sel !== 'auto' && fxById(sel)) return sel;
     // voti del DJ su questo passaggio: col cuore si rifà lo stesso switch, quelli col pollice giù non tornano
     const no = (ctx2 && ctx2.no) || new Set(), yes = ctx2 && ctx2.yes;
-    if (yes && Settings.fxEnabled(yes) && (yes !== 'vocalswap' || Stems.ok)) return yes;
+    if (yes && Settings.fxEnabled(yes) && (!STEM_STYLES.includes(yes) || Stems.ok)) return yes;
     const fast = ctx2 && ctx2.pace === 'fast', clash = ctx2 && ctx2.keyS < 0.4 && diff <= 0.08;
-    const usable = (x) => (x !== 'vocalswap' || (Stems.ok && diff <= 0.1)) && Settings.fxEnabled(x) && (!clash || CUT_STYLES.includes(x)), genre = ctx2 && ctx2.genre;
+    const usable = (x) => (!STEM_STYLES.includes(x) || (Stems.ok && diff <= 0.1)) && Settings.fxEnabled(x) && (!clash || CUT_STYLES.includes(x)), genre = ctx2 && ctx2.genre;
     if (sel === 'auto') {
       const x = diff <= 0.08 && !clash ? (fast ? (oBreak ? 'bassswap' : 'looproll') : oBreak ? 'breakdown' : iFull ? 'xfilter' : 'bassswap') : fast ? (diff <= 0.2 ? 'echo' : 'silence') : diff <= 0.2 ? 'looproll' : 'brake';
       // i cuori contano anche qui: metà delle volte uno switch che piace di più, e quello bocciato spesso lascia il posto agli altri
@@ -2304,17 +2352,17 @@ const Automix = {
       if (!no.has(x) && (wx >= 0.5 || Math.random() < wx)) return x;
     }
     // Set memory: 7 volte su 10 usa uno degli switch che fai tu a mano con BPM simili
-    const mine = SetMemory.pick(diff, this.lastStyle); if (mine && !no.has(mine) && Settings.fxEnabled(mine) && Math.random() < 0.7 && !(mine === 'vocalswap' && diff > 0.1) && !(clash && !CUT_STYLES.includes(mine)) && Math.random() < Taste.w(mine, diff, genre)) return mine;
+    const mine = SetMemory.pick(diff, this.lastStyle); if (mine && !no.has(mine) && Settings.fxEnabled(mine) && Math.random() < 0.7 && !(STEM_STYLES.includes(mine) && diff > 0.1) && !(clash && !CUT_STYLES.includes(mine)) && Math.random() < Taste.w(mine, diff, genre)) return mine;
     // reggaeton con salto di BPM grande: nel set di riferimento il salto è coperto da un taglio o da una pausa (2-7 beat),
     // non da una rincorsa di pitch. Non sempre: circa metà delle volte, il resto resta vario come gli altri switch.
-    if (ctx2 && ctx2.genre === 'reggaeton' && diff > 0.08 && Math.random() < 0.5) {
+    if (ctx2 && this.freeBpm(ctx2.genre) && diff > 0.08 && Math.random() < 0.5) {
       const cut = ['silence', 'reverb', 'echo'].filter(x => x !== this.lastStyle && !no.has(x) && Settings.fxEnabled(x));
       if (cut.length) return Taste.pick(cut, diff, genre);
     }
     const P = fast ? FAST_POOLS : RANDOM_POOLS;
     // tonalità che si scontrano: niente blend lunghi (due armonie insieme suonano male), meglio tagli ed effetti
     const base = diff <= 0.08 ? P.near : diff <= 0.2 ? P.mid : P.far, pool = base.concat(Taste.liked(diff, genre).filter(x => !base.includes(x))).filter(x => x !== this.lastStyle && !no.has(x) && usable(x));
-    if (!pool.length) { const any = FX.filter(f => Settings.fxEnabled(f.id) && !no.has(f.id) && (f.id !== 'vocalswap' || (Stems.ok && diff <= 0.1))).map(f => f.id); if (any.length) return Taste.pick(any, diff, genre); }
+    if (!pool.length) { const any = FX.filter(f => Settings.fxEnabled(f.id) && !no.has(f.id) && (!STEM_STYLES.includes(f.id) || (Stems.ok && diff <= 0.1))).map(f => f.id); if (any.length) return Taste.pick(any, diff, genre); }
     // tra i tipi adatti si sceglie a sorte, più spesso quelli col cuore (taste.js)
     return Taste.pick(pool, diff, genre);
   },
@@ -2378,7 +2426,7 @@ const Automix = {
     const oBpm = a.bpm * O.rate;
     const kr = compat({ bpm: b.bpm, key: a.key, energy: a.energy }, { bpm: b.bpm, key: b.key, energy: b.energy }).key;
     const iFull = (b.introEnd - b.mixIn) < 8;
-    const pace = this.pace(O, I), genre = this.genreOf(a), vote = Votes.plan(O.track, I.track), sctx = { pace, keyS: kr.s, genre, no: vote.no, yes: vote.how && vote.how.style };
+    const pace = this.pace(O, I), genre = this.genreOf(a, O.track), vote = Votes.plan(O.track, I.track), sctx = { pace, keyS: kr.s, genre, no: vote.no, yes: vote.how && vote.how.style };
     const drop = this.dropOf(b);
     const base = a.phraseOffset % 16;
     const ceil16 = (k) => base + Math.ceil((k - base) / 16) * 16, floor16 = (k) => base + Math.floor((k - base) / 16) * 16;
@@ -2415,6 +2463,8 @@ const Automix = {
     const oBeats = (n) => n * b.beatLen * rO / a.beatLen; // beat del vecchio che passano in n beat del nuovo
     let hook = !far && L >= 12 && (sel === 'random' || sel === 'auto' || style === 'hook') ? (again && again.hook) || this.pickHook(O, b.beatLen * rO) : null;
     if (style !== 'hook' && !H && !(vote.no && vote.no.has('hook')) && this.hookFits(O, I, hook, { sel, keyS: kr.s, L, inBeat, loopIn, diff, genre })) style = 'hook';
+    if (['random', 'auto'].includes(sel) && !H && !far && style !== 'hook' && this.weaveFits(O, I, { sel, keyS: kr.s, L, m: null, inBeat, loopIn, diff, genre, no: vote.no })) style = 'weave';
+    if (style === 'weave' && (far || diff > 0.1 || L < 12)) style = far ? 'echo' : 'bassswap';
     if (style === 'hook' && (far || L < 12 || (Stems.ready(O) && O.track._hooks && !hook))) style = 'echo';
     if (style !== 'hook') hook = null;
     // con la parola in loop il vecchio deve bastare solo fino a dove comincia il loop: un brano corto suona fino in fondo
@@ -2497,7 +2547,7 @@ const Automix = {
     const cont = far && inBeat != null ? this.carryOn(O, { m, room, L, D: drop - first, rO, style, sel, ent, again, H, no: vote.no, oBeats, minStart, last, endBeat, free: Lsel === 'auto', now: mode === 'now' }) : null;
     if (cont) { L = cont.L; m = cont.m; style = cont.style; inBeat = drop - L; land = drop; loopIn = null; room = cont.room; if (!kept && mode !== 'now') where = 'finisce la frase'; }
     const oBreak = a.lowBeats ? a.lowBeats[Math.min(a.nBeats - 1, m)] < 120 : false;
-    if (sel === 'auto' && !hook && !cont) style = this.chooseStyle(sel, diff, oBreak, iFull, sctx);
+    if (sel === 'auto' && !hook && !cont && style !== 'weave') style = this.chooseStyle(sel, diff, oBreak, iFull, sctx);
     const f = fxById(style);
     // il vecchio deve bastare per tutto il passaggio: se finisce prima si anticipa l'ingresso
     if (m + room > endBeat) {
@@ -2505,7 +2555,7 @@ const Automix = {
       m = Math.max(earliest, a.barOffset + Math.floor((endBeat - room - a.barOffset) / 4) * 4);
     }
     if (mode !== 'now' && where) {
-      where += ` · ${L} beat insieme` + (genre === 'club' ? ' · house/techno' : genre === 'trap' ? ' · trap' : genre === 'reggaeton' ? ' · reggaeton' : '');
+      where += ` · ${L} beat insieme` + (genre === 'club' ? ' · house/techno' : genre === 'trap' ? ' · trap' : genre === 'reggaeton' ? ' · reggaeton' : genre === 'rap' ? ' · rap' : '');
       if (ent === 'intro') where += ' · intro fusa';
     }
     return { m, L, R, E: 0, genre, hook, inBeat, land, loopIn, far, cont: !!cont,
@@ -2552,7 +2602,7 @@ const Automix = {
     if (tPrep < now + 0.05) { this.plan = this.makePlan(O, O.other, 'now', p.sel === 'random' ? p.style : p.sel); return; }
     const look = 2.5; // margine ampio: in background i timer girano 1 volta al secondo
     // "Scambio voce" ha bisogno delle voci separate: se mancano pochi secondi si aspetta la battuta giusta, non si ripiega subito
-    if (p.style === 'vocalswap' && tPrep - now < look && !(Stems.ready(O) && Stems.ready(O.other)) && Stems.ok) {
+    if (STEM_STYLES.includes(p.style) && tPrep - now < look && !(Stems.ready(O) && Stems.ready(O.other)) && Stems.ok) {
       this._vsWait = this._vsWait || now; Stems.prepare(O); Stems.prepare(O.other);
       if (now - this._vsWait < 20 && O.a.lastSoundBeat - O.beatOf(O.pos) > p.L + p.R + 16) { this.plan = Object.assign({}, p, { m: p.m + 4 }); this.status('Separo le voci dei due brani, poi parte lo scambio…'); return; }
     }
@@ -2582,20 +2632,22 @@ const Automix = {
     // 2) il nuovo: entra dall'intro (o da un pezzo dell'intro in loop) e deve sentirsi presto, senza bassi
     let loopExit = 0;
     I.loop = null;
-    if (p.style === 'vocalswap') this.swapBed(I, p);
-    if (p.loopIn) { const q = p.loopIn; I.loop = { start: I.posOfBeat(q.from), end: I.posOfBeat(q.from + q.len), beats: q.len }; loopExit = tB(q.wraps * q.len) + 0.03; }
+    const weave = p.style === 'weave' ? this.weaveSide(O, I, p) : null; if (p.style === 'weave' && !weave) p.style = 'bassswap';
+    if (p.style === 'vocalswap' || weave === 'old') this.swapBed(I, p);
+    if (p.loopIn) { const q = p.loopIn; I.loop = I.loopAt(I.posOfBeat(q.from), q.len); loopExit = tB(q.wraps * q.len) + 0.03; }
     { const pos = I.posOfBeat(p.inBeat); I.play(tS + Math.max(0, -pos), Math.max(0, pos)); }
     const hand = p.far ? null : SetMemory.hand(); // tempi imparati dai mix a mano di Vega
     const up = hand && hand.inn != null ? clamp(L * hand.inn * 1.6, 4, L * 0.6) : clamp(L / 4, 4, 8);
     // le intro sono spesso molto più basse del brano in onda: durante il passaggio si alzano (al massimo +6 dB) perché il nuovo si senta
-    const guard = p.style === 'vocalswap' ? null : this.voiceClash(O, I, p, tB, L);
-    const swapOk = p.style === 'vocalswap' && !p.far && Stems.ready(O) && Stems.ready(I);
-    const lift0 = this.introLift(O, I, p, 0, swapOk || (guard && guard.c1)), lift = this.introLift(O, I, p, 1, swapOk), half = tB(Math.max(up + 1, L / 2));
+    const guard = p.style === 'vocalswap' || weave ? null : this.voiceClash(O, I, p, tB, L);
+    const swapOk = (p.style === 'vocalswap' || weave === 'old') && !p.far && Stems.ready(O) && Stems.ready(I);
+    const lift0 = this.introLift(O, I, p, 0, weave === 'new' ? 'only' : swapOk || (guard && guard.c1)), lift = this.introLift(O, I, p, 1, swapOk), half = tB(Math.max(up + 1, L / 2));
     ci.autoGain.gain.setValueCurveAtTime(curve(0, 0.9 * lift0, 'sin'), tS, up * u); lin(ci.autoGain.gain, 0.9 * lift0, tB(up) + 0.005, lift0, half - 0.03); lin(ci.autoGain.gain, lift0, half - 0.028, lift, half);
     lin(ci.autoGain.gain, lift, tD - 0.03, 1, tD);
     // 3) i bassi cambiano di mano in un colpo solo sull'1 di una battuta: quando il nuovo li ha, altrimenti sul suo drop
     const lbI = I.a.lowBeats; let swapK = L;
     if (p.kind === 'blend' && lbI && !p.loopIn && !p.far) { let kb = null; for (let k = Math.max(0, Math.round(p.inBeat)); k < Math.min(lbI.length, p.inBeat + L); k++) if (lbI[k] >= 120) { kb = k - p.inBeat; break; } if (kb != null) swapK = clamp(Math.ceil(Math.max(kb, L * (hand && hand.bass != null ? clamp(hand.bass, 0.25, 0.9) : 0.5)) / 4) * 4, 4, L); }
+    if (weave) swapK = weave === 'new' ? L : Math.floor(L / 8) * 4;
     p.swapK = swapK;
     ci.autoLow.gain.setValueAtTime(-40, Math.max(now, tB(swapK) - 0.012)); ci.autoLow.gain.linearRampToValueAtTime(0, tB(swapK) + 0.015);
     // il vecchio è sempre fuori un attimo prima del drop: i due brani pieni non si sovrappongono mai
@@ -2604,11 +2656,12 @@ const Automix = {
     const lowOut = (k, w) => lin(co.autoLow.gain, 0, tB(k) - 0.03, -40, tB(k) + (w || 0.008));
     if (p.kind === 'blend' && !p.far) lowOut(swapK >= L ? L - 0.05 : swapK);
     let style = p.style;
-    const base = { lift, hand, O, I, p, tPrep, tS, tB, tD, L, u, bO, now, curve, lin, exp, g, out, lowOut, swapK, co, ci, tail: 0 };
+    const base = { clash: guard, lift, hand, O, I, p, tPrep, tS, tB, tD, L, u, bO, now, curve, lin, exp, g, out, lowOut, swapK, co, ci, tail: 0 };
     if (style === 'vocalswap' && !this.vocalSwap(base)) { style = p.style = 'bassswap'; }
+    if (weave) this.weaveOut(base, weave);
     if (style === 'hook' && !this.hookOut(base)) style = p.style = 'echo';
     if (p.far) this.farExit(base, style);
-    else if (style !== 'vocalswap' && style !== 'hook') { this.voiceGuard(base, guard); this.exitWith(base, style); }
+    else if (style !== 'vocalswap' && style !== 'hook' && !weave) { this.voiceGuard(base, guard); this.exitWith(base, style); }
     this.lastStyle = p.style; I._amFrom = p.land;
     // brani dal vivo: il vecchio segue il tempo del nuovo, ma non mentre frena
     const lockEnd = ['brake', 'tapestop'].includes(style) ? tB(L - 4) - 0.1 : tD;
@@ -2637,11 +2690,18 @@ const Automix = {
     if (bed < full * 0.5) { p.inBeat = p.land; p.loopIn = { from: p.land, len: 8, wraps: p.L / 8 }; }
   },
   // pezzo di brano suonato a parte (loop, scratch, backspin): passa dagli stessi filtri ed effetti del deck
-  piece(co, buf, when, offset, rate, stopAt, vol = 1) {
+  // seam: pezzo di un loop. Il passaggio da un giro all'altro avviene PRIMA del beat (da 12 a 4 ms) incrociando i due, così il colpo di cassa
+  // resta intero e il volume non cala. Senza, ogni pezzo si apre e si chiude da solo
+  piece(co, buf, when, offset, rate, stopAt, vol = 1, seam) {
     const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf; s.playbackRate.value = rate;
     g.channelCount = 4; g.channelCountMode = 'explicit'; g.channelInterpretation = 'discrete';
-    g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(vol, when + 0.004);
-    g.gain.setValueAtTime(vol, Math.max(when + 0.005, stopAt - 0.005)); g.gain.linearRampToValueAtTime(0, stopAt);
+    if (seam && offset > 0.012 * rate) {
+      g.gain.value = 0; when -= 0.012; offset -= 0.012 * rate; stopAt -= 0.004;
+      g.gain.setValueCurveAtTime(SEAM_IN.map(x => x * vol), when, 0.008); g.gain.setValueCurveAtTime(SEAM_OUT.map(x => x * vol), Math.max(when + 0.009, stopAt - 0.008), 0.008);
+    } else {
+      g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(vol, when + 0.004);
+      g.gain.setValueAtTime(vol, Math.max(when + 0.005, stopAt - 0.005)); g.gain.linearRampToValueAtTime(0, stopAt);
+    }
     s.connect(g); g.connect(co.entry); s.start(when, Math.max(0, offset)); s.stop(stopAt + 0.01); s.onended = () => g.disconnect(); return s;
   },
   reversed(O, from, dur) {
@@ -2651,10 +2711,23 @@ const Automix = {
   },
   // loop del vecchio al tempo del nuovo, da tB(k0): lista di [lunghezza in beat del nuovo, volte]. Il pezzo è quello appena sentito.
   loops(x, k0, seq, endPos) {
-    const { O, co, u, p, tB } = x, per = u * p.rO; let k = k0; // secondi di brano in un beat del nuovo
-    co.gate.gain.setValueAtTime(1, tB(k0) - 0.004); co.gate.gain.linearRampToValueAtTime(0, tB(k0) + 0.002);
-    for (const [len, n] of seq) for (let i = 0; i < n; i++) { this.piece(co, O.buffer, tB(k), endPos - (seq._from || seq[0][0]) * per, p.rO, tB(k + len)); k += len; }
+    const { O, co, u, p, tB } = x, per = u * p.rO, len0 = seq._from || seq[0][0]; let k = k0; // secondi di brano in un beat del nuovo
+    const c = this.loopCut(O, endPos, len0 * per), a = c.end - len0 * per, duck = c.sung && len0 >= 2 && !(x.clash && x.clash.c2);
+    co.gate.gain.setValueAtTime(1, tB(k0) - 0.012); co.gate.gain.linearRampToValueAtTime(0, tB(k0) - 0.004);
+    if (duck) this._stemsRestore = [co, x.ci];
+    for (const [len, n] of seq) for (let i = 0; i < n; i++) {
+      this.piece(co, O.buffer, tB(k), a, p.rO, tB(k + len), 1, true); k += len;
+      // parola a cavallo del giro: la voce si ritira un attimo prima e rientra col giro dopo, la base non si muove
+      if (duck && len === len0) { co.setStems(0.6, 1, tB(k - 0.5)); co.setStems(0.15, 1, tB(k - 0.25)); co.setStems(1, 1, tB(k) - 0.012); }
+    }
     return k;
+  },
+  // Quale pezzo mettere in loop: l'ultimo sentito, o lo stesso di una o due battute prima se lì il giro non spezza una parola
+  loopCut(O, endPos, dur) {
+    const bl = O.a.beatLen, v = (t) => Math.min(Stems.voiceIn(O, t - bl * 0.9, t - bl * 0.1) || 0, Stems.voiceIn(O, t + bl * 0.1, t + bl * 0.9) || 0);
+    let best = { end: endPos, c: Infinity, sung: false };
+    for (const n of [0, 4, 8]) { const e = endPos - n * bl; if (e - dur < 0.05) break; const z = v(e), c = z + v(e - dur) * 0.7 + n * 0.03; if (c < best.c - 1e-6) best = { end: e, c, sung: z > 0.4 }; }
+    return best;
   },
   // cantano tutti e due? Nella prima (c1) e nella seconda metà (c2) del passaggio; null se le voci non sono ancora separate
   voiceClash(O, I, p, tB, L) {
@@ -2693,6 +2766,45 @@ const Automix = {
     co.echoDelay.delayTime.setValueAtTime(clamp(u * 0.75, 0.05, 3.9), x.now); lin(co.echoSend.gain, 0, tB(L - 4), 0.6, tB(L - 1)); lin(co.echoSend.gain, 0.6, tB(L - 0.5), 0, tB(L - 0.1));
     out(L - 3, L - 0.5); x.tail = 3; this._stemsRestore = [co, ci];
     return true;
+  },
+  // Incastro: chi canta e chi tiene il basso? 'new' = canta il nuovo sulla base del vecchio, 'old' = canta il vecchio sul basso del nuovo.
+  // null se nessuno canta abbastanza o le voci non sono separate: non c'è niente da incastrare
+  weaveSide(O, I, p) {
+    if (p.far || !Stems.ready(O) || !Stems.ready(I)) return null;
+    const L = p.L, h = L / 2, bl = I.a.beatLen * p.rO, o0 = O.posOfBeat(p.m), i0 = p.inBeat;
+    const vI = p.loopIn ? Stems.voiceIn(I, I.posOfBeat(i0), I.posOfBeat(i0 + p.loopIn.len)) : Stems.voiceIn(I, I.posOfBeat(i0), I.posOfBeat(i0 + L)), vO = Stems.voiceIn(O, o0 + h * bl, o0 + (L - 2) * bl);
+    // sotto la voce del nuovo il vecchio deve avere davvero dei bassi
+    const lb = O.a.lowBeats; let low = 0, n = 0; if (lb) for (let k = Math.max(0, Math.round(p.m)); k < Math.min(lb.length, p.m + L); k++) { low += lb[k] >= 120 ? 1 : 0; n++; }
+    if (vI >= 0.3 && n && low / n >= 0.6 && vI >= vO * 0.7) return 'new';
+    return vO >= 0.3 ? 'old' : null;
+  },
+  // da solo parte circa una volta su quattro, dove le tonalità vanno d'accordo e qualcuno canta
+  weaveFits(O, I, q) {
+    if (!Settings.fxEnabled('weave') || (q.no && q.no.has('weave')) || this.lastStyle === 'weave' || q.keyS < 0.6 || q.diff > 0.08 || q.L < 16) return false;
+    if (!Stems.ready(O) || !Stems.ready(I)) return false;
+    const v = Stems.voiceIn(I, I.posOfBeat(q.inBeat), I.posOfBeat(q.inBeat + (q.loopIn ? q.loopIn.len : q.L))); if (v < 0.3 && !(O.buffer._vb && Stems.voiceIn(O, O.posOfBeat(O.beatOf(O.pos)), O.posOfBeat(O.a.lastSoundBeat)) >= 0.3)) return false;
+    return Math.random() < Math.min(0.6, 0.25 * Taste.w('weave', q.diff, q.genre));
+  },
+  // In ogni momento basso, voce e parte centrale hanno un solo padrone, così i due brani si completano invece di coprirsi
+  weaveOut(x, side) {
+    const { tB, L, co, ci, u, lin, exp, out, now } = x, h = Math.floor(L / 8) * 4, set = (pr, v) => { pr.cancelScheduledValues(now); pr.setValueAtTime(v, now); };
+    co.echoDelay.delayTime.setValueAtTime(clamp(u * 0.75, 0.05, 3.9), now); this._stemsRestore = [co, ci]; set(co.autoMid.gain, 0); set(ci.autoMid.gain, 0);
+    if (side === 'new') {
+      // 1) la voce del vecchio finisce nell'eco, e sulla sua base canta il nuovo, solo voce
+      ci.setStems(1, 0); for (let k = 1; k <= 4; k++) co.setStems(1 - k / 4, 1, tB(k / 2 - 0.5));
+      lin(co.echoSend.gain, 0, tB(-1), 0.35, tB(0)); lin(co.echoSend.gain, 0.35, tB(0.5), 0, tB(1.5));
+      // 2) da metà il vecchio lascia al nuovo la parte centrale e gli alti: di lui restano basso e cassa
+      lin(co.autoMid.gain, 0, tB(h - 2), -14, tB(h)); exp(co.autoLP.frequency, 20000, tB(h - 2), 260, tB(h)); for (let k = 1; k <= 4; k++) ci.setStems(1, k / 4, tB(h - 2 + k / 2) - 0.02);
+      // 3) il basso si ritira e sul drop arriva quello del nuovo
+      out(L - 4, L - 1); x.tail = 1;
+    } else {
+      // 1) il vecchio intero, il nuovo senza voce né bassi. 2) da metà il basso è del nuovo: del vecchio restano voce e, per poco, un velo di musica
+      const z = h + Math.max(2, Math.floor((L - h) / 2));
+      ci.setStems(0, 1); ci.setStems(1, 1, tB(L) - 0.03); lin(ci.autoMid.gain, 0, tB(h - 1), -9, tB(h)); lin(ci.autoMid.gain, -9, tB(z - 1), 0, tB(z));
+      for (let k = 0; k <= 4; k++) co.setStems(1, 0.7 * (1 - k / 4), tB(h + (z - h) * k / 4) - 0.02);
+      exp(co.autoHP.frequency, 10, tB(h), 140, tB(h + 1));
+      lin(co.echoSend.gain, 0, tB(L - 4), 0.6, tB(L - 1.5)); lin(co.echoSend.gain, 0.6, tB(L - 0.7), 0, tB(L - 0.2)); out(L - 3, L - 0.5); x.tail = 3;
+    }
   },
   // Parola in loop: il vecchio suona intero, poi la sua frase più forte (presa anche da un altro punto del brano) torna a tempo
   // sopra l'intro del nuovo: intera, poi più fitta, e l'ultima si scioglie nell'eco prima del drop. La base del vecchio se ne va piano sotto.
@@ -2754,12 +2866,14 @@ const Automix = {
       case 'looproll': {
         // l'ultima battuta appena sentita va in loop: 4, poi 2, poi 1 beat, col passa-alto che sale mentre il nuovo cresce
         const seq = F === 16 ? [[4, 2], [2, 2], [1, 4]] : F === 8 ? [[4, 1], [2, 1], [1, 2]] : [[2, 1], [1, 2]];
-        this.loops(x, fs, seq, last(fs));
-        lowOut(fs + F / 2); exp(co.autoHP.frequency, 10, tB(fs), 1100, tD); out(L - F / 4, L); break;
+        // gli ultimi giri si sciolgono in un'eco a tempo invece di spegnersi di colpo
+        this.loops(x, fs, seq, last(fs)); const w = Math.min(4, F / 2);
+        delay(); co.echoFb.gain.setValueAtTime(0.5, now); send(co.echoSend.gain, L - w - 1, L - 2, 0.6, L - 1); x.tail = 3;
+        lowOut(fs + F / 2); exp(co.autoHP.frequency, 10, tB(fs), 1100, tD); out(L - w, L); break;
       }
       case 'roll': {
         const R = Math.min(8, L / 2), seq = R >= 8 ? [[1, 4], [0.5, 4], [0.25, 8]] : [[1, 1], [0.5, 2], [0.25, 4]], k0 = L - R;
-        this.loops(x, k0, seq, last(k0)); lowOut(k0 + R / 4); exp(co.autoHP.frequency, 10, tB(k0), 1400, tD); lin(g, 1, tB(k0), 0.35, tB(L - 0.5)); g.linearRampToValueAtTime(0, tD - 0.006); break;
+        this.loops(x, k0, seq, last(k0)); delay(); co.echoFb.gain.setValueAtTime(0.45, now); send(co.echoSend.gain, L - R / 2, L - 1, 0.4, L - 0.5); x.tail = 3; lowOut(k0 + R / 4); exp(co.autoHP.frequency, 10, tB(k0), 1400, tD); lin(g, 1, tB(k0), 0.35, tB(L - 0.5)); g.linearRampToValueAtTime(0, tD - 0.006); break;
       }
       case 'echo':
         delay(); send(co.echoSend.gain, h, L * 0.75, 0.75, L - 1); exp(co.autoHP.frequency, 10, tB(h), 450, tB(L * 0.85)); lowOut(L * 0.75); out(L * 0.6, L - 1); x.tail = 3; break;
@@ -2831,24 +2945,26 @@ const Automix = {
   // escono con l'effetto scelto. L'intonazione viene corretta nel worker, così il vecchio non diventa più acuto o più grave.
   farExit(x, style) {
     if (x.p.cont) return this.carryExit(x, style);
-    const { O, p, tB, tS, tD, L, u, co, lin, exp, out, lowOut, now } = x, per = u * p.rO, n8 = Math.min(8, L);
-    const end = O.posAt(tS), from = Math.max(0, end - n8 * per), sr = O.buffer.sampleRate;
+    const { O, p, tB, tS, tD, L, u, co, lin, exp, out, lowOut, now } = x, per = u * p.rO, n8 = Math.min(8, L), bw = O.a.beatLen / 2;
+    const cut = this.loopCut(O, O.posAt(tS), n8 * per), end = cut.end, from = Math.max(0, end - n8 * per), sr = O.buffer.sampleRate;
     const seq = style === 'looproll' || style === 'roll' ? (L >= 16 ? [[8, Math.max(1, Math.floor(L / 8) - 1)], [4, 1], [2, 1], [1, 2]] : [[4, 1], [2, 1], [1, 2]]) : L >= 16 ? [[8, L / 8]] : [[4, L / 4]];
-    lin(co.gate.gain, 1, tS - 0.004, 0, tS + 0.002);
-    const play = (buf, off) => { let k = 0; for (const [len, n] of seq) for (let i = 0; i < n; i++) { this.piece(co, buf, tB(k), off + (n8 - seq[0][0]) * per, p.rO, tB(k + len)); k += len; } };
+    lin(co.gate.gain, 1, tS - 0.012, 0, tS - 0.004);
+    const play = (buf, off) => { let k = 0; for (const [len, n] of seq) for (let i = 0; i < n; i++) { this.piece(co, buf, tB(k), off + (n8 - seq[0][0]) * per, p.rO, tB(k + len), 1, true); k += len; } };
     let done = false; const plain = () => { if (!done) { done = true; play(O.buffer, from); } };
     const wait = (tS - ctx.currentTime - 0.12) * 1000;
     if (Stems.ok && wait > 60) {
-      const a = Math.floor(from * sr), n = Math.ceil((n8 * per + 0.05) * sr), semis = -12 * Math.log2(p.rO), timer = setTimeout(plain, wait);
-      Promise.all([0, 1].map(c => { const d = O.buffer.getChannelData(c).slice(a, a + n); return Stems.call({ op: 'shift', x: d, semis }, [d.buffer]); })).then(r => {
+      const a = Math.floor(Math.max(0, from - 0.05) * sr), n = Math.ceil((n8 * per + 0.1) * sr), z = Math.round((end - bw - a / sr) * sr), semis = -12 * Math.log2(p.rO), timer = setTimeout(plain, wait);
+      // se il giro cade a metà parola, la voce sfuma nell'ultimo mezzo beat del pezzo
+      Promise.all([0, 1].map(c => { const d = O.buffer.getChannelData(c).slice(a, a + n), v = cut.sung && O.buffer.numberOfChannels > 3 ? O.buffer.getChannelData(2 + c) : null; if (v) for (let i = Math.max(0, z); i < d.length; i++) d[i] -= v[a + i] * 0.9 * Math.min(1, (i - z) / (bw * 0.8 * sr)); return Stems.call({ op: 'shift', x: d, semis }, [d.buffer]); })).then(r => {
         if (done || !this.trans || this.trans.O !== O) return; done = true; clearTimeout(timer);
         const b = ctx.createBuffer(2, r[0].voice.length, sr); r.forEach((q, c) => b.copyToChannel(q.voice, c)); play(b, from - a / sr);
       }).catch(() => { clearTimeout(timer); plain(); });
     } else plain();
     // prima metà: il vecchio resta pieno (il nuovo è ancora senza bassi), poi si svuota
     lowOut(L / 2); exp(co.autoHP.frequency, 10, tB(L / 2), 1100, tD);
-    const wet = style === 'echo' || style === 'scratch' ? co.echoSend.gain : co.revSend.gain; co.echoDelay.delayTime.setValueAtTime(clamp(u * 0.75, 0.05, 3.9), now);
-    lin(wet, 0, tB(L * 0.4), 0.7, tB(L * 0.8)); lin(wet, 0.7, tB(L - 1), 0, tB(L - 0.5));
+    const wet = style === 'echo' || style === 'scratch' || style === 'looproll' || style === 'roll' ? co.echoSend.gain : co.revSend.gain; co.echoDelay.delayTime.setValueAtTime(clamp(u * 0.75, 0.05, 3.9), now);
+    const top = style === 'looproll' || style === 'roll' ? 0.3 : 0.7, off = top < 0.5 ? L - 2 : L - 1; // giri corti: l'eco si somma in fretta
+    lin(wet, 0, tB(L * 0.4), top, tB(L * 0.8)); lin(wet, top, tB(off), 0, tB(off + 0.5));
     if (style === 'silence') { out(L * 0.6, L - 1); const gi = x.ci.autoGain.gain; gi.cancelScheduledValues(tB(L - 1) - 0.04); gi.setValueAtTime(x.lift, tB(L - 1) - 0.03); gi.linearRampToValueAtTime(0, tB(L - 1)); gi.setValueAtTime(0, tD - 0.012); gi.linearRampToValueAtTime(1, tD - 0.002); }
     else out(L * 0.6, L - 0.25);
     x.tail = 3;
@@ -3484,6 +3600,21 @@ const SegInd = {
   }
 };
 let zoomSec = 8;
+// battute sull'onda, su tutta l'altezza: beat sottile, inizio battuta (ogni 4) netto, inizio frase (ogni 32) più spesso.
+// I tratti pieni in alto e in basso si leggono anche dove l'onda è chiara. Con lo zoom largo i beat troppo fitti
+// spariscono e restano battute e frasi. Solo rettangoli: a ogni fotogramma non costa quasi nulla.
+function drawGrid(g, W, H, a, t0, pxPerSec) {
+  const u = devicePixelRatio, beatPx = a.beatLen * pxPerSec / u, every = beatPx >= 18 ? 1 : beatPx * 4 >= 9 ? 4 : 32;
+  const kB = Math.floor(gBeatOf(a, t0 + W / pxPerSec));
+  for (let k = Math.ceil(gBeatOf(a, t0)); k <= kB; k++) {
+    const phrase = ((k - a.phraseOffset) % 32 + 32) % 32 === 0, bar = phrase || ((k - a.barOffset) % 4 + 4) % 4 === 0;
+    if (every > 1 && !(every === 4 ? bar : phrase)) continue;
+    const x = (gPosOfBeat(a, k) - t0) * pxPerSec, w = (phrase ? 2 : 1) * u, t = H * (phrase ? 0.24 : bar ? 0.18 : 0.09);
+    if (bar) { g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(x - w / 2 - u, 0, w + 2 * u, H); } // bordo scuro: stacca dalla cassa
+    g.fillStyle = phrase ? 'rgba(255,255,255,.7)' : bar ? 'rgba(255,255,255,.42)' : 'rgba(255,255,255,.22)'; g.fillRect(x - w / 2, 0, w, H);
+    g.fillStyle = bar ? '#fff' : 'rgba(255,255,255,.6)'; g.fillRect(x - w / 2, 0, w, t); g.fillRect(x - w / 2, H - t, w, t);
+  }
+}
 function drawZoom(d, cv) {
   const cw = Math.round(cv.clientWidth * devicePixelRatio), ch = Math.round(cv.clientHeight * devicePixelRatio);
   if (cw < 1 || ch < 1) return; // canvas nascosto (layout senza waveform): un tile alto 0 fa fallire drawImage
@@ -3523,14 +3654,7 @@ function drawZoom(d, cv) {
       for (const [i, tl] of tiles) g.drawImage(tl, (i * tileT - t0) * pxPerSec, 0, TW * sc, H);
       g.restore();
     }
-    // griglia
-    const a = d.a, kA = Math.ceil(gBeatOf(a, t0)), kB = Math.floor(gBeatOf(a, t0 + span));
-    for (let k = kA; k <= kB; k++) {
-      const x = (gPosOfBeat(a, k) - t0) * pxPerSec;
-      const isBar = ((k - a.barOffset) % 4 + 4) % 4 === 0, isPhrase = ((k - a.phraseOffset) % 32 + 32) % 32 === 0;
-      g.fillStyle = isPhrase ? 'rgba(255,255,255,.55)' : isBar ? 'rgba(255,255,255,.28)' : 'rgba(255,255,255,.09)';
-      g.fillRect(x, 0, isPhrase ? 2 : 1, isPhrase ? H : isBar ? H * 0.16 : H * 0.08);
-    }
+    drawGrid(g, W, H, d.a, t0, pxPerSec);
     // punti di mix dell'automix
     if (Automix.on && Automix.plan && Automix.lead === d) {
       const x = (d.posOfBeat(Automix.plan.m) - t0) * pxPerSec, x2 = (d.posOfBeat(Automix.plan.m + Automix.plan.L) - t0) * pxPerSec;
@@ -3697,7 +3821,7 @@ const RekordboxPdb = {
   },
   // importa nel MixMafia: brani abbinati per nome file; readFile(percorso) legge i file ANLZ dalla chiavetta
   async import(buf, readFile, dev = '') {
-    const db = this.parse(buf), find = DJImport.finder(), keys = new Map(); let matched = 0, cues = 0, grids = 0;
+    const db = this.parse(buf), find = DJImport.finder(dev), keys = new Map(); let matched = 0, cues = 0, grids = 0;
     for (const r of db.tracks.values()) {
       const nm = DJImport.base(r.file || r.path), t = find(r.path, nm); keys.set(r.id, DJImport.key(t, nm)); if (!t) continue; matched++;
       if (r.title && t.title === parseName(t.name).title) t.title = r.title; if (r.artist && !t.artist) t.artist = r.artist;
@@ -3724,8 +3848,24 @@ const RekordboxPdb = {
 // App desktop: la chiavetta con "Engine Library" o "PIONEER" viene vista appena la inserisci.
 // Browser: la scegli una volta, MixMafia ricorda il permesso e la rilegge da sola alle aperture successive.
 // Si leggono i database (Engine m.db, rekordbox export.pdb + ANLZ); i brani restano sulla chiavetta (non copiati).
+// Più chiavette insieme: ognuna con la sua riga e il suo albero. Separate, "Tutti i brani", ricerca e Automix usano il PC e la chiavetta
+// su cui si sta (cur); unite (∞) usano tutto, come una libreria sola.
 const Usb = {
-  dev: null, busy: false, tracks: 0, SKIP: /^(\.|\$|System Volume Information$|RECYCLER$|PIONEER$|Engine Library$|_Serato_)/i,
+  devs: [], cur: '', fused: false, jobs: 0, msg: '', saved: [], off: new Set(), SKIP: /^(\.|\$|System Volume Information$|RECYCLER$|PIONEER$|Engine Library$|_Serato_)/i,
+  get busy() { return this.jobs > 0; },
+  get dev() { return this.get(this.cur) || this.devs[0] || null; },
+  get(name) { return this.devs.find(d => d.name === name); },
+  on(t, name) { return srcsOf(t).some(s => s.dev === name); },
+  get split() { return this.devs.length > 1 && !this.fused; },
+  pool() { return this.split ? lib.tracks.filter(t => srcsOf(t).some(s => !s.dev || s.dev === this.cur)) : lib.tracks.slice(); },
+  count(name) { let n = 0; for (const t of lib.tracks) if (this.on(t, name)) n++; return n; },
+  // aperta una vista di quella chiavetta: da separate è lei quella in uso
+  use(name) { if (!name || name === this.cur || !this.get(name)) return; this.cur = name; if (this.split) { updateCounts(); Playlists.renderSide(); } },
+  fuse(on) {
+    this.fused = on; try { localStorage.setItem('mmUsbFuse', on ? '1' : ''); } catch (e) { }
+    this.render(); Playlists.renderSide(); updateLibHeader(); renderLibrary(); Mashup.refreshIfFollowing(); SetPath.sync(true);
+    toast(on ? `Chiavette unite: ricerca, Tutti i brani e Automix ${this.devs.length > 2 ? 'le usano tutte' : 'usano entrambe'}` : `Chiavette separate: ricerca, Tutti i brani e Automix usano ${this.cur}`);
+  },
   supported() { return !!(window.mmUsb || window.showDirectoryPicker); },
   // adattatori: stessa interfaccia per la cartella del browser e per l'app desktop
   fromHandle(h) {
@@ -3742,10 +3882,10 @@ const Usb = {
       async bytes(rel) { return new Uint8Array(await (await this.file(rel)).arrayBuffer()); }
     };
   },
-  fromDesktop(root, name) {
+  fromDesktop(root, name, letter) {
     const A = window.mmUsb, ab = (u) => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength);
     return {
-      name, root, kind: 'desktop',
+      name, root, letter, kind: 'desktop',
       list: (rel) => A.list(root, rel),
       async file(rel, info) {
         const st = info || await A.stat(root, rel), nm = rel.split('/').pop();
@@ -3770,8 +3910,21 @@ const Usb = {
     return out;
   },
   async tryBytes(fs, rel) { try { return await fs.bytes(rel); } catch (e) { return null; } },
-  async scan(fs) {
-    if (this.busy) return; this.busy = true; this.dev = fs; this.render('Leggo la chiavetta…');
+  // una lettura alla volta: la seconda chiavetta aspetta la prima
+  scan(fs) {
+    const base = fs.name; for (let i = 2; this.get(fs.name); i++) fs.name = base + ' ' + (i === 2 && fs.letter ? fs.letter : i); // due chiavette con lo stesso nome
+    if (fs.letter && fs.letter !== fs.name && !this.get(fs.letter)) this.rename(fs.letter, fs.name);
+    this.devs.push(fs); if (!this.get(this.cur)) this.cur = fs.name;
+    this.jobs++; this.render(); Playlists.renderSide();
+    return this.q = (this.q || Promise.resolve()).then(() => fs.gone || this.read(fs)).catch(e => console.warn(e)).then(() => { this.jobs--; this.msg = ''; this.render(); });
+  },
+  // le playlist salvate quando la chiavetta si chiamava come la lettera dell'unità passano al nome vero
+  rename(from, to) {
+    const L = Playlists.nodes().filter(n => n.dev === from); if (!L.length || Playlists.nodes().some(n => n.dev === to)) return;
+    for (const n of L) n.dev = to; Playlists.save();
+  },
+  async read(fs) {
+    this.msg = `Leggo ${fs.name}…`; this.render();
     try {
       const eng = await this.tryBytes(fs, 'Engine Library/Database2/m.db'), pdb = await this.tryBytes(fs, 'PIONEER/rekordbox/export.pdb');
       const idx = await this.index(fs);
@@ -3789,80 +3942,112 @@ const Usb = {
       // prima i brani delle playlist (analizzati subito), poi gli altri: si vedono nelle cartelle e si analizzano quando li apri
       const files = [], dirs = new Map(), lazy = new Set();
       if (want) idx.sort((x, y) => want.has(y.name) - want.has(x.name));
-      for (let i = 0; i < idx.length && i < 8000; i += 24) {
+      for (let i = 0; i < idx.length && i < 8000 && !fs.gone; i += 24) {
         const got = await Promise.all(idx.slice(i, i + 24).map(async v => { try { return [v, await fs.file(v.rel, v.info)]; } catch (e) { return null; } }));
         for (const g of got) if (g) { files.push(g[1]); dirs.set(g[1], [g[0].dir]); if (want && !want.has(g[0].name)) lazy.add(g[1]); }
       }
+      if (fs.gone) return;
       await addFiles(files, { usb: fs.name, quiet: true, dirs, lazy });
+      if (fs.gone) return this.forget(fs.name);
       const msgs = [];
       if (eng) { try { msgs.push((await EngineDJ.importFile(new Blob([eng]), fs.name)).msg); } catch (e) { msgs.push('Engine DJ: database non leggibile'); console.warn(e); } }
       if (pdb) { try { msgs.push((await RekordboxPdb.import(pdb, (p) => fs.bytes(p.replace(/^\/+/, '')), fs.name)).msg); } catch (e) { msgs.push('rekordbox: database non leggibile'); console.warn(e); } }
       if (crates.length) { try { msgs.push(DJImport.serato(crates, fs.name).msg); } catch (e) { msgs.push('Serato: crate non leggibili'); console.warn(e); } }
-      Playlists.save();
-      this.tracks = lib.tracks.filter(t => t.usb === fs.name).length;
-      toast(`Chiavetta "${fs.name}": ${this.tracks} brani${msgs.length ? ' · ' + msgs.join(' · ') : (want ? '' : ' (nessun database Engine o rekordbox: aggiunti i brani delle cartelle)')}`, 8000);
+      if (fs.gone) return this.forget(fs.name);
+      Playlists.save(); const n = this.count(fs.name);
+      toast(`Chiavetta "${fs.name}": ${n} brani${msgs.length ? ' · ' + msgs.join(' · ') : (want ? '' : ' (nessun database Engine o rekordbox: aggiunti i brani delle cartelle)')}`, 8000);
       renderLibrary();
-    } catch (e) { console.warn(e); toast('Non riesco a leggere la chiavetta'); }
-    this.busy = false; this.render();
+    } catch (e) { console.warn(e); if (fs.gone) return this.forget(fs.name); toast(`Non riesco a leggere la chiavetta "${fs.name}"`); }
     // prima volta con questa chiavetta: si apre la prima sorgente, le altre restano chiuse
     { const g = ['engine', 'rekordbox', 'serato'].map(s => s + '|' + fs.name), n = g.find(x => Playlists.roots(x).length), key = n ? 'g:' + n : 'gd:' + fs.name; if (![...g.map(x => 'g:' + x), 'gd:' + fs.name].some(k => Playlists.open.has(k) || Playlists.open.has('!' + k))) Playlists.setOpen(key, true); }
     Playlists.renderSide(); updateLibHeader();
   },
-  // scollega: tolgo dalla libreria i brani della chiavetta (non quelli sui deck)
-  detach(quiet) {
-    const name = this.dev && this.dev.name; if (!name) return;
+  // toglie i brani che stavano solo lì (non quelli sui deck); chi è anche sul PC o su un'altra chiavetta si legge da là
+  forget(name) {
     const keep = new Set([decks.A.track, decks.B.track]);
     lib.tracks = lib.tracks.filter(t => {
-      if (t.usb !== name || keep.has(t)) return true;
+      if (!this.on(t, name)) return true;
+      const rest = srcsOf(t).filter(s => s.dev !== name); if (rest.length) { setSrcs(t, rest); return true; }
+      if (keep.has(t)) return true;
       if (t.cover) { try { URL.revokeObjectURL(t.cover); } catch (e) { } t.cover = undefined; }
       return false;
     });
-    Automix.queue = Automix.queue.filter(t => lib.tracks.includes(t)); Automix.renderQueue && Automix.renderQueue();
-    this.dev = null; this.tracks = 0; { const n = Playlists.atView(lib.view); if (lib.view === 'usb' || (n && n.dev === name)) setLibView('all'); else renderLibrary(); }
-    Playlists.renderSide();
-    updateCounts(); this.render(); if (!quiet) toast('Chiavetta scollegata');
+    const have = new Set(lib.tracks), n = Automix.queue.length; Automix.queue = Automix.queue.filter(t => have.has(t)); Automix.renderQueue && Automix.renderQueue(); if (Automix.queue.length < n) SetPath.sync();
   },
+  detach(name, quiet) {
+    const fs = this.get(name); if (!fs) return;
+    fs.gone = true; this.devs = this.devs.filter(d => d !== fs); if (this.cur === name) this.cur = this.devs.length ? this.devs[0].name : '';
+    this.forget(name);
+    const v = lib.view, p = Playlists.atView(v); if (v === 'usb:' + name || (p && p.dev === name)) setLibView('all'); else renderLibrary();
+    Playlists.renderSide(); updateLibHeader(); updateCounts(); this.render(); if (!quiet) toast(`Chiavetta "${name}" scollegata`);
+  },
+  // tasto Scollega: resta fuori finché non la si toglie e rimette
+  eject(name) {
+    const fs = this.get(name); if (!fs) return; this.detach(name);
+    if (fs.root) this.off.add(fs.root); else { this.saved = this.saved.filter(h => h !== fs.h); this.keep(); }
+  },
+  keep() { if (this.saved.length) DB.put('meta', '__usbHandle', this.saved); else DB.del('meta', '__usbHandle'); },
   async pick() {
-    if (window.mmUsb) { // app desktop: la trova da sola; a mano si può indicare qualsiasi chiavetta o cartella
-      const d = window.mmUsb.pick ? await window.mmUsb.pick() : null; if (d) { if (this.dev) this.detach(true); await this.scan(this.fromDesktop(d.root, d.name)); }
+    if (window.mmUsb) { // app desktop: le trova da sola; a mano si può indicare qualsiasi chiavetta o cartella
+      const d = window.mmUsb.pick ? await window.mmUsb.pick() : null; if (!d) return;
+      this.off.delete(d.root); if (this.devs.some(x => x.root === d.root)) toast('Questa chiavetta è già collegata'); else await this.scan(this.fromDesktop(d.root, d.name, d.letter));
       return;
     }
     let h; try { h = await window.showDirectoryPicker({ id: 'mm-usb', mode: 'read' }); } catch (e) { return; }
-    DB.put('meta', '__usbHandle', h); this.saved = h; await this.scan(this.fromHandle(h));
+    for (const x of this.saved) if (await x.isSameEntry(h)) { const d = this.devs.find(d => d.h === x); if (d) this.detach(d.name, true); this.saved = this.saved.filter(y => y !== x); break; } // la stessa: si rilegge
+    this.saved.push(h); this.keep(); await this.open(h);
   },
-  async reconnect() {
-    const h = this.saved; if (!h) return this.pick();
+  open(h) { const fs = this.fromHandle(h); fs.h = h; return this.scan(fs); },
+  async reconnect(h) {
     try { if ((await h.requestPermission({ mode: 'read' })) !== 'granted') return; } catch (e) { return this.pick(); }
-    await this.scan(this.fromHandle(h));
+    if (!this.devs.some(d => d.h === h)) await this.open(h);
   },
-  render(msg) {
+  IC: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h8v6H8z"/><path d="M6 9h12v8a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4z"/><path d="M10.5 5.5h0M13.5 5.5h0"/></svg>',
+  // due anelli separati che, uniti, diventano un infinito
+  INF: '<svg class="inf" viewBox="0 0 32 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5"/><circle cx="24" cy="8" r="5"/><path pathLength="1" d="M16 8c-2.6-3.4-4.9-5-7.6-5a5 5 0 0 0 0 10c2.7 0 5-1.6 7.6-5s4.9-5 7.6-5a5 5 0 0 1 0 10c-2.7 0-5-1.6-7.6-5z"/></svg>',
+  rowHtml(d, many) {
+    const v = 'usb:' + d.name, nm = escapeHtml(d.name), op = Playlists.open.has(v);
+    return `<div class="usbrow${many && this.split && d.name !== this.cur ? ' rest' : ''}"><button data-lv="${escapeHtml(v)}" class="${lib.view === v ? 'on' : ''}"${many ? ` aria-expanded="${op}"` : ''} title="Brani della chiavetta ${nm}">${many ? `<span class="tw" data-tw="1">${Playlists.IC.ch}</span>` : ''}${this.IC}<span class="nm">${nm}</span> <span class="cnt">${this.count(d.name) || ''}</span></button>` +
+      (many ? '' : this.addHtml()) + `<button class="ib" data-usboff="${nm}" title="Scollega ${nm}" aria-label="Scollega ${nm}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l7 8H5z"/><path d="M5 17h14"/></svg></button></div>`;
+  },
+  addHtml() { return '<button class="ib" data-usbadd title="Collega un\'altra chiavetta" aria-label="Collega un\'altra chiavetta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>'; },
+  render() {
     const el = $('#usbBox'); if (!el) return;
     if (!this.supported()) { el.innerHTML = ''; return; }
-    const ic = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h8v6H8z"/><path d="M6 9h12v8a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4z"/><path d="M10.5 5.5h0M13.5 5.5h0"/></svg>';
-    if (msg) { el.innerHTML = `<button disabled>${ic}<span>${escapeHtml(msg)}</span></button>`; return; }
-    if (this.dev) { el.innerHTML = `<div class="usbrow"><button data-lv="usb" class="${lib.view === 'usb' ? 'on' : ''}" title="Brani della chiavetta">${ic}<span>${escapeHtml(this.dev.name)}</span> <span class="cnt">${this.tracks}</span></button><button class="ib" id="usbOff" title="Scollega la chiavetta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l7 8H5z"/><path d="M5 17h14"/></svg></button></div>`; return; }
-    if (window.mmUsb) { el.innerHTML = `<button id="usbGo" title="La chiavetta con Engine DJ, rekordbox o Serato si collega da sola. Se non la vedi, clicca e scegli tu la chiavetta o la cartella">${ic}<span>Collega chiavetta</span></button>`; return; }
-    el.innerHTML = this.saved ? `<button id="usbGo" title="Rileggi la chiavetta scelta l'ultima volta">${ic}<span>Ricollega "${escapeHtml(this.saved.name)}"</span></button>` : `<button id="usbGo" title="Scegli la chiavetta (o una cartella): la prossima volta si ricollega da sola">${ic}<span>Collega chiavetta</span></button>`;
+    const n = this.devs.length, btn = (at, tip, label) => `<button ${at} title="${tip}">${this.IC}<span>${escapeHtml(label)}</span></button>`; let h = '';
+    if (n > 1) {
+      // il tasto resta lo stesso elemento: così gli anelli si muovono da uno stato all'altro
+      let f = $('#usbFuse'); const all = n > 2 ? 'le chiavette' : 'le due chiavette';
+      if (!f) { el.innerHTML = `<div class="usbrow"><button id="usbFuse">${this.INF}<span></span></button>${this.addHtml()}</div><div class="more"></div>`; f = $('#usbFuse'); f.getBoundingClientRect(); }
+      f.classList.toggle('fused', this.fused); f.setAttribute('aria-pressed', this.fused); f.lastElementChild.textContent = this.fused ? 'Chiavette unite' : 'Unisci le chiavette';
+      f.title = this.fused ? `Ricerca, Tutti i brani e Automix usano ${all} insieme. Clicca per separarle` : `Unisci ${all}: ricerca, Tutti i brani e Automix le usano come una libreria sola`;
+    } else if (n) h = this.rowHtml(this.devs[0]);
+    if (this.msg) h += `<button disabled>${this.IC}<span>${escapeHtml(this.msg)}</span></button>`;
+    if (!window.mmUsb) for (const [i, x] of this.saved.entries()) if (!this.devs.some(d => d.h === x)) h += btn(`data-usbre="${i}"`, 'Rileggi la chiavetta scelta l\'ultima volta', `Ricollega "${x.name}"`);
+    if (!n && !h) h = btn('id="usbGo"', window.mmUsb ? 'Le chiavette con Engine DJ, rekordbox o Serato si collegano da sole, anche più di una. Se non la vedi, clicca e scegli tu la chiavetta o la cartella' : 'Scegli la chiavetta (o una cartella): la prossima volta si ricollega da sola', 'Collega chiavetta');
+    (n > 1 ? el.querySelector('.more') : el).innerHTML = h;
   },
   async init() {
     const el = $('#usbBox'); if (!el) return;
-    el.addEventListener('click', (e) => {
-      if (e.target.closest('#usbOff')) { this.detach(); if (!window.mmUsb) { this.saved = null; DB.del('meta', '__usbHandle'); this.render(); } return; }
-      if (e.target.closest('#usbGo')) this.saved ? this.reconnect() : this.pick();
+    try { this.fused = localStorage.getItem('mmUsbFuse') === '1'; } catch (e) { }
+    $('#sideNav').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-usboff],[data-usbadd],[data-usbre],#usbGo,#usbFuse'); if (!b) return;
+      if (b.dataset.usboff != null) this.eject(b.dataset.usboff); else if (b.dataset.usbre != null) this.reconnect(this.saved[+b.dataset.usbre]);
+      else if (b.id === 'usbFuse') this.fuse(!this.fused); else this.pick();
     });
     this.render();
     if (window.mmUsb) {
-      const sync = async (list) => {
-        const cur = this.dev && this.dev.root;
-        if (cur && !list.some(d => d.root === cur)) this.detach();
-        if (!this.dev && list.length) await this.scan(this.fromDesktop(list[0].root, list[0].name));
+      const sync = (list) => {
+        const has = (r) => list.some(d => d.root === r);
+        for (const r of this.off) if (!has(r)) this.off.delete(r);
+        for (const d of this.devs.slice()) if (!has(d.root)) this.detach(d.name);
+        return Promise.all(list.filter(d => !this.off.has(d.root) && !this.devs.some(x => x.root === d.root)).map(d => this.scan(this.fromDesktop(d.root, d.name, d.letter))));
       };
       window.mmUsb.onChange(sync); sync(await window.mmUsb.drives()); return;
     }
     if (!window.showDirectoryPicker) return;
-    const h = await DB.get('meta', '__usbHandle').catch(() => null); if (!h || !h.queryPermission) return;
-    this.saved = h; this.render();
-    try { if ((await h.queryPermission({ mode: 'read' })) === 'granted') await this.scan(this.fromHandle(h)); } catch (e) { }
+    this.saved = [].concat(await DB.get('meta', '__usbHandle').catch(() => null) || []).filter(h => h && h.queryPermission); this.render(); // prima si salvava una chiavetta sola
+    for (const h of this.saved) try { if ((await h.queryPermission({ mode: 'read' })) === 'granted') this.open(h); } catch (e) { }
   }
 };
 
@@ -4149,7 +4334,7 @@ function init() {
       updateDeckLive(d);
       const id = 'wave' + d.id, cv = LE[id], sz = waveSz[id], cw = sz.w, ch = sz.h;
       // ridisegna la waveform solo se qualcosa è cambiato (posizione, tempo, loop, cue, dimensioni)
-      const key = d.buffer ? `${d.pos.toFixed(4)}|${d.rate}|${zoomSec}|${d.loop ? d.loop.start : ''}|${d.cue}|${d.hot.join()}|${cw}|${ch}|${d.a ? 1 : 0}|${d.track && d.track.bpmMult}|${Automix.on ? 1 : 0}|${Automix.plan ? Automix.plan.m + ':' + Automix.plan.L : ''}` : 'e' + cw;
+      const key = d.buffer ? `${d.pos.toFixed(4)}|${d.rate}|${zoomSec}|${d.loop ? d.loop.start : ''}|${d.cue}|${d.hot.join()}|${cw}|${ch}|${d.a ? d.a.firstBeat + ':' + d.a.barOffset + ':' + d.a.phraseOffset : 0}|${d.track && d.track.bpmMult}|${Automix.on ? 1 : 0}|${Automix.plan ? Automix.plan.m + ':' + Automix.plan.L : ''}` : 'e' + cw;
       if (cv._k !== key) { cv._k = key; drawZoom(d, cv); }
     }
     Levels.tick();
@@ -4175,7 +4360,7 @@ function markLiveDeck() {
   document.body.classList.toggle('has-live', !!d);
 }
 function selectTrack(t) { lib.sel = t; renderLibraryMarks(); Mashup.show(t); Info.render(t); }
-function showTab(name) { name = { info: 'mashup', midi: 'connect' }[name] || name; if (Tidy.midi) Tidy.midi.hidden = name !== 'connect'; $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name)); $$('.tabbody').forEach(b => b.hidden = b.id !== 'tab-' + name); if (name === 'mashup') { Mashup.render(); Info.render(lib.sel || Mashup.shown); } }
+function showTab(name) { name = { info: 'mashup', midi: 'connect' }[name] || name; $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name)); $$('.tabbody').forEach(b => b.hidden = b.id !== 'tab-' + name); if (name === 'mashup') { Mashup.render(); Info.render(lib.sel || Mashup.shown); } }
 
 /*__MIDI__*/
 /*__MOTION__*/
