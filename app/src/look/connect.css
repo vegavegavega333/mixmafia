@@ -1,0 +1,96 @@
+
+/* ---------- Collega: tre sezioni richiudibili, un solo scorrimento ---------- */
+.sidepanel #tab-connect{gap:0;padding-top:12px;container:collega/size}
+.cn-me{padding-bottom:12px}.cn-me .mm-av.lg{display:inline-grid}/* .lg da sola è nascosta nei pannelli stretti */
+.cn-fold{flex:none;position:relative;border-top:1px solid var(--line);background:var(--panel)}
+/* mentre si apre sta sopra: le altre le escono da sotto, niente si sovrappone */
+.cn-fold.opening{z-index:2}
+.cn-fold>summary{display:flex;align-items:center;gap:12px;min-height:58px;padding:0 4px 0 2px;cursor:pointer;list-style:none;user-select:none}
+.cn-fold>summary::-webkit-details-marker{display:none}
+.cn-fold>summary>svg{width:22px;height:22px;flex:none;color:var(--dim);transition:color .2s}
+.cn-fold>summary:hover>svg,.cn-fold[open]>summary>svg{color:var(--text)}
+.cn-fold>summary::after{content:"";flex:none;width:8px;height:8px;margin:0 5px 4px;border:solid var(--dim);border-width:0 1.8px 1.8px 0;transform:rotate(45deg);transition:transform .34s cubic-bezier(.34,1.45,.5,1)}
+.cn-fold[open]>summary::after{transform:translateY(4px) rotate(-135deg)}
+.cn-fold>summary:focus-visible{outline:2px solid rgba(255,255,255,.55);outline-offset:-2px;border-radius:10px}
+.cn-ht{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.cn-ht b{font-size:18px;line-height:1.1;font-weight:750;font-stretch:80%}
+.cn-ht small{display:flex;align-items:center;gap:7px;font-size:13px;line-height:1.2;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cn-fold[open] .cn-ht small.idle{display:none}
+.cn-fold .cn-dot.wait{animation:none}
+.cn-in{padding:2px 0 18px;animation:cnIn .34s cubic-bezier(.16,1,.3,1)}
+@keyframes cnIn{from{opacity:0;transform:translateY(-8px)}}
+.cn-in .cn-sec{padding:0;border:0}.cn-in .cn-sec+.cn-sec{padding-top:16px;margin-top:16px;border-top:1px solid var(--line)}
+.cn-in .bb-sec>.cn-h{display:none}
+.cn-in button:not(.primary):not(.ghost){transition:background .18s,transform .12s var(--ease)}.cn-in button:active{transform:scale(.97)}
+.cn-qrrow{gap:16px}.cn-qr{width:112px;height:112px}
+.cn-remote .rq-btns{display:flex;margin-top:4px}.cn-remote .rq-btns button{flex:1;height:36px;padding:0 6px;border:0;border-radius:10px;background:rgba(255,255,255,.07);font-size:13.5px;font-weight:650}.cn-remote .rq-btns button:hover{background:rgba(255,255,255,.14)}
+/* durante la configurazione guidata resta solo lei */
+.cn-focus>:not(.cn-midi),.cn-focus .cn-midi>summary{display:none}.cn-focus .cn-midi{border:0}.cn-focus .cn-in{padding:0}
+/* la testata della console resta in vista: da qui si richiude senza tornare su */
+.cn-midi[open]>summary{position:sticky;top:-14px;z-index:4;background:var(--panel)}
+
+/* ---------- console MIDI ---------- */
+#midiPanel{display:flex;flex-direction:column;gap:12px;font-size:14px}
+.cs-dev{display:flex;flex-direction:column;gap:3px}
+.cs-dev b{font-size:24px;line-height:1.05;font-weight:800;font-stretch:70%;overflow-wrap:anywhere}
+.cs-dev span{font-size:13.5px;color:var(--dim)}.cs-dev span.bad{color:var(--warn)}
+.cs-svg{max-width:520px;margin:0 auto;display:block;width:100%;height:auto;flex:none}
+.cs-b{fill:#0a0b0f;stroke:rgba(255,255,255,.09)}.cs-l{stroke:rgba(255,255,255,.07)}
+.ck{--c0:var(--c,#e9ebf0)}
+.ck .f{fill:#1a1d24;stroke:#3a3f4b;stroke-width:1;transition:fill .3s,stroke .3s}
+.ck .ln,.ck .tr{fill:none;stroke:#565c6a;stroke-width:1.6;stroke-linecap:round;transition:stroke .3s}.ck .tr{stroke:#2a2e38;stroke-width:2.4}
+.ck .gr{fill:none;stroke:rgba(255,255,255,.06)}.ck .pb{fill:none;stroke:#23262f}
+.ck .gl{fill:#7d8493}.ck text{fill:#7d8493;font-family:var(--num);font-size:18px;font-weight:800;font-stretch:70%;text-anchor:middle;pointer-events:none;transition:fill .3s}.ck text.s{font-size:7.5px;font-weight:700}
+.ck .as{fill:none;stroke:#565c6a;stroke-width:3.4;stroke-linecap:round;transition:stroke .3s}
+.ck.m .f{stroke:color-mix(in srgb,var(--c0) 62%,#3a3f4b)}.ck.m .ln{stroke:var(--c0)}.ck.m text{fill:var(--text)}.ck.m .gl,.ck.m .as{fill:var(--text)}.ck.m .as{fill:none;stroke:var(--text)}
+.ck.m.fd .f{fill:color-mix(in srgb,var(--c0) 34%,#1a1d24)}
+.ck.hot .f{fill:color-mix(in srgb,var(--c0) 72%,#1a1d24);stroke:var(--c0);transition-duration:0s}.ck.hot.jg .f{fill:color-mix(in srgb,var(--c0) 24%,#1a1d24)}.ck.hot .ln{stroke:#fff}.ck.hot .pb{fill:none}
+.ck.ask .f{fill:var(--c0);stroke:var(--c0)}.ck.ask.jg .f{fill:color-mix(in srgb,var(--c0) 30%,#1a1d24)}.ck.ask .ln,.ck.ask .as{stroke:#fff}.ck.ask.kn .ln{stroke:#0b0c10}.ck.ask .gl,.ck.ask text.s{fill:#0b0c10}.ck.ask .pb{fill:none}
+/* il gesto da fare, mostrato tre volte e poi fermo */
+.ck.ask.bt .mv{animation:csTap .7s cubic-bezier(.34,1.45,.5,1) 3}@keyframes csTap{30%{transform:scale(.78)}65%{transform:scale(1.14)}}
+.ck.ask.kn .mv{animation:csTurn 1.5s ease-in-out 3}@keyframes csTurn{25%{transform:rotate(-135deg)}75%{transform:rotate(135deg)}}
+.ck.ask.jg .mv{animation:csSpin 1.7s cubic-bezier(.5,0,.3,1) 3}@keyframes csSpin{from{transform:none}to{transform:rotate(360deg)}}
+.ck.ask.fd .mv{animation:csV 1.5s ease-in-out 3}@keyframes csV{25%{transform:translateY(-13px)}75%{transform:translateY(13px)}}
+.ck.ask.xf .mv{animation-name:csH}@keyframes csH{25%{transform:translateX(-20px)}75%{transform:translateX(20px)}}
+.cs-now{display:flex;align-items:baseline;gap:10px;min-height:20px;margin-top:-2px;font-size:14px;font-weight:600;color:var(--dim)}
+.cs-now span{flex:1;min-width:0}.cs-now.on{color:var(--text)}.cs-now.dA{color:color-mix(in srgb,var(--a) 70%,#fff)}.cs-now.dB{color:color-mix(in srgb,var(--b) 70%,#fff)}
+.cs-now b{font-weight:750;font-stretch:80%;font-variant-numeric:tabular-nums}
+#midiPanel .cs-wide{min-height:42px;border:0;border-radius:12px;background:rgba(255,255,255,.08);font-size:15px;font-weight:700}#midiPanel .cs-wide:hover{background:rgba(255,255,255,.14)}
+#csTabs{flex:none;margin-top:4px}
+.cs-list,.cs-opts{display:flex;flex-direction:column}
+.cs-list{margin-top:-4px;animation:cnIn .3s cubic-bezier(.16,1,.3,1)}
+.cs-row{display:flex;align-items:center;gap:8px;min-height:42px;font-size:14px;font-weight:600;color:var(--text);border-top:1px solid var(--line)}
+.cs-list .cs-h+.cs-row,.cs-list.one .cs-row:first-child{border-top:0}
+.cs-row>span:first-child{flex:1;min-width:0}
+.cs-h{display:flex;gap:8px;height:22px;align-items:end}.cs-h span{flex:1}.cs-h i{width:76px;text-align:center;font-style:normal;font-weight:800;font-size:14px}.cs-h .a{color:var(--a)}.cs-h .b{color:var(--b)}
+#midiPanel .cs-row button{flex:none;min-width:76px;height:30px;min-height:0;padding:0 8px;border:0;border-radius:8px;background:rgba(255,255,255,.07);color:var(--text);font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}
+#midiPanel .cs-list .cs-row button{background:none;color:var(--faint);box-shadow:inset 0 0 0 1px var(--line)}
+#midiPanel .cs-list .cs-row button.m{--c:#e9ebf0;background:color-mix(in srgb,var(--c) 13%,transparent);color:color-mix(in srgb,var(--c) 45%,#fff);box-shadow:none}
+#midiPanel .cs-list .cs-row button.m[data-md=A],#midiPanel .cs-list [data-md=A]{--c:var(--a)}#midiPanel .cs-list .cs-row button.m[data-md=B],#midiPanel .cs-list [data-md=B]{--c:var(--b)}
+#midiPanel .cs-row button:hover{background:rgba(255,255,255,.14);color:#fff}
+#midiPanel .cs-list .cs-row button.hit{background:var(--c,#e9ebf0);color:#0b0c10;transition-duration:0s}
+#midiPanel .cs-list .cs-row button.ask{background:var(--text);color:#0b0c10;box-shadow:none}
+#midiPanel .cs-row button.primary{background:var(--text);color:#0b0c10}
+#midiPanel .cs-row button[data-sure]{background:rgba(255,45,77,.22);color:#fff}
+.cs-opts{margin-top:4px}.cs-opts>:first-child{border-top:1px solid var(--line)}
+.sidepanel .cs-row.toggle{display:flex}.cs-cal{padding:8px 0}
+#midiPanel button:focus-visible,.cn-in button:focus-visible{outline:2px solid rgba(255,255,255,.55);outline-offset:2px}
+
+/* passo per passo */
+#midiPanel.cs-guide{gap:10px}
+.mg-top{display:flex;align-items:center;gap:10px;min-height:32px}
+.mg-w{font-size:18px;font-weight:750;font-stretch:80%;color:color-mix(in srgb,var(--c) 78%,#fff);transition:color .3s}
+.mg-n{flex:1;font-size:14px;color:var(--dim);font-variant-numeric:tabular-nums}
+.mg-bar{flex:none;height:4px;border-radius:2px;background:rgba(255,255,255,.1);overflow:hidden}.mg-bar i{display:block;height:100%;background:var(--c);transform-origin:0 50%;transition:transform .45s cubic-bezier(.16,1,.3,1),background .3s}
+.mg-t{min-height:56px;display:flex;align-items:center}
+.mg-t b{font-size:26px;line-height:1.06;font-weight:800;font-stretch:70%;text-wrap:balance;animation:amName .32s cubic-bezier(.16,1,.3,1)}.mg-t b.p{animation-name:amNameP}
+.mg-btns{display:flex;gap:8px}
+#midiPanel .mg-btns button{flex:1;height:42px;border:0;border-radius:12px;background:rgba(255,255,255,.08);font-size:15px;font-weight:700}#midiPanel .mg-btns button:hover{background:rgba(255,255,255,.15)}#midiPanel .mg-btns button:disabled{opacity:.35}
+/* il disegno prende l'altezza che avanza: i tasti restano sempre in vista, senza scorrere */
+.cs-guide .cs-svg{width:auto;max-width:100%;height:clamp(84px,calc(100cqh - 218px),150px);margin:0 auto}
+@container collega (max-height:330px){
+  #midiPanel.cs-guide{gap:6px}.mg-top{min-height:26px}.mg-t{min-height:24px}.mg-t b{font-size:18px}.cs-guide .hint{display:none}#midiPanel .mg-btns button{height:34px}
+  .cs-guide .cs-svg{height:clamp(56px,calc(100cqh - 160px),150px)}
+  .cn-fold>summary{min-height:50px}.cn-me{padding-bottom:8px}
+}
+@media (prefers-reduced-motion:reduce){.cn-in,.cs-list,.mg-t b,.ck.ask .mv{animation:none!important}}

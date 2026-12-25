@@ -36,7 +36,7 @@ const Tidy = {
   tabs() {
     const T = $('.sidepanel .tabs'), box = (cls, t, inner) => { const d = document.createElement('details'); d.className = 'tidy-more ' + cls; d.innerHTML = `<summary>${t}</summary>`; d.append(inner); return d; };
     $('#tab-mashup').append(box('ab-info', 'Dettagli del brano', $('#infoBody')));
-    const co = $('#tab-connect'); if (co) { this.midi = box('cn-midi', 'Console MIDI', $('#midiPanel')); this.midi.hidden = true; co.after(this.midi); T.querySelector('[data-tab="midi"]').remove(); }
+T.querySelector('[data-tab="midi"]').remove(); // il pannello lo prende Connect (remote.js)
     T.querySelector('[data-tab="info"]').remove();
     for (const [k, t] of [['mashup', 'Brano'], ['fx', 'Switch']]) { const b = T.querySelector(`[data-tab="${k}"]`); b.title = t; b.querySelector('.tl').textContent = t; }
   }

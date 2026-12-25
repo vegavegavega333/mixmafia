@@ -4360,7 +4360,7 @@ function markLiveDeck() {
   document.body.classList.toggle('has-live', !!d);
 }
 function selectTrack(t) { lib.sel = t; renderLibraryMarks(); Mashup.show(t); Info.render(t); }
-function showTab(name) { name = { info: 'mashup', midi: 'connect' }[name] || name; if (Tidy.midi) Tidy.midi.hidden = name !== 'connect'; $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name)); $$('.tabbody').forEach(b => b.hidden = b.id !== 'tab-' + name); if (name === 'mashup') { Mashup.render(); Info.render(lib.sel || Mashup.shown); } }
+function showTab(name) { name = { info: 'mashup', midi: 'connect' }[name] || name; $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name)); $$('.tabbody').forEach(b => b.hidden = b.id !== 'tab-' + name); if (name === 'mashup') { Mashup.render(); Info.render(lib.sel || Mashup.shown); } }
 
 /*__MIDI__*/
 /*__MOTION__*/

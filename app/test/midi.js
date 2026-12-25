@@ -16,7 +16,7 @@ await p.waitForFunction(()=>__dj.lib.tracks.length===2&&__dj.lib.tracks.every(t=
 await p.evaluate(async()=>{await __dj.decks.A.load(__dj.lib.tracks[0]);await __dj.decks.B.load(__dj.lib.tracks[1]);});
 await p.click('[data-tab="connect"]'); await p.click('.cn-midi summary'); await sleep(100); await p.click('#midiOn'); await sleep(300);
 await p.evaluate(()=>{__dj.Midi.soft=false;}); // qui si provano le mappature; l'aggancio morbido è in midi_core.js
-console.log('panel:', await p.evaluate(()=>document.querySelector('.mdev').textContent));
+console.log('panel:', await p.evaluate(()=>document.querySelector('.cn-midi small').textContent));
 const S=(bytes)=>p.evaluate(b=>__send('1',b),bytes);
 await S([0x90,0x0B,127]);await S([0x90,0x0B,0]);await sleep(300);
 console.log('A playing', await p.evaluate(()=>__dj.decks.A.playing));

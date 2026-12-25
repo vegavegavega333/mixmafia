@@ -17,7 +17,7 @@ const DIR = process.argv[2] || '/tmp/sim', PORT = 8790 + Math.floor(Math.random(
   await (await pc.$('#fileInput')).uploadFile(...files);
   await pc.waitForFunction((n) => __dj.lib.tracks.length === n && __dj.lib.tracks.every((t) => t.status === 'pronto'), { timeout: 120000, polling: 500 }, files.length);
   // attiva il telecomando dalla scheda Collega
-  await pc.click('.tabs [data-tab="connect"]'); await sleep(100);
+  await pc.click('.tabs [data-tab="connect"]'); await sleep(100); await pc.click(".cn-remote summary");
   await pc.click('[data-cn="rOn"]'); await sleep(300);
   const url = await pc.evaluate(() => __dj.Remote.url());
   ok(/\/t#[a-z0-9]{22}$/.test(url), 'link del telecomando ' + url.replace(/#.*/, '#…'));
