@@ -693,7 +693,7 @@ function gBeatOf(a, p) {
   return lo + (p - bt[lo]) / (bt[lo + 1] - bt[lo]);
 }
 // valori calcolati sulla griglia di prima (drop, genere, cassa dritta): con una griglia diversa si rifanno
-const FRESH = { _drop: null, _genre: null, _ff: null };
+const FRESH = { _drop: null, _genre: null, _ff: null, _dem: null };
 function baseGrid(t) {
   const a = t.a, g = t.grid; if (!a || !g || !(g.bpm > 0) || Math.abs(g.bpm / a.bpm - 1) > 0.03) return a;
   const bl = 60 / g.bpm; return Object.assign({}, a, { bpm: g.bpm, beatLen: bl, firstBeat: g.first + Math.round((a.firstBeat - g.first) / bl) * bl, imported: true, beatTimes: null }, FRESH);
@@ -1999,9 +1999,9 @@ const Automix = {
   tempoFit(cur, t, mode) {
     const cb = trackBpm(cur), tr = bestTempoRatio(trackBpm(t), cb), step = tr.r - 1; // > 0: il nuovo è più veloce
     if (mode === 'climb') {
-      const g = this.genreOf(cur.a);
+      const g = this.genreOf(cur.a, cur);
       // reggaeton: il set di riferimento non sale a scala, suona i brani al loro BPM e salta anche di molto: il tempo conta poco
-      if (g === 'reggaeton') return Math.max(0.45, 1 - Math.abs(step) / 0.25);
+      if (this.freeBpm(g)) return Math.max(0.45, 1 - Math.abs(step) / 0.25);
       // house/techno: tempo vicino come sempre
       if (g === 'club') return Math.max(0, 1 - Math.abs(step) / 0.25);
       // trap: salita lenta (+1% circa); open format: gradini Maloney (+2% circa)
@@ -2052,7 +2052,7 @@ const Automix = {
     if (!cur || !cur.a) return cands[Math.floor(Math.random() * cands.length)];
     // prima i brani con BPM simile (entro l'8%, anche metà/doppio), poi il resto
     const climb = ($('#amEnergy') || {}).value === 'climb';
-    const g = this.genreOf(cur.a), rng = !climb || g === 'club' ? [-0.08, 0.08] : g === 'reggaeton' ? [-0.25, 0.25] : g === 'trap' ? [-0.005, 0.04] : [-0.01, 0.06];
+    const g = this.genreOf(cur.a, cur), rng = !climb || g === 'club' ? [-0.08, 0.08] : this.freeBpm(g) ? [-0.25, 0.25] : g === 'trap' ? [-0.005, 0.04] : [-0.01, 0.06];
     const near = cands.filter(t => { const r = bestTempoRatio(trackBpm(t), trackBpm(cur)).r - 1; return r >= rng[0] && r <= rng[1]; });
     if (near.length >= 1) cands = near;
     // scala finita (nessun brano un filo più veloce): si riparte dal tempo più vicino, come un DJ che "resetta" la scala
@@ -2283,16 +2283,41 @@ const Automix = {
   //            (80↔96↔105↔130) coperti da tagli e pause più lunghe, niente rincorse di pitch
   //  trap (120-160 o 60-80 BPM a mezzo tempo): set trap italiana = tempo che sale piano (+0,5…1,5% a cambio), tagli alla Maloney
   //  open  = hip hop, baile funk, edit e tutto il resto: set Maloney (gradini +1…3%, metà tempo in cima)
-  genreOf(a) {
+  //  rap   = stessi BPM del reggaeton ma senza dembow: stesse regole di tempo (freeBpm), il gusto lo impara insieme alla trap (family)
+  // il genere scritto nel file (t) decide tra rap e reggaeton; se manca o non dice niente, decide il ritmo
+  genreOf(a, t) {
     if (!a) return 'open';
-    if (a._genre) return a._genre;
-    const b = a.bpm, ff = this.fourFloor(a);
-    let g;
-    if (ff >= 0.85 && b >= 110 && b < 150) g = 'club';
-    else if (b >= 80 && b < 110) g = 'reggaeton';
-    else if ((b >= 120 && b < 160) || (b >= 60 && b < 80)) g = 'trap';
-    else g = 'open';
-    return (a._genre = g);
+    if (!a._genre) {
+      const b = a.bpm, ff = this.fourFloor(a);
+      if (ff >= 0.85 && b >= 110 && b < 150) a._genre = 'club';
+      else if (b >= 80 && b < 110) a._genre = this.dembow(a) ? 'reggaeton' : 'rap';
+      else if ((b >= 120 && b < 160) || (b >= 60 && b < 80)) a._genre = 'trap';
+      else a._genre = 'open';
+    }
+    return ((a._genre === 'rap' || a._genre === 'reggaeton') && t && this.tagGenre(t)) || a._genre;
+  },
+  // 'reggaeton', 'rap' o '' se il file non lo dice, o li dice tutti e due
+  tagGenre(t) {
+    if (!t.genre) return ''; const L = Smart.of(t).map((x) => x[0]);
+    const r = L.some((x) => /reg+aeton|dembow|perreo|latin|urbano|dancehall|moombahton/.test(x)), h = L.some((x) => /rap|hiphop|trap|drill|grime|rnb|^rb$/.test(x) && !/latin|urbano/.test(x));
+    return r === h ? '' : r ? 'reggaeton' : 'rap';
+  },
+  freeBpm(g) { return g === 'reggaeton' || g === 'rap'; }, // brani al loro BPM, salti anche grandi
+  family(g) { return g === 'rap' ? 'trap' : g; },
+  // dembow o rap? Si guardano gli alti, dove si sente il rullante. In ogni mezza battuta quello del dembow cade sul 4º sedicesimo,
+  // quello del rap sul 5º (il 2 e il 4 della battuta). Ognuno si confronta coi sedicesimi accanto, così i piatti fissi non contano
+  dembow(a) {
+    if (a._dem != null) return a._dem;
+    const w = a.wave && a.wave.high, fps = (a.wave && a.wave.fps) || 100; if (!w) return (a._dem = false);
+    const h = new Float64Array(8), n = new Float64Array(8), end = Math.min(a.outroStart || a.nBeats, a.nBeats);
+    for (let s = Math.max(0, Math.ceil((a.introEnd - a.barOffset) / 4) * 16) || 0; a.barOffset + s / 4 < end; s++) {
+      const f = Math.round((a.firstBeat + (a.barOffset + s / 4) * a.beatLen) * fps); if (f < 1 || f + 5 > w.length) continue;
+      let pk = 0; for (let i = f - 1; i <= f + 4; i++) pk = Math.max(pk, w[i]); h[s % 8] += pk; n[s % 8]++;
+    }
+    let avg = 0; for (let i = 0; i < 8; i++) avg += (h[i] /= n[i] || 1) / 8;
+    const over = (i) => h[i] - (h[(i + 6) % 8] + h[(i + 2) % 8]) / 2;
+    // anche con la battuta presa un beat dopo: tutto si sposta di 4 sedicesimi
+    return (a._dem = [0, 4].some((o) => over((3 + o) % 8) > Math.max(0, over((4 + o) % 8)) + avg * 0.04));
   },
   pace(O, I) {
     const v = ($('#amPace') || { value: 'auto' }).value;
@@ -2318,7 +2343,7 @@ const Automix = {
     const mine = SetMemory.pick(diff, this.lastStyle); if (mine && !no.has(mine) && Settings.fxEnabled(mine) && Math.random() < 0.7 && !(mine === 'vocalswap' && diff > 0.1) && !(clash && !CUT_STYLES.includes(mine)) && Math.random() < Taste.w(mine, diff, genre)) return mine;
     // reggaeton con salto di BPM grande: nel set di riferimento il salto è coperto da un taglio o da una pausa (2-7 beat),
     // non da una rincorsa di pitch. Non sempre: circa metà delle volte, il resto resta vario come gli altri switch.
-    if (ctx2 && ctx2.genre === 'reggaeton' && diff > 0.08 && Math.random() < 0.5) {
+    if (ctx2 && this.freeBpm(ctx2.genre) && diff > 0.08 && Math.random() < 0.5) {
       const cut = ['silence', 'reverb', 'echo'].filter(x => x !== this.lastStyle && !no.has(x) && Settings.fxEnabled(x));
       if (cut.length) return Taste.pick(cut, diff, genre);
     }
@@ -2389,7 +2414,7 @@ const Automix = {
     const oBpm = a.bpm * O.rate;
     const kr = compat({ bpm: b.bpm, key: a.key, energy: a.energy }, { bpm: b.bpm, key: b.key, energy: b.energy }).key;
     const iFull = (b.introEnd - b.mixIn) < 8;
-    const pace = this.pace(O, I), genre = this.genreOf(a), vote = Votes.plan(O.track, I.track), sctx = { pace, keyS: kr.s, genre, no: vote.no, yes: vote.how && vote.how.style };
+    const pace = this.pace(O, I), genre = this.genreOf(a, O.track), vote = Votes.plan(O.track, I.track), sctx = { pace, keyS: kr.s, genre, no: vote.no, yes: vote.how && vote.how.style };
     const drop = this.dropOf(b);
     const base = a.phraseOffset % 16;
     const ceil16 = (k) => base + Math.ceil((k - base) / 16) * 16, floor16 = (k) => base + Math.floor((k - base) / 16) * 16;
@@ -2516,7 +2541,7 @@ const Automix = {
       m = Math.max(earliest, a.barOffset + Math.floor((endBeat - room - a.barOffset) / 4) * 4);
     }
     if (mode !== 'now' && where) {
-      where += ` · ${L} beat insieme` + (genre === 'club' ? ' · house/techno' : genre === 'trap' ? ' · trap' : genre === 'reggaeton' ? ' · reggaeton' : '');
+      where += ` · ${L} beat insieme` + (genre === 'club' ? ' · house/techno' : genre === 'trap' ? ' · trap' : genre === 'reggaeton' ? ' · reggaeton' : genre === 'rap' ? ' · rap' : '');
       if (ent === 'intro') where += ' · intro fusa';
     }
     return { m, L, R, E: 0, genre, hook, inBeat, land, loopIn, far, cont: !!cont,

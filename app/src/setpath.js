@@ -19,9 +19,9 @@ const SetPath = {
 
   // ---------- cosa si sa di ogni brano ----------
   feat(t) {
-    const a = t.a, m = t.bpmMult || 1; if (t._sp && t._sp.a === a && t._sp.m === m) return t._sp;
+    const a = t.a, m = t.bpmMult || 1; if (t._sp && t._sp.a === a && t._sp.m === m && t._sp.tag === t.genre) return t._sp;
     const mood = Automix.moodOf(a), loud = isFinite(a.loudDb) ? (a.loudDb + 30) / 3 : a.energy;
-    return (t._sp = { t, a, m, id: t.id, bpm: trackBpm(t), num: a.key.camelotNum, let: a.key.camelotLetter, g: Automix.genreOf(a), mood,
+    return (t._sp = { t, a, m, tag: t.genre, id: t.id, bpm: trackBpm(t), num: a.key.camelotNum, let: a.key.camelotLetter, g: Automix.genreOf(a, t), mood,
       x: a.energy * 0.7 + loud * 0.3 + (mood ? mood[0] : 0.5), p: 0.5,
       art: Same.of(t).main });
   },
@@ -42,7 +42,7 @@ const SetPath = {
   pair(a, b, seed) {
     const tr = bestTempoRatio(b.bpm, a.bpm), step = tr.r - 1, x = a.mood, y = b.mood;
     let s = 0.3 * this.key(a, b, 1 / tr.r) + 0.12 * (x && y ? 1 - Math.min(1, Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) / 0.3) : 0.5);
-    if (a.g !== b.g) s -= 0.12;
+    if (Automix.family(a.g) !== Automix.family(b.g)) s -= 0.12;
     if (a.art && a.art === b.art) s -= 0.2;
     const v = this.vote(a.t, b.t); s += v > 0 ? 0.35 * v : 0.6 * v;
     // un filo di caso, diverso a ogni percorso: due serate con gli stessi brani non escono uguali
@@ -52,7 +52,7 @@ const SetPath = {
   tempo(st, e, mode) {
     const a = st.f, s = mode === 'down' ? -e.step : e.step, abs = Math.abs(s);
     if (e.mult !== 1) return a.bpm >= 150 && st.hold >= 2 && abs < 0.08 ? 0.8 : 0.1; // metà tempo: solo in cima alla scala
-    if (a.g === 'reggaeton') return Math.max(0.45, 1 - abs / 0.25);                 // brani al loro BPM, salti anche grandi
+    if (Automix.freeBpm(a.g)) return Math.max(0.45, 1 - abs / 0.25);                 // brani al loro BPM, salti anche grandi
     if (mode === 'keep' || mode === 'wave') return Math.max(0, 1 - abs / 0.12) * (s < -0.015 ? 0.8 : 1);
     if (mode === 'climb' && a.g === 'club') return Math.max(0, 1 - abs / 0.08) * (s < -0.015 ? 0.8 : 1);
     const S = this.STAIR[a.g] || this.STAIR.open, [lo, hi] = mode === 'climb' ? S.hold : [1, 2], n = st.hold;
@@ -101,7 +101,7 @@ const SetPath = {
       for (const b of F) {
         if (b === a) continue; const e = this.pair(a, b, seed), abs = Math.abs(e.step), L = G[(abs <= 0.01 ? 0 : e.step > 0 && e.step < 0.05 ? 1 : 2) * 3 + (b.p < 0.4 ? 0 : b.p < 0.8 ? 1 : 2)];
         if (old.get(b.id) === a.id) e.s += 0.15; else if (old.has(b.id)) e.s += 0.04;
-        if (e.mult === 1 && abs > 0.08 && a.g !== 'reggaeton') e.s -= 0.15;
+        if (e.mult === 1 && abs > 0.08 && !Automix.freeBpm(a.g)) e.s -= 0.15;
         e.q = e.s - abs; if (L.length < 8) { L.push(e); if (L.length === 8) L.sort((x, y) => y.q - x.q); } else if (e.q > L[7].q) { let i = 7; while (i > 0 && L[i - 1].q < e.q) { L[i] = L[i - 1]; i--; } L[i] = e; }
       }
       rows.set(a.id, r = G.flat()); return r;

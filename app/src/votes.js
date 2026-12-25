@@ -39,7 +39,7 @@ const Votes = {
   // com'era fatto lo switch: tutto il piano, anche i campi che verranno, tolto quello che non si può scrivere
   how(O, I, p) {
     const flat = (k, v) => (v && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) !== Object.prototype ? undefined : v);
-    return Object.assign(JSON.parse(JSON.stringify(p, flat)), { ent: Automix.entryOf(I.track), gO: this.grid(O.a), gI: this.grid(I.a), g: Automix.genreOf(O.a) });
+    return Object.assign(JSON.parse(JSON.stringify(p, flat)), { ent: Automix.entryOf(I.track), gO: this.grid(O.a), gI: this.grid(I.a), g: Automix.genreOf(O.a, O.track) });
   },
 
   // ---------- la domanda a fine switch ----------
