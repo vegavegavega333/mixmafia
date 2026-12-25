@@ -85,6 +85,13 @@ if __name__=='__main__':
         i0,i1=int(sys.argv[2]),int(sys.argv[3]); os.makedirs(OUT+'/loop',exist_ok=True)
         for i in range(i0,i1):
             a.rotation_euler[2]=math.radians(7-60*i/72); render('loop/%03d.png'%i)
+    if mode=='loopm':
+        # lo stesso giro con l'inquadratura del telefono, ritagliato sull'etichetta (le percentuali stanno in .disc-spin.m di landing.css)
+        s,a=build(1170,1500,64); lights(); softbox(a,cam_y=-7.2,cam_z=7.6); solo_disco(); cam((0,-7.2,7.6),(0,1.35,0),38,2.8,(0,-.3,.2))
+        r=s.render; r.use_border=True; r.use_crop_to_border=True; r.border_min_x,r.border_max_x,r.border_min_y,r.border_max_y=.32,.68,.30,.50
+        i0,i1=int(sys.argv[2]),int(sys.argv[3]); os.makedirs(OUT+'/loopm',exist_ok=True)
+        for i in range(i0,i1):
+            a.rotation_euler[2]=math.radians(7-60*i/72); render('loopm/%03d.png'%i)
     if mode=='sprite':
         # asterischi che ondeggiano nello spazio: mai di taglio, sempre riconoscibili. Un sesto di giro + un'oscillazione intera = ciclo perfetto
         os.makedirs(OUT+'/sp',exist_ok=True); n=72; passo=int(sys.argv[2]) if len(sys.argv)>2 else 1
