@@ -34,6 +34,14 @@ for (const s of Object.values(STICKS).flat()) {
   await plug(G, ...STICKS.Marco); ok(await wf(H, () => document.querySelectorAll('#jamTree [data-lv]').length === 2), 'Marco inserisce la seconda durante la jam: Vega la vede');
   ok((await txt(H, '#jamTree .tnm')).join() === 'MARCO1,MARCO2', 'ognuna con il suo nome');
 
+  // spaziature: icone e scritte in colonna, fader dei quattro deck alla stessa altezza, i due DJ interi in Collega anche con lo schermo basso
+  const col = await H.evaluate(() => { const x = (q, s) => [...new Set([...document.querySelectorAll(q)].filter((e) => e.offsetParent).map((e) => Math.round((s ? e.querySelector(s) : e).getBoundingClientRect().left)))]; return { ic: x('#jamTree .tn,#usbBox .usbrow [data-lv]', ':scope>svg'), tx: x('#jamTree .tnm,#usbBox [data-lv] .nm'), top: x('[data-lv=all],#jamLib .usbrow,#lvMatch', 'svg') }; });
+  ok(col.ic.length === 1 && col.tx.length === 1 && col.top.length === 1, 'barra della libreria in colonna: ' + JSON.stringify(col));
+  const fd = await H.evaluate(() => [...document.querySelectorAll('.ch .fader')].map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.top) + '-' + Math.round(r.bottom); })); ok(fd.length === 4 && new Set(fd).size === 1, 'i quattro fader sono alla stessa altezza: ' + fd[0]);
+  await H.setViewport({ width: 1536, height: 730 }); ok(await wf(H, () => { const d = document.querySelector('.bb-duo').getBoundingClientRect(), b = document.querySelector('#tab-connect').getBoundingClientRect(); return d.top >= b.top - 1 && d.bottom <= b.bottom + 1; }, 3000), 'Collega: i due DJ si vedono interi anche a 730');
+  await H.setViewport({ width: 1100, height: 700 }); await new Promise((r) => setTimeout(r, 500));
+  ok(await H.evaluate(() => [...document.querySelectorAll('.deck.mini')].every((d) => d.querySelector('.time').getBoundingClientRect().right <= d.querySelector('.transport').getBoundingClientRect().left && d.querySelector('.title').getBoundingClientRect().width > 40)), 'a 1100 il deck ridotto mostra il titolo e il tempo non tocca CUE'); await H.setViewport({ width: 1536, height: 960, deviceScaleFactor: +process.env.DSF || 1 });
+
   // ogni chiavetta ha i suoi brani e le sue playlist, nell'ordine del socio
   await row(H, 'MARCO2'); let r = await rows(H); ok(r.length === 5 && r.some((x) => /solo MARCO2/.test(x)) && !r.some((x) => /MARCO1/.test(x)), 'i brani di MARCO2: ' + r.join(', '));
   const kids = await txt(H, '#jamTree .tnm'); ok(['Engine DJ', 'rekordbox', 'Serato'].every((x) => kids.includes(x)), 'aperta, mostra i suoi elenchi: ' + kids.join(', '));

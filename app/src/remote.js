@@ -342,6 +342,11 @@ const Connect = {
   },
   // riscrive una sezione solo se è cambiata, e mai mentre ci stai scrivendo
   put(el, h, always) { const a = document.activeElement; if (a && a.tagName === 'INPUT' && el.contains(a)) return; if (!always && el._h === h) return; el._h = h; el.innerHTML = h; },
+  // aperta la jam, i due DJ salgono in cima alla scheda: con lo schermo basso restavano tagliati a metà
+  toDuo() {
+    const d = this.body.querySelector('.bb-duo'), was = this.duo; this.duo = !!d; if (!d || was) return;
+    this.body.scrollTo({ top: this.body.scrollTop + d.getBoundingClientRect().top - this.body.getBoundingClientRect().top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  },
   visible() { return this.body && !this.body.hidden; },
   render() {
     if (!this.body) return;
@@ -351,7 +356,7 @@ const Connect = {
     const p = Profile.get(); this.heads();
     this.put(this.body.querySelector('.cn-me'), `<div class="cn-prof"><button class="cn-avbtn" data-cn="prof" title="Modifica il profilo" aria-label="Modifica il profilo">${Profile.avatar(p, 'lg')}</button><div class="cn-pinfo"><input id="cnName" maxlength="40" placeholder="Il tuo nome da DJ" value="${escapeHtml(p.name)}"><button class="ghost cn-photo" data-cn="prof">Modifica</button></div></div>`);
     this.put(this.in('remote'), Remote.html());
-    if (window.B2B) this.put(this.in('b2b'), B2B.html(), B2B.active); // la coda della jam si ridisegna anche da sola (b2b.js): qui va sempre riscritta
+    if (window.B2B) this.put(this.in('b2b'), B2B.html(), B2B.active), this.toDuo(); // la coda della jam si ridisegna anche da sola (b2b.js): qui va sempre riscritta
   },
 };
 
