@@ -2248,7 +2248,7 @@ const Automix = {
     this.on = false; this.oneShot = false; clearInterval(this.timer); this.timer = null; Jam.stopped();
     this.ui(false); this._wait = false;
     // il brano appena uscito gira ancora muto finché finisce la sua coda di eco: riaprendo i canali tornerebbe fuori a tutto volume
-    const tl = this._tail; this._tail = null; if (tl && tl.O.playing && tl.O.src === tl.src && this.lead !== tl.O && !(this.trans && this.trans.I === tl.O)) tl.O.stop();
+    const tl = this._tail; this._tail = null; if (tl && tl.O.playing && tl.O.playedAt === tl.at && this.lead !== tl.O && !(this.trans && this.trans.I === tl.O)) tl.O.stop();
     for (const d of [decks.A, decks.B]) { d.ch.resetAuto(d.playing); if (d.playing && d.segs.length > 1) { d.rateNow = d.rate; d.setRate(d.rate); } }
     // a metà transizione resta in onda il deck che si sente: il vecchio se il nuovo non è ancora entrato
     if (this.trans) { const tr = this.trans, out = ctx.currentTime < tr.tStart && tr.O.playing ? tr.I : tr.O; out.stop(); out.rateNow = 1; out.setRate(1); this.trans = null; }
@@ -3132,13 +3132,14 @@ const Automix = {
     this.restoreStems();
     // la coda (echo/riverbero) finisce dopo qualche secondo: nel frattempo sul deck può essere già caricato il
     // prossimo brano o essere partita un'altra transizione, che non va fermata
-    const outTrack = O.track, outSrc = O.src;
+    // (playedAt cambia solo se il brano riparte davvero; O.src cambia anche da solo, quando arrivano le voci separate)
+    const outTrack = O.track, outAt = O.playedAt;
     const restore = () => {
       // il DJ l'ha già fatto ripartire a mano: non si ferma, si riapre soltanto
-      if (!this.on && O.track === outTrack && O.playing && O.src !== outSrc) { O.ch.resetAuto(true); return; }
+      if (!this.on && O.track === outTrack && O.playing && O.playedAt !== outAt) { O.ch.resetAuto(true); return; }
       if (this.lead !== O && O.track === outTrack && !(this.trans && this.trans.I === O)) { O.stop(); O.ch.resetAuto(); O.rateNow = 1; O.setRate(1); updateDeckUI(O); }
     };
-    if (tr.tail) { this._tail = { O, src: outSrc }; O.ch.autoGain.gain.setValueAtTime(0, ctx.currentTime); setTimeout(restore, tr.tail * 1000); } else restore();
+    if (tr.tail) { this._tail = { O, at: outAt }; O.ch.autoGain.gain.setValueAtTime(0, ctx.currentTime); setTimeout(restore, tr.tail * 1000); } else restore();
     for (const p of [I.ch.autoGain.gain, I.ch.autoLow.gain, I.ch.autoHP.frequency, I.ch.autoLP.frequency]) p.cancelScheduledValues(ctx.currentTime);
     I.ch.resetAuto();
     this.lead = I; this.played.add(I.track.id); this.firstMix = false; this.cross = null; if (!I.remote) setFocusDeck(I); Jam.passed(O, I);
@@ -3727,6 +3728,8 @@ const SegInd = {
       if (!on) { if (ind.style.opacity !== '0') ind.style.opacity = 0; continue; }
       const x = on.offsetLeft, w = on.offsetWidth, h = on.offsetHeight, y = on.offsetTop, sig = x + ',' + w + ',' + h + ',' + y;
       if (ind._s === sig) continue; ind._s = sig;
+      // il rimbalzo cresce con la strada: nei selettori larghi l'indicatore usciva dal bordo di 16 px. Qui resta sempre di pochi pixel
+      const far = Math.abs(x - (ind._x == null ? x : ind._x)); ind._x = x; ind.style.transitionTimingFunction = `cubic-bezier(.34,${(1 + 0.45 * Math.min(1, 90 / (far || 1))).toFixed(2)},.5,1)`;
       ind.style.transform = `translateX(${x}px)`; ind.style.width = w + 'px'; ind.style.height = h + 'px'; ind.style.top = y + 'px'; ind.style.opacity = 1;
       this.last.set(this.key(seg), { x, w, h, y });
     }

@@ -11,7 +11,7 @@ const OnTime = {
   save() { this.list.sort((a, b) => a.at - b.at); try { localStorage.setItem(this.K, JSON.stringify(this.list)); } catch (e) { } this.render(); },
   track(x) { return x && finder()(x.key); },
   get first() { return this.list.find((x) => this.track(x)); },
-  isNext(t) { const x = this.first; return x && t && x.key === t.key ? x : null; },
+  isNext(t) { const x = this.first; return x && t && this.track(x) === t ? x : null; },
   ids() { return this.list.map((x) => this.track(x)).filter(Boolean).map((t) => t.id); },
 
   // ---------- conti ----------
@@ -85,7 +85,7 @@ const OnTime = {
 
   // ---------- aggiungere e togliere ----------
   set(t, at, end) {
-    this.list = this.list.filter((x) => x.key !== t.key && Math.abs(x.at - at) > 60e3); this.list.push({ key: t.key, at, end: !!end });
+    this.list = this.list.filter((x) => this.track(x) !== t && Math.abs(x.at - at) > 60e3); this.list.push({ key: t.key, at, end: !!end });
     if (!t.a) Analyzer.bump(t);
     const i = Automix.queue.indexOf(t); if (i >= 0) { Automix.queue.splice(i, 1); SetPath.own([t]); Automix.renderQueue(); SetPath.sync(); }
     this.save(); this.again();
@@ -109,7 +109,7 @@ const OnTime = {
     if (ch) { this.loose(); this.save(); }
   },
   // ultimo brano della serata: dopo non si carica niente
-  closing(O) { const x = O && O.track && this.list.find((y) => y.key === O.track.key); return x && x.end && !this.list.some((y) => y !== x && y.at > x.at) ? x : null; },
+  closing(O) { const x = O && O.track && this.list.find((y) => this.track(y) === O.track); return x && x.end && !this.list.some((y) => y !== x && y.at > x.at) ? x : null; },
 
   // ---------- riquadro nella scheda Automix ----------
   CLOCK: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',

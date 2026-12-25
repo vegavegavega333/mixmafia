@@ -136,5 +136,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
   ok('Automix spento subito dopo uno switch: il brano uscito non torna fuori', r.mix && r.muto && !r.fuori && r.su, r);
 
+  // switch fatto a mano mentre l'app finisce di separare le voci: il brano uscito cambia audio nella sua coda di eco. Prima sembrava ripartito dal DJ e tornava fuori a tutto volume
+  r = await p.evaluate(async () => {
+    const { Automix: M, lib, decks } = __dj, w = (ms) => new Promise((r) => setTimeout(r, ms)); decks.A.stop(); decks.B.stop(); await decks.A.load(lib.tracks[0]); await decks.B.load(lib.tracks[1]); decks.A.play(); await w(300);
+    M.fxSwitch('bassswap'); for (let i = 0; i < 100 && !M.trans; i++) await w(50); if (!M.trans) return { mix: false }; const { O, I } = M.trans; M.trans.tail = 3; for (let i = 0; i < 900 && M.trans; i++) await w(50);
+    const s = O.src; O.swapBuffer(O.buffer); await w(200); const cambia = !!s && O.src !== s; await w(3300); const res = { mix: true, cambia, fuori: O.playing, su: I.playing }; decks.A.stop(); decks.B.stop(); return res;
+  });
+  ok('voci pronte subito dopo uno switch a mano: il brano uscito si ferma', r.mix && r.cambia && !r.fuori && r.su, r);
+
   ok('nessun errore', !errs.length, errs); await b.close(); console.log(bad ? bad + ' errori' : 'TUTTO OK'); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
