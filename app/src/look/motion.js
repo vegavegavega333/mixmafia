@@ -56,8 +56,8 @@ const Motion = {
   },
   fly(d, S, src) {
     const t = S.t, D = this.disc(d.id), R = D.getBoundingClientRect(), s = R.width, T = this.FLY, ALL = T + this.REB; if (!s || this.still) { S.land = 0; this.S[d.id] = null; return; }
-    const [x1, y1] = this.mid(R), [x0, y0] = src ? this.mid(src) : [x1, y1 - s * 0.9], k0 = src ? src.width / s : 1.5, dir = d.id === 'A' ? -1 : 1;
-    const col = `--dc:var(--${d.id.toLowerCase()});`, art = t.cover ? `background-image:url('${t.cover}')` : '', old = Hands.S[d.id].track, was = old && old !== t && D.querySelector('.disc-art').style.backgroundImage;
+    const [x1, y1] = this.mid(R), [x0, y0] = src ? this.mid(src) : [x1, y1 - s * 0.9], k0 = src ? src.width / s : 1.5, dir = d.id === 'A' || d.id === 'C' ? -1 : 1;
+    const col = `--dc:${deckVar(d.id)};`, art = t.cover ? `background-image:url('${t.cover}')` : '', old = Hands.S[d.id].track, was = old && old !== t && D.querySelector('.disc-art').style.backgroundImage;
     // sale sopra il deck, cade sul disco e la velocità della caduta è quella con cui la molla comincia ad affondare
     const UP = src ? T * 0.6 : 0, dx = x0 - x1, dy = y0 - y1, top = src ? Math.min(dy, 0) - s * 0.7 : dy, k1 = src ? 1.3 : k0, vy = this.W * s * this.SINK, vk = -this.W * this.DIP;
     const at = (t) => {
@@ -103,7 +103,7 @@ const Motion = {
   // ---------- 2. switch dell'Automix: la luce sul bordo passa da un deck all'altro, un passo a ogni beat del mix ----------
   // Tutto dentro i deck: niente al centro dello schermo (Vega, 23/12/2026).
   tick() {
-    if (!ctx) return; const tr = Automix.trans, w = this.tr;
+    if (!ctx) return; const tr = Automix.trans || Jam.trans, w = this.tr;
     if (tr && (!w || w.tr !== tr)) { this.off(); const drop = tr.tEnd - 0.03; this.tr = { tr, O: tr.O.id, I: tr.I.id, drop, bd: tr.bd, n: Math.max(4, Math.round((drop - tr.tStart) / tr.bd)), k: -1e9 }; return; }
     if (!w) return;
     if (w.done) { if (!tr) this.tr = null; return; }
@@ -118,7 +118,7 @@ const Motion = {
     if (!w.edge) {
       const x = (id) => decks[id].el.getBoundingClientRect().left, left = x(w.O) < x(w.I) ? w.O : w.I;
       w.edge = [w.O, w.I].map((id) => {
-        const e = document.createElement('i'), side = id === left ? 1 : -1; e.className = 'mo-edge'; e.ariaHidden = 'true'; e.style.setProperty('--dc', `var(--${id.toLowerCase()})`); e.innerHTML = '<i><i></i></i>';
+        const e = document.createElement('i'), side = id === left ? 1 : -1; e.className = 'mo-edge'; e.ariaHidden = 'true'; e.style.setProperty('--dc', `${deckVar(id)}`); e.innerHTML = '<i><i></i></i>';
         decks[id].el.append(e); return { e, side, out: id === w.O, at: id === w.O ? 0 : 1 };
       });
     }
@@ -132,7 +132,7 @@ const Motion = {
   // drop: la cornice è tutta di chi entra, il suo deck si accende per un attimo e il disco rimbalza
   strike(w) {
     this.hitAt = performance.now(); this.edges(w, 1); const D = this.disc(w.I), r = decks[w.I].el.getBoundingClientRect(), left = r.left < decks[w.O].el.getBoundingClientRect().left;
-    const e = this.put('mo-wash ' + (left ? 'l' : 'r'), r.left, r.top, r.width, r.height, 950, `--dc:var(--${w.I.toLowerCase()});--to:${left ? 'left' : 'right'}`); e.innerHTML = '<i></i>';
+    const e = this.put('mo-wash ' + (left ? 'l' : 'r'), r.left, r.top, r.width, r.height, 950, `--dc:${deckVar(w.I)};--to:${left ? 'left' : 'right'}`); e.innerHTML = '<i></i>';
     e.firstChild.animate([{ transform: `translateX(${(left ? 1.62 : -1.62) * r.width}px)`, opacity: 1, easing: this.OUT }, { transform: 'none', opacity: 1, offset: 0.36 }, { transform: 'none', opacity: 0 }], { duration: 950, fill: 'both' });
     this.bounce(D, D.offsetWidth, 1.25); this.busy = Math.max(this.busy, performance.now() + this.REB);
     AutomixUI.turn = (AutomixUI.turn || 0) + 360; $('#amToggle .am-star').style.transform = `rotate(${AutomixUI.turn}deg)`; // l'asterisco sul tasto fa un giro intero

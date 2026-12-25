@@ -96,22 +96,23 @@ const AutomixUI = {
     // appena finito lo switch il brano dopo sta arrivando: si cambia una volta sola, quando c'è, invece di accorciarsi e riallungarsi
     if (!msg && !am.trans && am._loading && el._k && performance.now() - (am._endAt || -9e9) < 1500) return;
     let h = msg ? `<div class="am-msg">${msg}</div>` : '', txt = '', prog = 0, key = '';
-    if (am.trans) {
-      const tr = am.trans, to = Math.max(0, Math.ceil((tr.tStart - now) / tr.bd));
+    const mx = am.trans || Jam.trans; if (mx) {
+      const tr = mx, to = Math.max(0, Math.ceil((tr.tStart - now) / tr.bd));
       if (now < tr.tStart) txt = `${tr.kind === 'blend' ? 'entra' : 'drop'} tra ${to} beat`;
       else { const k = clamp((now - tr.tStart) / tr.bd, 0, Math.max(1, tr.L)); prog = tr.L ? k / tr.L : 1; txt = tr.ib ? `intro · drop tra ${Math.max(0, Math.ceil(tr.L - k))} beat` : tr.L ? (k < tr.L / 2 ? 'blend' : 'bassi scambiati') : 'drop'; }
-      if (tr.O.track && tr.I.track) { key = 'mix' + tr.O.track.id + '>' + tr.I.track.id; h += this.card(tr.O.id, tr.O.track, 'Esce', 'now') + this.bar(tr.O.id) + this.card(tr.I.id, tr.I.track, 'Entra', 'next') + `<div class="am-chips"><span class="chip strong">${STYLE_NAMES[tr.style]}</span></div>`; }
+      if (tr.O.track && tr.I.track) { key = 'mix' + tr.O.track.id + '>' + tr.I.track.id; h += this.card(tr.O.id, tr.O.track, 'Esce', 'now') + this.bar(tr.O.id, tr.I.id) + this.card(tr.I.id, tr.I.track, 'Entra', 'next') + `<div class="am-chips"><span class="chip strong">${STYLE_NAMES[tr.style]}</span></div>`; }
     } else if (O && O.track) {
       key = 'on' + O.track.id; h += this.card(O.id, O.track, O.playing ? 'In onda' : 'In pausa', 'now');
-      const p = am.plan, nt = O.other.track;
+      const p = am.plan, nt = am.to.track;
       if (p && O.a && nt) {
         const left = Math.max(0, O.timeAtPos(O.posOfBeat(am.prepBeat(p))) - now), ent = am.entryOf(nt), tk = O.track.id + '>' + nt.id;
         if (!this.wait || this.wait.k !== tk || left > this.wait.max) this.wait = { k: tk, max: left };
         prog = this.wait.max ? 1 - left / this.wait.max : 1; txt = fmtDur(left); key = 'on' + tk;
-        h += this.bar(O.id) + this.card(O.other.id, nt, `${p.iBpm.toFixed(0)} BPM · ${p.keyLabel}`, 'next') +
+        h += this.bar(O.id, am.to.id) + this.card(am.to.id, nt, `${p.iBpm.toFixed(0)} BPM · ${p.keyLabel}`, 'next') +
           `<div class="am-chips"><span class="chip strong">${STYLE_NAMES[p.style]}</span><span class="chip" title="${p.where}">${p.where.split(' (')[0].split(' · ')[0]}</span></div>` +
           `<div class="am-entry"><span class="am-k">Ingresso</span><div class="seg mini am-seg">${Object.entries(ENTRY_NAMES).map(([k, v]) => `<button data-ent="${k}" class="${k === ent ? 'on' : ''}">${v}</button>`).join('')}</div></div>`;
-      } else h += `<div class="am-msg">${!O.a ? 'Sto analizzando questo brano, poi preparo il prossimo.' : $('#amAuto').checked ? 'Nessun altro brano: resta questo fino alla fine.' : 'Automix parziale: carica tu il prossimo brano.'}</div>`;
+      } else if (O.remote) h += Jam.waiting();
+      else h += `<div class="am-msg">${!O.a ? 'Sto analizzando questo brano, poi preparo il prossimo.' : $('#amAuto').checked ? 'Nessun altro brano: resta questo fino alla fine.' : 'Automix parziale: carica tu il prossimo brano.'}</div>`;
     }
     // si riscrive solo quando cambia qualcosa di vero; tempo e barra si aggiornano a parte
     if (el._h !== h) {
@@ -124,7 +125,13 @@ const AutomixUI = {
     // l'asterisco sul tasto fa uno scatto a ogni battuta
     if (O && O.a && O.playing) { const b = Math.floor(O.beatOf(O.pos) / 4); if (b !== this.beat) { this.beat = b; this.turn = (this.turn || 0) + 60; const st = this._star || (this._star = $('#amToggle .am-star')); if (st) st.style.transform = `rotate(${this.turn}deg)`; } }
   },
-  bar: (d) => `<div class="am-bar${d === 'B' ? ' ba' : ''}"><i></i><span class="am-left"></span></div>`,
+  bar: (d, to) => `<div class="am-bar${d === 'B' && (!to || to === 'A') ? ' ba' : ''}"${to && d + to !== 'AB' && d + to !== 'BA' ? ` style="--from:${deckVar(d)};--to:${deckVar(to)};--mid:color-mix(in srgb,${deckVar(d)},${deckVar(to)})"` : ''}><i></i><span class="am-left"></span></div>`,
+
+  // coda della jam, sopra a quella dell'Automix: è la stessa della scheda Collega
+  jam() {
+    let b = $('#amJam'); if (!b) { if (!Jam.on) return; b = document.createElement('div'); b.id = 'amJam'; $('#amState').after(b); b.addEventListener('click', (e) => { const x = e.target.closest('[data-cn]'); if (x) B2B.click(x.dataset.cn, x); }); B2B.core.bindDrag(b); }
+    b.hidden = !Jam.on; if (Jam.on && !B2B.core.dragging) b.innerHTML = B2B.core.jamHtml();
+  },
 
   // ---------- coda ----------
   queue(am) {
@@ -183,7 +190,7 @@ const AutomixUI = {
   covers(el) {
     if (typeof Cover === 'undefined') return;
     for (const d of [...el.querySelectorAll('[data-cov]')].slice(0, 14)) {
-      const t = lib.tracks.find((x) => x.id === +d.dataset.cov); if (!t || t.cover !== undefined) continue;
+      const t = byId(d.dataset.cov); if (!t || t.cover !== undefined) continue;
       Cover.get(t).then((u) => { const c = d.querySelector('.cov'); if (u && c) { c.classList.remove('none'); c.style.backgroundImage = `url('${u}')`; } }).catch(() => {});
     }
   }

@@ -1,0 +1,56 @@
+/* ---------- B2B: quattro deck, i miei blu e arancio, quelli del socio verde e giallo (jam.js) ---------- */
+#deckC{--dc:var(--jc)}#deckD{--dc:var(--jd)}
+.ch[data-ch=C] :is(.fader,.meter){--c:var(--jc)}.ch[data-ch=D] :is(.fader,.meter){--c:var(--jd)}
+.ch[data-ch=C] .knob .val{stroke:var(--jc)}.ch[data-ch=D] .knob .val{stroke:var(--jd)}
+body:not(.b2b-on) :is(.jd,.jd-tag,.jd-av,.jam-who),.phone :is(.jd,.jd-tag,.jd-av,.jam-who){display:none!important}
+.b2b-on :is(.deck.jd,.ch.jd) .hpb{display:none!important}
+body:not(.deckbg-solid):not(.deckbg-clear):not(.deckbg-tint) #deckC{background-image:radial-gradient(420px 260px at 0 0,color-mix(in srgb,var(--jc) 11%,transparent),transparent 72%)}
+body:not(.deckbg-solid):not(.deckbg-clear):not(.deckbg-tint) #deckD{background-image:radial-gradient(420px 260px at 100% 0,color-mix(in srgb,var(--jd) 9%,transparent),transparent 72%)}
+/* con chi suoni, in alto */
+.jam-who{display:flex;align-items:center;gap:9px;font-family:var(--num);font-stretch:92%;font-size:14px;white-space:nowrap;min-width:0}
+.jam-who b{font-weight:700;max-width:160px;overflow:hidden;text-overflow:ellipsis}.jam-who>span:last-child{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:13px}
+.jam-who .mm-av{width:26px;height:26px}
+/* foto di chi suona su ogni deck */
+.jd-av{display:block;flex:none;line-height:0}.jd-av .mm-av.sm{width:26px;height:26px;font-size:10.5px;box-shadow:0 0 0 2px var(--dc)}
+/* onde: quattro righe con la lettera del deck */
+html:not(.phone) .b2b-on .waves{grid-template-rows:repeat(4,minmax(0,1fr));height:128px!important}
+@media (max-height:849px){html:not(.phone) .b2b-on .waves{height:100px!important}}
+.jd-tag{position:absolute;left:0;top:0;bottom:0;width:22px;display:grid;place-items:center;font:750 13px/1 var(--num);font-style:normal;color:var(--dc);background:#07080b;border-right:1px solid var(--line);z-index:1}
+.b2b-on .waves canvas{left:22px;width:calc(100% - 22px)}
+.b2b-on .mixhud{left:30px;background:#101217}
+/* banco: A e B sopra, C e D sotto, il mixer in mezzo per tutta l'altezza */
+html:not(.phone) .b2b-on .console{grid-template-rows:auto auto;grid-template-columns:minmax(0,1fr) 300px minmax(0,1fr)!important}
+html:not(.phone) .b2b-on :is(#deckA,#deckC){grid-column:1}html:not(.phone) .b2b-on :is(#deckB,#deckD){grid-column:3}
+html:not(.phone) .b2b-on :is(#deckA,#deckB){grid-row:1}html:not(.phone) .b2b-on :is(#deckC,#deckD){grid-row:2}
+html:not(.phone) .b2b-on .mixer{grid-column:2;grid-row:1/3}
+/* deck intero, più basso di quello normale */
+.deck.slim{padding:9px 12px;gap:7px}
+.deck.slim .dhead{gap:12px}.deck.slim .dmain{gap:4px}
+.b2b-on .deck.slim .disc{width:90px;height:90px}.deck.slim .disc:not(.art) .disc-art{inset:27px}
+.deck.slim .overview{height:24px}.deck.slim .stat .l{display:none}.deck.slim .kl .l{display:block}.deck.slim .stats{align-items:baseline}
+.deck.slim .kl{display:flex;align-items:center;gap:4px}.deck.slim .kl .kt{display:none}
+.deck.slim .full{gap:5px}.deck.slim .round{width:36px;height:36px}.deck.slim .full .sync{height:36px}.deck.slim .trio .chipbtn{height:32px}
+.deck.slim :is(.hot .pad,.hcar,.cues .seg,.hbeat){height:28px}.deck.slim .hcar :is(.hsel,.hprev,.hnext){height:24px;line-height:24px}
+.deck.slim .hamt{width:28px;height:28px}
+/* deck ridotto: disco, brano, onda e trasporto */
+.deck.mini{flex-direction:row;align-items:center;padding:7px 12px;gap:14px;cursor:pointer}
+.deck.mini .dhead{flex:1;min-width:0;gap:12px}.deck.mini .dmain{gap:4px}.deck.mini :is(.pitch,.row:not(.transport),.cr,.stat .l){display:none!important}
+.b2b-on .deck.mini .disc{width:58px;height:58px}.deck.mini .disc:not(.art) .disc-art{inset:16px}.deck.mini .disc .badge{width:24px;height:24px;margin:-12px 0 0 -12px;font-size:12.5px}
+.deck.mini .overview{height:18px}.deck.mini .title{font-size:14.5px}.deck.mini .artist{display:none}.deck.mini .stat .v{font-size:17px}.deck.mini .jd-av .mm-av.sm{width:20px;height:20px}
+.deck.mini .full{flex:none}.deck.mini .full .row.transport{display:block}.deck.mini .round{width:36px;height:36px}.deck.mini .full .sync{flex:none;width:58px;height:36px;font-size:12.5px}
+/* mixer: quattro strisce nell'ordine dei deck sullo schermo */
+html:not(.phone) .b2b-on .mixer{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px 0;padding:9px 8px 8px;align-content:stretch;grid-template-rows:minmax(0,1fr) auto auto auto}
+.b2b-on:not(.browse) .ch{display:grid;grid-template:16px minmax(0,1fr)/minmax(0,1fr) 24px;gap:4px 2px;justify-items:center;position:relative}
+.b2b-on .ch+.ch::after{content:"";position:absolute;left:0;top:4px;bottom:4px;width:1px;background:var(--line)}
+.b2b-on .ch::before{content:attr(data-ch);grid-column:1/-1;font:750 14px/16px var(--num);color:var(--a)}.b2b-on .ch[data-ch=B]::before{color:var(--b)}.b2b-on .ch[data-ch=C]::before{color:var(--jc)}.b2b-on .ch[data-ch=D]::before{color:var(--jd)}
+.b2b-on .ch .knobs{display:flex;flex-direction:column;justify-content:space-between;align-self:stretch;gap:2px;grid-column:1;grid-row:2}.b2b-on .ch .kw{gap:0}.b2b-on .ch .knob{width:28px;height:28px}.b2b-on .ch .klabel{font-size:11px;line-height:12px}
+.b2b-on .ch .fdc{grid-column:2;grid-row:2;align-self:stretch}.b2b-on .ch .fd{width:24px}.b2b-on .ch .fdc .hpb{width:26px;height:26px}
+.b2b-on .mixer>:not(.ch){grid-column:1/-1}
+html:not(.phone) .b2b-on.browse .mixer{grid-template-columns:minmax(0,1fr);grid-template-rows:none;align-content:space-between}
+/* libreria e coda */
+.bb-opt{justify-content:flex-start;gap:12px;font-size:14px;padding:2px 0}
+#amJam{margin-bottom:4px}#amJam[hidden]{display:none}#amJam .cn-sec{padding:0;border:0;background:none}
+/* libreria del socio di lato, con le sue chiavette e le sue playlist */
+#jamLib[hidden]{display:none}#jamLib .usbrow [data-lv]{display:flex;align-items:center;gap:9px}#jamTree .tn>svg{flex:none}
+.side #jamFuse{width:36px}.side #jamFuse svg{width:26px;height:13px;overflow:visible}.side #jamFuse.fused svg{color:var(--jc)}
+.status.mate{color:var(--jc)}

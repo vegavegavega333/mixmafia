@@ -49,7 +49,7 @@ const Phones = {
   },
   // Automix: il brano che aspetta sul deck libero, solo in cuffia. Il deck non si muove; appena parte davvero si sente lui
   peek() {
-    const O = Automix.on && !Automix.trans && !Hold.on ? Automix.lead : null, d = O && O.other;
+    const O = Automix.on && !Automix.trans && !Hold.on ? Automix.lead : null, d = O && !O.remote && O.other;
     const ok = d && this.live && this.cue[d.id] && !d.playing && !d.loading && d.buffer && d.track && O.playing;
     if (this.pk && (!ok || this.pk.t !== d.track)) { const { s, g } = this.pk; this.pk = null; g.gain.setTargetAtTime(0, ctx.currentTime, 0.02); try { s.stop(ctx.currentTime + 0.15); } catch (e) { } }
     if (!ok || this.pk) return;

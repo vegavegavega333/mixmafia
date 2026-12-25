@@ -80,7 +80,7 @@ th{background:#14161c}
 .am-t.now em{background:var(--c);color:#0a0b0f}
 .am-bar{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding-left:51px}
 .am-bar::before{content:"";grid-area:1/1;height:4px;border-radius:2px;background:rgba(255,255,255,.1)}
-.am-bar i{grid-area:1/1;width:100%;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--a),#a78bfa,var(--b));transform:scaleX(0);transform-origin:0 50%;will-change:transform}
+.am-bar i{grid-area:1/1;width:100%;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--from,var(--a)),var(--mid,#a78bfa),var(--to,var(--b)));transform:scaleX(0);transform-origin:0 50%;will-change:transform}
 .am-bar.ba i{background:linear-gradient(90deg,var(--b),#a78bfa,var(--a))}
 .am-left{order:2;font-weight:700;font-stretch:78%;font-size:16px;font-variant-numeric:tabular-nums;min-width:38px;text-align:right}
 .am-chips .chip{font-size:12.5px;padding:3px 10px;border:0;background:rgba(255,255,255,.06)}.am-chips .chip.strong{background:rgba(255,255,255,.13)}

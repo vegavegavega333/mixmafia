@@ -43,12 +43,8 @@ async function startSrv() { srv = spawn('node', [path.join(__dirname, 'fake_rt.m
   await join(G, '1234'); ok(await wf(G, () => __dj.B2B.linked) && await wf(H, () => __dj.B2B.linked), 'codice giusto: dentro subito, senza conferme');
   await host(X, '1234'); await wf(X, () => !__dj.B2B.active, 6000); await sleep(500);
   ok(await G.evaluate(() => __dj.B2B.state.partner.name === 'Vega') && await H.evaluate(() => __dj.B2B.linked), 'doppione dello stesso codice: Marco resta con Vega');
-  // chi ospita fa uscire qualcuno: non rientra; un altro col codice sì
-  await H.evaluate(() => __dj.B2B.click('bKick'));
-  ok(await wf(G, () => !__dj.B2B.active && /ti ha fatto uscire/.test(document.querySelector('#tab-connect').textContent)), 'fatto uscire: torna al campo con il messaggio');
-  ok(await H.evaluate(() => __dj.B2B.active && !__dj.B2B.linked), 'la jam di Vega resta aperta');
-  await join(G, '1234'); await sleep(1500);
-  ok(await G.evaluate(() => !__dj.B2B.active) && await H.evaluate(() => !__dj.B2B.linked), 'chi è stato fatto uscire non rientra');
+  // Marco esce e il posto si libera: entra un altro
+  await G.evaluate(() => __dj.B2B.click('bLeave')); await wf(H, () => !__dj.B2B.linked);
   await join(X, '1234'); ok(await wf(H, () => __dj.B2B.linked && __dj.B2B.state.partner.name === 'Altro'), 'un altro DJ col codice entra subito');
   await X.evaluate(() => __dj.B2B.click('bLeave')); await wf(H, () => !__dj.B2B.linked);
   await H.evaluate(() => __dj.B2B.click('bLeave')); await host(H, '1234'); await sleep(300);

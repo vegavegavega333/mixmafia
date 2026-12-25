@@ -103,6 +103,7 @@ function makeB2BRig() {
     byId: () => null,
     toast: () => {},
     ctx: { currentTime: 0 },
+    Jam: { opt: {}, reset() {}, tick() {}, queued() {}, byKey: () => null, extra: () => ({}), cleanExtra: () => ({}), amInfo: () => ({}) },
     $: (sel) => (sel === '#bbCode' ? { value: 'TEST1' } : sel === '#waves' ? { before() {} } : null),
   };
   ctx.window = ctx;
