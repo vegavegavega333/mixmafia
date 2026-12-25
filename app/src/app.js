@@ -189,12 +189,17 @@ const Stems = {
         const w = new Worker(URL.createObjectURL(new Blob([$('#stems-src').textContent], { type: 'text/javascript' })));
         w.onmessage = (e) => { const c = this.cb.get(e.data.id); this.cb.delete(e.data.id); c && c(e.data); };
         w.onerror = (e) => { console.error('Worker voce:', e); const err = { error: e.message || 'worker error' }; for (const [id, c] of this.cb) { this.cb.delete(id); c(err); } this.jobs.clear(); };
-        this.worker = w; this.ok = true; this.net = this.loadNet();
+        this.worker = w; this.ok = true;
       } catch (e) { console.warn('Separazione voce non disponibile', e); this.worker = false; }
     }
     return Promise.resolve(this.ok);
   },
-  // la rete che trova la voce sta in un file a parte (9 MB), caricato solo la prima volta che serve. Se manca si usa il metodo semplice
+  // dopo 5 minuti senza lavoro il worker si chiude e restituisce la memoria (con la rete caricata sono circa 100 MB); alla prossima richiesta si riapre
+  idle() { clearTimeout(this.rest); this.rest = setTimeout(() => { if (this.cb.size || this.jobs.size) return this.idle(); this.close(); }, this.REST); },
+  REST: 300000,
+  close() { if (this.worker) { this.worker.terminate(); this.worker = null; this.net = null; } },
+  // la rete che trova la voce sta in un file a parte (12 MB), caricato solo quando c'è una voce da calcolare: per i brani già sentiti
+  // basta il worker. Se manca si usa il metodo semplice e si riprova al brano dopo
   loadNet() {
     return new Promise((res) => {
       const s = document.createElement('script'); s.src = (/\/player$/.test(location.pathname) ? 'player/' : '') + 'voice-net.js';
@@ -202,7 +207,7 @@ const Stems = {
       s.onerror = () => { s.remove(); res(false); }; document.head.appendChild(s);
     });
   },
-  call(msg, transfer) { return new Promise((res, rej) => { const id = this.seq++; this.cb.set(id, (d) => d.error ? rej(new Error(d.error)) : res(d)); this.worker.postMessage(Object.assign({ id }, msg), transfer); }); },
+  call(msg, transfer) { this.init(); this.idle(); return new Promise((res, rej) => { const id = this.seq++; this.cb.set(id, (d) => d.error ? rej(new Error(d.error)) : res(d)); this.worker.postMessage(Object.assign({ id }, msg), transfer); }); },
   ready(d) { return !!(d && d.buffer && d.buffer._voice); },
   // separa il brano caricato sul deck; se è già separato risponde subito
   async prepare(d) {
@@ -214,7 +219,7 @@ const Stems = {
         const grid = { beatLen: t.a.beatLen, firstBeat: t.a.firstBeat }, sr = buf.sampleRate, key = t.key + '|' + sr, old = await VoiceDB.get(key); let r = null;
         if (old && old.pack.n === buf.length) r = await this.call({ op: 'unpack', pack: old.pack, lev: old.lev, dur: buf.length / sr, grid }, [old.pack.d.buffer]).catch(() => null);
         if (!r) {
-          await this.net;
+          if (!await (this.net = this.net || this.loadNet())) this.net = null;
           const L = buf.getChannelData(0).slice(); await breathe(); const R = buf.getChannelData(1).slice(); await breathe();
           r = await this.call({ op: 'separate', L, R, sr, grid, keep: true }, [L.buffer, R.buffer]); if (r.pack) VoiceDB.put(key, { pack: r.pack, lev: r.lev });
         }
@@ -1562,7 +1567,10 @@ const Parts = {
       document.head.appendChild(s);
     }));
   },
-  call(msg, transfer) { return new Promise((res, rej) => { const id = this.seq++; this.cb.set(id, (d) => d.error ? rej(new Error(d.error)) : res(d.r)); this.worker.postMessage(Object.assign({ id }, msg), transfer); }); },
+  // come per la voce: 5 minuti senza lavoro e la memoria si libera
+  idle() { clearTimeout(this.rest); this.rest = setTimeout(() => { if (this.cb.size || this.jobs.size) return this.idle(); this.close(); }, Stems.REST); },
+  close() { if (this.worker) { this.worker.terminate(); this.worker = null; this.net = null; } },
+  call(msg, transfer) { this.idle(); return new Promise((res, rej) => { const id = this.seq++; this.cb.set(id, (d) => d.error ? rej(new Error(d.error)) : res(d.r)); this.worker.postMessage(Object.assign({ id }, msg), transfer); }); },
   // brano caricato su un deck: trova le parti e, se il passaggio è già programmato ma lontano, lo ricalcola con il punto migliore
   prepare(t, buf) {
     if (!t || !t.a || !buf || t.a.parts) return Promise.resolve(!!(t && t.a && t.a.parts));
@@ -4347,8 +4355,14 @@ function init() {
   setInterval(() => { try { SetHistory.tick(); TempoHome.tick(); Awake.tick(); } catch (e) { } }, 500);
   let frame = 0, lastT = 0, lastErr = '';
   // la prossima chiamata si prenota subito: un errore in un disegno non deve fermare per sempre tutta l'interfaccia
+  // con la musica ferma e nessuno che tocca niente bastano 10 disegni al secondo: il PC riposa. Al primo gesto si torna subito a pieno ritmo
+  let busyT = performance.now(), slow = 0;
+  const wake = Awake.draw = () => { busyT = performance.now(); if (slow) { clearTimeout(slow); slow = 0; requestAnimationFrame(loop); } };
+  for (const e of ['pointermove', 'pointerdown', 'pointerup', 'wheel', 'keydown', 'keyup', 'input', 'change', 'dragover', 'drop', 'resize', 'focus']) window.addEventListener(e, wake, { capture: true, passive: true });
+  const moving = () => { for (const d of Jam.decks()) if (d.playing || d.scr) return true; return Automix.on || Levels.S.A.v > 0 || Levels.S.B.v > 0; };
   const loop = (t) => {
-    requestAnimationFrame(loop);
+    if (moving()) busyT = t;
+    if (t - busyT < 2500) requestAnimationFrame(loop); else if (!slow) slow = setTimeout(() => { slow = 0; requestAnimationFrame(loop); }, 100);
     if (document.hidden || t - lastT < 11.5) return; // sui monitor a 120-240 Hz bastano 60-80 disegni al secondo
     lastT = t; frame++;
     try { draw(); } catch (e) { if (lastErr !== e.message) { lastErr = e.message; console.error('Interfaccia:', e); } }
