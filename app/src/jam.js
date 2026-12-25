@@ -109,7 +109,7 @@ const Jam = (() => {
     if (on) {
       sentA = {}; sentUi = {}; sentCov.clear(); libSig = ''; whoK = '';
       const els = $$('.jd'); if (!matchMedia('(prefers-reduced-motion:reduce)').matches) els.forEach((e, i) => e.animate([{ opacity: 0, transform: e.classList.contains('deck') ? `translateX(${e.id === 'deckC' ? -28 : 28}px)` : 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: i * 45, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' }));
-    } else { if (decks.C) for (const id of IDS) decks[id].apply(null); if (lib.view === 'b2b') setLibView('all'); shelf.m.clear(); shelf.list = []; anas.clear(); drop('Collegamento chiuso'); am = null; core().paintJam();
+    } else { if (decks.C) for (const id of IDS) decks[id].apply(null); shelf.m.clear(); shelf.list = []; shelf.devs = []; shelf.at.clear(); if (inShelf()) setLibView('all'); anas.clear(); drop('Collegamento chiuso'); am = null; core().paintJam();
       // la jam è finita mentre suonava lui: l'Automix si ferma qui, il prossimo lo fa partire il DJ
       if (Automix.on && ((Automix.lead && Automix.lead.remote) || Automix.cross)) { if (Automix.lead.remote) { Automix.stop(); Automix.lead = null; } else if (!Automix.trans) Automix.prepareNext(); }
     }
@@ -256,7 +256,7 @@ const Jam = (() => {
   }
 
   // ---------- file: dalla libreria di uno al deck dell'altro, sul canale diretto ----------
-  const shelf = { m: new Map(), list: [], n: 0 }, inn = new Map(), asks = new Map(), enc = new TextEncoder(), dec = new TextDecoder(); let libSig = '', libT = 0, xid = 0;
+  const shelf = { m: new Map(), list: [], n: 0, devs: [], at: new Map() }, inn = new Map(), asks = new Map(), enc = new TextEncoder(), dec = new TextDecoder(); let libSig = '', libN = -1, libT = 0, libAna = 0, xid = 0; const giving = new Set();
   const MAXF = 400e6, PIECE = 32768;
   async function ship(kind, meta, u) {
     const ch = core().bulk; if (!ch) return false; const id = ++xid; ch.bufferedAmountLowThreshold = 262144;
@@ -289,12 +289,13 @@ const Jam = (() => {
   // il socio chiede un file: solo brani della libreria che condivido
   async function give(p) {
     const k = str(p.k, 400), t = opt.share && lib.tracks.find((x) => x.key === k); if (!t || !core().bulk) return send('nofile', { k });
+    if (giving.has(k)) return send('soon', { k }); giving.add(k); // lo sto ancora analizzando (sulle chiavette succede solo quando serve)
     try {
-      if (t.lazy) await prepTrack(t); if (!t.a) { Analyzer.bump(t); if (!await wait(() => t.a, 40000)) return send('nofile', { k }); }
+      if (t.lazy) await prepTrack(t); if (!t.a) { Analyzer.bump(t); if (!await wait(() => t.a, 40000)) return send('nofile', { k }); } giving.delete(k);
       const a = gridView(t), w = a.wave, h = enc.encode(pack(a)), f = new Uint8Array(await t.file.arrayBuffer()), n = w.low.length, u = new Uint8Array(h.length + n * 3 + f.length);
       if (u.length > MAXF) return send('nofile', { k }); u.set(h); u.set(w.low, h.length); u.set(w.mid, h.length + n); u.set(w.high, h.length + n * 2); u.set(f, h.length + n * 3);
       await ship('file', { k, ana: h.length, wn: n, fps: w.fps, name: t.name, hot: t.hot, cu: t.cue }, u); sendCover(t, k);
-    } catch (e) { console.warn('Invio al socio', e); send('nofile', { k }); }
+    } catch (e) { console.warn('Invio al socio', e); send('nofile', { k }); } finally { giving.delete(k); }
   }
   // brano del socio da caricare qui: file e analisi arrivano insieme
   function pull(t, d) {
@@ -302,9 +303,9 @@ const Jam = (() => {
     if (!linked() || !core().bulk) return Promise.reject(new Error('Serve il collegamento diretto con il socio'));
     const say = (f) => { if (d && d.loading) { const e = d.el.querySelector('.title'), s = `Arriva da ${mate()} · ${Math.round(f * 100)}%`; if (e.textContent !== s) e.textContent = s; d.el.classList.remove('loading'); } };
     return t._pull = new Promise((ok, no) => {
-      const a = { ok, no, show: say, at: performance.now() }; asks.set(t.key, a); send('get', { k: t.key }); say(0);
+      const a = { ok, no, show: say, at: performance.now(), n: 0 }; asks.set(t.key, a); send('get', { k: t.key }); say(0);
       // fermo da 6 s (rete ballerina, canale rifatto): si richiede, tre volte
-      let n = 0; a.tm = setInterval(() => { if (performance.now() - a.at < 6000) return; if (++n > 3) return no(new Error('Il file non arriva')); a.at = performance.now(); send('get', { k: t.key }); }, 500);
+      a.tm = setInterval(() => { if (performance.now() - a.at < 6000) return; if (++a.n > 3) return no(new Error('Il file non arriva')); a.at = performance.now(); send('get', { k: t.key }); }, 500);
     }).then((r) => {
       Object.assign(t, { a: r.a, file: r.file, hot: Array.isArray(r.hot) ? [0, 1, 2, 3].map((i) => num(r.hot[i], 0, r.a.duration, null)) : null, cue: num(r.cue, 0, r.a.duration, null), bpmMult: 1 });
       // in memoria restano solo gli ultimi brani presi
@@ -313,29 +314,60 @@ const Jam = (() => {
     }).finally(() => { const a = asks.get(t.key); if (a) clearInterval(a.tm); asks.delete(t.key); t._pull = null; });
   }
   function drop(why) { for (const a of asks.values()) a.no(new Error(why)); asks.clear(); inn.clear(); }
-  // elenco: titolo, artista, BPM, tonalità, energia, durata. I file restano a casa finché non servono
+  // elenco: titolo, artista, dove sta (PC o quale chiavetta), BPM, tonalità, energia, durata, più le playlist. I file restano a casa finché non servono
   function sendLib() {
-    if (!core().bulk || performance.now() < libT) return; const L = opt.share ? lib.tracks : [], sg = L.length + '|' + L.filter((t) => t.a).length + '|' + (L[0] ? L[0].id : ''); if (sg === libSig) return; libSig = sg; libT = performance.now() + 4000;
-    ship('lib', {}, enc.encode(JSON.stringify(L.slice(0, 30000).map((t) => { const a = t.a; return a ? [t.key, t.title, t.artist, +trackBpm(t).toFixed(2), a.key.camelotNum, a.key.camelotLetter, a.key.name, a.energy, Math.round(a.duration)] : [t.key, t.title, t.artist]; }))));
+    const now = performance.now(); if (!core().bulk || now < libT) return; libT = now + 1000;
+    const L = opt.share ? lib.tracks.slice(0, 30000) : [], devs = opt.share ? Usb.devs.map((d) => d.name) : []; let ana = 0, at = 0, pk = 0; for (const t of L) { if (t.a) ana++; at += srcsOf(t).length; }
+    const N = opt.share ? Playlists.nodes() : []; for (const n of N) pk += n.name.length + (n.keys ? n.keys.length : 0);
+    const sg = [L.length, L[0] ? L[0].id : '', at, N.length, pk, Usb.jobs, ...devs].join('|'); if (sg === libSig && (ana === libN || now < libAna)) return;
+    libSig = sg; libN = ana; libT = now + 4000; libAna = now + 4000 + L.length * 3; // mentre analizza, le librerie grandi si rimandano più di rado
+    const at0 = new Map(L.map((t, i) => [t.key, i])), dv = new Map(devs.map((d, i) => [d, i + 1])); let left = 400000;
+    const tree = (n, g) => { const keys = n.smart ? Smart.keys(n) : n.keys || [], ix = []; for (const k of keys) { const i = at0.get(k); if (i != null && left-- > 0) ix.push(i); } return [n.name, ix, g < 20 ? Playlists.kids(n).map((k) => tree(k, g + 1)) : []]; };
+    const P = []; for (const g of [...new Set(N.map((n) => Playlists.group(n)))]) { const [src, dev] = g ? g.split('|') : ['', '']; if (dev && !dv.has(dev)) continue; P.push([dv.get(dev) || 0, Playlists.SRC[src] || '', Playlists.roots(g).map((n) => tree(n, 0))]); }
+    ship('lib', {}, enc.encode(JSON.stringify({ d: devs, p: P, t: L.map((t) => { const a = t.a, w = srcsOf(t).map((x) => (x.dev ? dv.get(x.dev) : 0)).filter((x) => x != null), r = [t.key, t.title, t.artist, w]; if (a) r.push(+trackBpm(t).toFixed(2), a.key.camelotNum, a.key.camelotLetter, a.key.name, a.energy, Math.round(a.duration)); return r; }) })));
   }
-  function gotLib(L) {
-    if (!Array.isArray(L)) return; const old = new Map(shelf.m); shelf.m.clear(); shelf.list = [];
-    for (const x of L.slice(0, 30000)) {
-      if (!Array.isArray(x) || typeof x[0] !== 'string') continue; const k = x[0].slice(0, 400); if (shelf.m.has(k)) continue;
+  function gotLib(M) {
+    if (!M || !Array.isArray(M.t)) return; const old = new Map(shelf.m), row = []; shelf.m.clear(); shelf.list = [];
+    shelf.devs = (Array.isArray(M.d) ? M.d : []).slice(0, 12).map((d) => str(d, 60) || 'Chiavetta');
+    for (const x of M.t.slice(0, 30000)) {
+      row.push(null); if (!Array.isArray(x) || typeof x[0] !== 'string') continue; const k = x[0].slice(0, 400); if (shelf.m.has(k)) continue;
       const t = old.get(k) || { id: -++shelf.n, key: k, peer: true, status: 'pronto', a: null, file: null, bpmMult: 1, hot: null, dirs: [], cover: null };
-      t.title = str(x[1], 200); t.name = t.title; t.artist = str(x[2], 200); const n = num(x[4], 1, 12, 0) | 0, l = x[5] === 'B' ? 'B' : 'A';
-      t.pv = n ? { bpm: num(x[3], 20, 400, 0), key: { camelotNum: n, camelotLetter: l, camelot: n + l, name: str(x[6], 20) }, energy: num(x[7], 0, 10, 0), duration: num(x[8], 0, 86400, 0) } : null;
-      shelf.m.set(k, t); shelf.list.push(t);
+      t.title = str(x[1], 200); t.name = t.title; t.artist = str(x[2], 200); t.on = Array.isArray(x[3]) ? x[3].filter((i) => Number.isInteger(i) && i >= 0 && i <= shelf.devs.length) : [0]; const n = num(x[5], 1, 12, 0) | 0, l = x[6] === 'B' ? 'B' : 'A';
+      t.pv = n ? { bpm: num(x[4], 20, 400, 0), key: { camelotNum: n, camelotLetter: l, camelot: n + l, name: str(x[7], 20) }, energy: num(x[8], 0, 10, 0), duration: num(x[9], 0, 86400, 0) } : null;
+      shelf.m.set(k, t); shelf.list.push(t); row[row.length - 1] = t;
     }
-    side(); if (lib.view === 'b2b') renderLibrary(true); core().paintJam();
+    // sorgenti del socio: il suo PC e ogni sua chiavetta, con le playlist dentro
+    shelf.at.clear(); let left = 20000;
+    const node = (v, name, items, kids, ic) => { const n = { v, name, items, kids, ic }; shelf.at.set(v, n); return n; }, mix = (n) => [...new Set([...n.items, ...n.kids.flatMap((k) => k.items)])];
+    const grow = (A, v, g) => (Array.isArray(A) && g < 21 ? A : []).map((x, i) => { if (!Array.isArray(x) || --left < 0) return null; const nm = str(x[0], 120) || 'Playlist', w = `${v}/${nm}`, at = shelf.at.has(w) ? w + '#' + i : w, n = node(at, nm, (Array.isArray(x[1]) ? x[1] : []).map((q) => row[q]).filter(Boolean), [], 'pl'); n.kids = grow(x[2], at, g + 1); if (n.kids.length) { n.ic = 'fd'; n.items = mix(n); } return n; }).filter(Boolean);
+    const src = ['Computer', ...shelf.devs].map((name, i) => node('b2b:' + i + ':' + name, name, shelf.list.filter((t) => t.on.includes(i)), [], i ? 'usb' : 'pc')), by = new Map();
+    for (const g of Array.isArray(M.p) ? M.p.slice(0, 60) : []) if (Array.isArray(g) && src[g[0]]) { const S = src[g[0]]; if (!by.has(S)) by.set(S, []); by.get(S).push(g); }
+    for (const [S, G] of by) for (const g of G) { const nm = str(g[1], 40), one = G.length < 2 || !nm, v = one ? S.v : `${S.v}/${nm}`, h = one ? S : node(v, nm, [], [], 'fd'), K = grow(g[2], v, 0); if (one) S.kids.push(...K); else { h.kids = K; h.items = mix(h); if (K.length) S.kids.push(h); } }
+    shelf.top = src.filter((n) => n.items.length || n.kids.length);
+    if (!shelf.list.length && inShelf()) setLibView('all'); else if (inShelf() && lib.view !== 'b2b' && !shelf.at.has(lib.view)) setLibView('b2b');
+    side(); if (inShelf() || joined()) { renderLibrary(true); updateLibHeader(); } core().paintJam();
   }
+  const inShelf = () => /^b2b(:|$)/.test(lib.view || ''), joined = () => !!(up && opt.join && shelf.list.length);
+  // brani di una vista del socio; le playlist restano nel loro ordine finché non si clicca una colonna
+  function tracks(v) { const n = shelf.at.get(v), L = (n ? n.items : shelf.list).slice(); if (n && lib.sort.k === 'idx') lib.pos = new Map(L.map((t, i) => [t.id, i + 1])); return L; }
+  // "Tutti i brani" con ∞ acceso: i miei e i suoi, senza ripetere quelli che abbiamo tutti e due
+  const others = () => { const have = new Set(lib.tracks.map((t) => t.key)); return shelf.list.filter((t) => !have.has(t.key)); };
+  function join(L) { const all = [...L, ...others()]; if (lib.order !== 'compat' && lib.sort.k !== 'idx') sortTracks(all, lib.sort.k, lib.sort.dir); lib.pos = new Map(all.map((t, i) => [t.id, i + 1])); return all; }
+  function fuse(on) { set('join', on); side(); renderLibrary(); updateLibHeader(); toast(on ? `Librerie unite: Tutti i brani e ricerca mostrano anche i brani di ${mate()}` : 'Librerie separate: Tutti i brani e ricerca mostrano solo i tuoi'); }
   const byKey = (k) => lib.tracks.find((t) => t.key === k) || shelf.m.get(k) || null;
-  // voce della libreria di lato
+  // libreria del socio di lato: il suo PC e le sue chiavette, ognuna con le sue playlist
+  const PC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5h14v10H5zM2.5 19h19"/></svg>';
   function side() {
-    let b = $('#sideNav [data-lv="b2b"]'); const on = up && shelf.list.length > 0;
-    if (!on) { if (b) b.hidden = true; return; }
-    if (!b) { b = document.createElement('button'); b.dataset.lv = 'b2b'; b.onclick = () => setLibView('b2b'); $('#sideNav [data-lv="all"]').after(b); }
-    b.hidden = false; b.innerHTML = `${LINK_ICONS.b2b}${escapeHtml(mate())} <span>${shelf.list.length}</span>`; b.title = 'Libreria di ' + mate() + ': i brani arrivano quando li carichi';
+    let el = $('#jamLib'); if (!up || !shelf.list.length) { if (el) el.hidden = true; return; }
+    if (!el) {
+      el = document.createElement('div'); el.id = 'jamLib'; el.className = 'tree'; $('#sideNav [data-lv="all"]').after(el);
+      el.innerHTML = `<div class="usbrow"><button data-lv="b2b">${LINK_ICONS.b2b}<span class="nm"></span><span class="cnt"></span></button><button class="ib fuse" id="jamFuse">${Usb.INF}</button></div><div class="tree" id="jamTree"></div>`; $('#jamFuse').onclick = () => fuse(!opt.join);
+    }
+    el.hidden = false; const b = el.querySelector('[data-lv=b2b]'), f = $('#jamFuse'), top = shelf.top || [], O = Playlists.open;
+    b.querySelector('.nm').textContent = mate(); b.querySelector('.cnt').textContent = shelf.list.length; b.title = `Libreria di ${mate()}: i brani arrivano quando li carichi`; b.classList.toggle('on', lib.view === 'b2b');
+    f.classList.toggle('fused', !!opt.join); f.setAttribute('aria-pressed', !!opt.join); f.title = opt.join ? 'Separa le librerie' : `Unisci: Tutti i brani e ricerca mostrano anche i brani di ${mate()}`; f.setAttribute('aria-label', f.title);
+    const IC = { pc: PC, usb: Usb.IC, fd: Playlists.IC.fd, pl: Playlists.IC.pl }, row = (n, d) => { const k = n.kids.length, op = k && O.has(n.v), v = escapeHtml(n.v); return `<button data-lv="${v}" ${k ? `aria-expanded="${!!op}"` : ''} class="tn${lib.view === n.v ? ' on' : ''}" style="--d:${d}" title="${escapeHtml(n.name)}"><span class="tw${k ? '' : ' none'}"${k ? ' data-tw="1"' : ''}>${k ? Playlists.IC.ch : ''}</span>${IC[n.ic]}<span class="tnm">${escapeHtml(n.name)}</span><span class="cnt">${n.items.length || ''}</span></button>` + (op ? n.kids.map((x) => row(x, d + 1)).join('') : ''); };
+    const h = top.length > 1 || (top[0] && (top[0].ic === 'usb' || top[0].kids.length)) ? top.map((n) => row(n, 0)).join('') : ''; const t = $('#jamTree'); if (t._h !== h) { t._h = h; t.innerHTML = h; }
   }
 
   // ---------- Automix in due ----------
@@ -482,7 +514,7 @@ const Jam = (() => {
     if (ev === 'cmd') return void run(p); if (ev === 'ui') return gotUi(p); if (ev === 'wv') return gotWave(p);
     if (ev === 'ana') { const k = str(p.k, 400), a = unpack(p.a), x = wvIn.get(k), o = anas.get(k); if (a) { a.wave = x && x.w || o && o.wave || null; redo(k, a); } return; }
     if (ev === 'cov') { const k = str(p.k, 400); if (core().okPhoto(p.img)) { covers.set(k, p.img); if (covers.size > 60) covers.delete(covers.keys().next().value); const t = shelf.m.get(k); if (t) t.cover = p.img; for (const id of IDS) if (decks[id] && decks[id].k === k) decks[id].track.cover = p.img; } return; }
-    if (ev === 'get') return void give(p); if (ev === 'nofile') { const a = asks.get(p.k); if (a) a.no(new Error('Il socio non può mandare questo brano')); return; }
+    if (ev === 'get') return void give(p); if (ev === 'soon') { const a = asks.get(p.k); if (a) a.n = 0; return; } if (ev === 'nofile') { const a = asks.get(p.k); if (a) a.no(new Error('Il socio non può mandare questo brano')); return; }
     if (ev === 'amReq') return void onReq(p); if (ev === 'amMix') return onMix(p); if (ev === 'amStop') { if (Automix.trans && Automix.trans.mx === p.n) undo(); return; }
     if (ev === 'amOk') { const q = Automix.plan; if (q && q.sent === p.n) q.ok = true; return; }
     if (asked && asked.n === p.n) { if (ev === 'amNo') asked.no = true; if (ev === 'amReady' && (p.d === 'A' || p.d === 'B')) { asked.k = str(p.k, 400); asked.d = p.d; } }
@@ -503,7 +535,7 @@ const Jam = (() => {
   function draw() { if (up) for (const id of IDS) decks[id].draw(); }
   const set = (k, v) => { opt[k] = v; localStorage.mmJam = JSON.stringify(opt); if (k === 'share') { libSig = ''; libT = 0; } };
   return {
-    msg, tick, draw, onBulk, extra, cleanExtra, amInfo, decks: list, tracks: () => shelf.list, byId: (n) => shelf.list.find((t) => t.id === n), pull, byKey, queued, opt, set,
+    msg, tick, draw, onBulk, extra, cleanExtra, amInfo, decks: list, tracks, inShelf, join, side, others: () => others().length, get mate() { return mate(); }, get joined() { return joined(); }, byId: (n) => shelf.list.find((t) => t.id === n), pull, byKey, queued, opt, set,
     turn, plan, ready, lost, wait: hold, follow, passed, first, press: cmd,
     stopped() { if (sent) { send('amStop', { n: sent.n }); sent = null; } asked = null; count = 0; tension = offAt = 0; },
     waiting: () => { const I = SetPath.next && [decks.A, decks.B].find((d) => d.track === SetPath.next && !d.playing); return I ? AutomixUI.card(I.id, I.track, 'Pronto, tocca a te', 'next') : `<div class="am-msg">In onda c'è ${escapeHtml(mate())}. Quando tocca a te, il tuo brano entra a tempo.</div>`; },

@@ -94,7 +94,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
   ok(await H.evaluate(() => __dj.B2B.state.jam.every((x) => x.played)), 'brani della coda segnati come suonati');
 
   // libreria non condivisa e chiusura
-  await G.evaluate(() => { __dj.Automix.stop(); __dj.Jam.set('share', false); }); ok(await wf(H, () => document.querySelector('#sideNav [data-lv=b2b]').hidden, 7000), 'Marco non condivide più: la sua libreria sparisce');
+  await G.evaluate(() => { __dj.Automix.stop(); __dj.Jam.set('share', false); }); ok(await wf(H, () => document.querySelector('#jamLib').hidden, 7000), 'Marco non condivide più: la sua libreria sparisce');
   await H.evaluate(() => { __dj.Automix.stop(); document.querySelector('.tabs [data-tab="connect"]').click(); document.querySelector('[data-cn="bLeave"]').click(); }); await sleep(600);
   ok(await H.evaluate((h) => !document.body.classList.contains('b2b-on') && Math.abs(document.querySelector('.console').offsetHeight - h) < 3 && !document.querySelector('#deckC').offsetParent, alt), 'chiusa la jam tornano i due deck di sempre'); ok(await wf(G, () => !document.body.classList.contains('b2b-on')), 'anche da Marco');
   if (errs.length) { console.log(errs); fails.push('errori'); }

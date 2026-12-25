@@ -50,3 +50,7 @@ html:not(.phone) .b2b-on.browse .mixer{grid-template-columns:minmax(0,1fr);grid-
 /* libreria e coda */
 .bb-opt{justify-content:flex-start;gap:12px;font-size:14px;padding:2px 0}
 #amJam{margin-bottom:4px}#amJam[hidden]{display:none}#amJam .cn-sec{padding:0;border:0;background:none}
+/* libreria del socio di lato, con le sue chiavette e le sue playlist */
+#jamLib[hidden]{display:none}#jamLib .usbrow [data-lv]{display:flex;align-items:center;gap:9px}#jamTree .tn>svg{flex:none}
+.side #jamFuse{width:36px}.side #jamFuse svg{width:26px;height:13px;overflow:visible}.side #jamFuse.fused svg{color:var(--jc)}
+.status.mate{color:var(--jc)}

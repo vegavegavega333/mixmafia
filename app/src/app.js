@@ -1067,6 +1067,7 @@ const Playlists = {
     }).join('');
     // cartelle del PC
     const pc = roots.get(''); $('#dirTree').innerHTML = pc ? this.groupHtml('gd:', 'Cartelle del PC', (d) => tree(pc, d), 0) : '';
+    Jam.side();
   },
   // apre nell'albero tutto il percorso fino alla vista scelta
   reveal(n) { for (const x of this.trail(n).slice(0, -1)) this.setOpen(this.viewOf(x), true); const g = n.path != null ? 'gd:' + n.dev : this.group(n) ? 'g:' + this.group(n) : ''; if (g) { this.setOpen('!' + g, false); this.setOpen(g, true); } },
@@ -1200,6 +1201,7 @@ function updateLibHeader() {
   const bar = $('#plBar'), p = Playlists.viewNode(lib.view); bar.dataset.n = lib.tracks.length;
   if (!p || (p.all && !lib.tracks.length)) { bar.hidden = true; return; }
   const only = p.all && Usb.split ? Usb.cur : '';
+  const more = p.all && Jam.joined ? Jam.others() : 0;
   const trail = Playlists.trail(p), kids = Playlists.kids(p), miss = Playlists.missing(p), tr = Playlists.tracks(p), compat = lib.order === 'compat';
   const grp = p.path != null ? (p.dev || 'PC') + ' › Cartelle' : Playlists.group(p) ? (p.dev ? p.dev + ' › ' : '') + Playlists.SRC[p.src] : '';
   const can = !p.all && p.path == null && !p.dev, auto = Playlists.free(p), bpm = !compat && lib.sort.k === 'bpm', wait = compat || ANA_SORT.has(lib.sort.k) ? Playlists.waiting(tr, p) : p.smart ? Smart.waiting(p.smart) : 0, busy = compat && !!Playlists._job;
@@ -1209,7 +1211,7 @@ function updateLibHeader() {
   const ib = (a, tip, d) => `<button class="qb" data-pla="${a}" title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}">${svg(d)}</button>`;
   bar.hidden = false;
   bar.innerHTML = `<div class="crumbs">${up ? `<button class="qb" data-go="${escapeHtml(Playlists.viewOf(up))}" title="Torna a ${escapeHtml(up.name)}" aria-label="Torna a ${escapeHtml(up.name)}">${svg('M14.5 6l-6 6 6 6')}</button>` : ''}` +
-    `<b class="plname" title="${escapeHtml(path)}${can ? '. Doppio clic per rinominare' : ''}">${escapeHtml(p.name)}</b>${only ? `<span class="hint only" title="Le chiavette sono separate: qui, nella ricerca e nell'Automix ci sono i brani del PC e di ${escapeHtml(only)}. Con ∞ le unisci">${escapeHtml(only)}</span>` : ''}<span class="hint" title="${tr.length} brani${miss ? `, ${miss} non trovati` : ''}">${tr.length}<span class="lg"> brani</span></span>${wait ? `<span class="hint wait" title="${escapeHtml(Playlists.waitTip(wait))}">${Playlists.waitText(wait)}</span>` : busy ? '<span class="hint wait" title="Calcolo l\'ordine per compatibilità">Ordino…</span>' : ''}` +
+    `<b class="plname" title="${escapeHtml(path)}${can ? '. Doppio clic per rinominare' : ''}">${escapeHtml(p.name)}</b>${only ? `<span class="hint only" title="Le chiavette sono separate: qui, nella ricerca e nell'Automix ci sono i brani del PC e di ${escapeHtml(only)}. Con ∞ le unisci">${escapeHtml(only)}</span>` : ''}${p.all && Jam.joined ? `<span class="hint only">con ${escapeHtml(Jam.mate)}</span>` : ''}<span class="hint" title="${tr.length + more} brani${miss ? `, ${miss} non trovati` : ''}">${tr.length + more}<span class="lg"> brani</span></span>${wait ? `<span class="hint wait" title="${escapeHtml(Playlists.waitTip(wait))}">${Playlists.waitText(wait)}</span>` : busy ? '<span class="hint wait" title="Calcolo l\'ordine per compatibilità">Ordino…</span>' : ''}` +
     (kids.length === 1 ? `<button class="sub" data-go="${escapeHtml(Playlists.viewOf(kids[0]))}" title="Apri ${escapeHtml(kids[0].name)}">${Playlists.IC.fd}<span>${escapeHtml(kids[0].name)}</span></button>`
       : kids.length ? `<button class="sub" data-pla="subs" aria-haspopup="listbox" aria-expanded="false" title="Cartelle e playlist qui dentro">${Playlists.IC.fd}<span>${kids.length}</span>${svg('M7 10l5 5 5-5')}</button>` : '') + '</div>' +
     '<div class="plact">' +
@@ -1231,7 +1233,7 @@ function setLibView(v) {
   if (p) { if (Playlists.editable(p)) Playlists.active = p.id; Analyzer.bump(Playlists.tracks(p)); Playlists.wakeView(p); }
   let b = null; $$('#sideNav [data-lv]').forEach(x => { const on = x.dataset.lv === v; x.classList.toggle('on', on); if (on) b = x; });
   if (b && b.hasAttribute('aria-expanded')) Playlists.renderSide();
-  $('#libViewLabel').textContent = p ? '' : b ? b.textContent : '';
+  $('#libViewLabel').textContent = p ? '' : b ? (b.querySelector('.nm,.tnm') || b).textContent : '';
   renderLibrary(); updateLibHeader();
 }
 
@@ -1661,7 +1663,8 @@ function libFiltered() {
   const plv = Playlists.viewNode(view); lib.pos = null;
   if (plv) arr = Playlists.shown(plv);
   if (view === 'played') arr = arr.filter(t => t.wasPlayed);
-  if (view === 'b2b') arr = Jam.tracks();
+  if (Jam.inShelf()) arr = Jam.tracks(view);
+  if (view === 'all' && Jam.joined) arr = Jam.join(arr);
   if (dev) arr = arr.filter(t => Usb.on(t, dev));
   if (view === 'A' || view === 'B') {
     const d = decks[view];
@@ -1685,6 +1688,7 @@ function libFiltered() {
   }
   const { k, dir } = lib.sort;
   if (plv) return arr; // già nell'ordine scelto (Playlists.shown)
+  if (k === 'idx' && lib.pos) return arr; // playlist del socio: nel suo ordine
   return sortTracks(arr, k, dir);
 }
 const ANA_SORT = new Set(['bpm', 'key', 'energy', 'dur']);
@@ -1726,7 +1730,7 @@ const LibCovers = {
 };
 function rowHtml(t) {
   const a = rowData(t);
-  const st = t.status === 'pronto' ? '' : `<span class="status ${t.status === 'errore' ? 'err' : ''}">${t.status}</span>`;
+  const st = t.peer && Jam.joined && !Jam.inShelf() ? `<span class="status mate">${escapeHtml(Jam.mate)}</span>` : t.status === 'pronto' ? '' : `<span class="status ${t.status === 'errore' ? 'err' : ''}">${t.status}</span>`;
   return `<td class="num">${lib.pos && lib.pos.get(t.id) || Math.abs(t.id)}</td><td title="${escapeHtml(t.name)}">${covHtml(t)}${escapeHtml(t.title)} ${st}</td><td>${escapeHtml(t.artist)}</td>` +
     `<td class="num">${a ? trackBpm(t).toFixed(1) : '--'}</td><td>${a ? keyChip(a.key.camelotNum, a.key.camelotLetter) : '--'}</td>` +
     `<td class="num">${a ? `<span class="en" style="--e:${a.energy}">${a.energy}<i></i></span>` : '--'}</td><td class="num">${a ? fmtDur(a.duration) : '--'}</td>` +
@@ -3933,7 +3937,7 @@ const Usb = {
     if (n > 1) {
       // il tasto resta lo stesso elemento: così gli anelli si muovono da uno stato all'altro
       let f = $('#usbFuse'); const all = n > 2 ? 'le chiavette' : 'le due chiavette';
-      if (!f) { el.innerHTML = `<div class="usbrow"><button id="usbFuse">${this.INF}<span></span></button>${this.addHtml()}</div><div class="more"></div>`; f = $('#usbFuse'); f.getBoundingClientRect(); }
+      if (!f) { el.innerHTML = `<div class="usbrow"><button id="usbFuse" class="fuse">${this.INF}<span></span></button>${this.addHtml()}</div><div class="more"></div>`; f = $('#usbFuse'); f.getBoundingClientRect(); }
       f.classList.toggle('fused', this.fused); f.setAttribute('aria-pressed', this.fused); f.lastElementChild.textContent = this.fused ? 'Chiavette unite' : 'Unisci le chiavette';
       f.title = this.fused ? `Ricerca, Tutti i brani e Automix usano ${all} insieme. Clicca per separarle` : `Unisci ${all}: ricerca, Tutti i brani e Automix le usano come una libreria sola`;
     } else if (n) h = this.rowHtml(this.devs[0]);
