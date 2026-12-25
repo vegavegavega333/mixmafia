@@ -322,6 +322,7 @@ const Hands = {
   // cambia sorgente senza buchi: la vecchia suona fino all'istante in cui parte la nuova
   fadeSrc(s, when) { if (!s) return; s.onended = () => { if (typeof Deck._dropSrc === 'function') Deck._dropSrc(s); else s.disconnect(); }; if (s._g) { s._g.gain.setValueAtTime(s._mute == null ? 1 : s._mute, when); s._g.gain.linearRampToValueAtTime(0, when + 0.005); } try { s.stop(when + 0.006); } catch (e) { } },
   swap(d, when, pos) {
+    if (d._cen) this.censor(d, false);
     this.fadeSrc(d.src, when); d.src = null;
     d.rateNow = d.rate; this._mine = true; try { d.play(when, pos); } finally { this._mine = false; }
     if (d.src && d.src._g) { d.src._g.gain.setValueAtTime(0, when); d.src._g.gain.linearRampToValueAtTime(d.src._mute == null ? 1 : d.src._mute, when + 0.005); }
@@ -337,6 +338,7 @@ const Hands = {
   post(d, m) { this.S[d.id].node.port.postMessage(m, m.win ? m.win.ch.map(x => x.buffer) : []); },
   scratchStart(d) {
     if (!d.buffer || d.scr || !this.ok || this.busy(d)) return false;
+    if (d._cen) this.censor(d, false);
     if (d._brk) this.brakeCancel(d); if (d._roll) this.rollEnd(d);
     const h = this.S[d.id];
     if (!h.node) { h.node = new AudioWorkletNode(ctx, 'mm-scratch', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [4] }); h.node.connect(d.ch.entry); h.node.port.onmessage = (e) => this.scratchLanded(d, e.data); }
@@ -417,6 +419,25 @@ const Hands = {
 
   // ---- loop: una misura scelta con le frecce, al centro acceso/spento; le frecce con il loop acceso lo stringono o allargano a tempo ----
   loopBtn(d) { if (d._roll || d.loop) return this.loopOff(d); if (!d.buffer || !d.a) return; SetMemory.note(d.id, 'loop'); d.setLoop(HAND_LOOPS[this.S[d.id].loop][0]); },
+  // LOOP IN e LOOP OUT: il loop va da un punto all'altro, arrotondato alla misura più vicina che esiste, così resta sempre a tempo
+  loopIn(d) { if (!d.buffer || !d.a || d.loop || d.scr) return; d._in = { a: d.a, p: d.snap(d.pos) }; toast(`Deck ${d.id}: inizio del loop segnato, premi LOOP OUT per chiuderlo`, 2200); },
+  loopOut(d) {
+    const q = d._in; d._in = null; if (d.loop || d._roll || !q || q.a !== d.a || !d.a) return this.loopOff(d);
+    const len = d.beatOf(d.pos) - d.beatOf(q.p); if (len < 0.2) return;
+    const b = HAND_LOOPS.map(x => x[0]).reduce((x, y) => Math.abs(Math.log2(y / len)) < Math.abs(Math.log2(x / len)) ? y : x);
+    d.loop = { start: q.p, raw: q.p, end: d.buffer.duration, beats: -1 }; this.loopSize(d, b); SetMemory.note(d.id, 'loop');
+  },
+  // CENSOR: finché tieni premuto il brano gira al contrario, poi riprende dove sarebbe arrivato. Sotto continua a scorrere in silenzio, quindi resta a tempo
+  censor(d, on) {
+    const x = d._cen, now = ctx.currentTime;
+    if (!on) { if (!x) return; d._cen = null; x.g.gain.cancelScheduledValues(now); x.g.gain.setTargetAtTime(0, now, 0.003); try { x.s.stop(now + 0.03); } catch (e) { } if (x.src._g) { x.src._mute = null; x.src._g.gain.cancelScheduledValues(now); x.src._g.gain.setTargetAtTime(1, now, 0.003); } return; }
+    if (x || !d.playing || !d.src || !d.src._g || d.scr || d.loop || d._slice || d._brk || this.busy(d)) return;
+    const b = d.buffer, sr = b.sampleRate, e = Math.round(d.posAt(now) * sr), n = Math.min(e, Math.round(8 * sr)); if (n < sr / 10) return;
+    const o = ctx.createBuffer(b.numberOfChannels, n, sr); for (let c = 0; c < b.numberOfChannels; c++) o.getChannelData(c).set(b.getChannelData(c).slice(e - n, e).reverse());
+    const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = o; s.playbackRate.value = d.rate; g.gain.value = 0; g.gain.setTargetAtTime(1, now, 0.003); s.connect(g); g.connect(d.ch.gate); s.start(now);
+    const m = d._cen = { s, g, src: d.src }; d.src._mute = 0; d.src._g.gain.setTargetAtTime(0, now, 0.003);
+    s.onended = () => { if (d._cen === m) this.censor(d, false); s.disconnect(); setTimeout(() => g.disconnect(), 50); };
+  },
   setLoopLen(d, i) {
     const h = this.S[d.id], v = clamp(i, 0, HAND_LOOPS.length - 1), dir = v > h.loop ? 1 : -1; if (v === h.loop) return; h.loop = v;
     if (d.loop && !d._roll) this.loopSize(d, HAND_LOOPS[v][0]); this.uiDeck(d, dir, 'loop'); this.save();
@@ -484,7 +505,7 @@ const Hands = {
   roll(d, on) { if (on) this.rollStart(d, HAND_ROLLS[this.S[d.id].roll][0]); else this.rollRelease(d); },
   uiDeck(d, dir, what) {
     const h = this.S[d.id], q = h.q; if (!q) return;
-    const name = (el, t, move) => { if (el.textContent === t) return; el.textContent = t; if (move) { el.classList.remove('n', 'p'); void el.offsetWidth; el.classList.add(dir > 0 ? 'n' : 'p'); } };
+    const name = (el, t, move) => { if (el._t === t) return; el._t = t; el.textContent = t; if (move && !Motion.still) { if (el._an) el._an.cancel(); el._an = el.animate([{ transform: `translateX(${dir > 0 ? 26 : -26}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }); } }; // senza rimisurare la pagina: girando una rotella si perdevano 15 ms a scatto
     const n = HAND_FX.length, f = h.fx, R = (i) => HAND_ROLLS[i] ? HAND_ROLLS[i][1] : '';
     name(q.fxN, HAND_FX[f.sel][1], what === 'fx'); name(q.rollN, HAND_ROLLS[h.roll][1], what === 'roll'); const Z = (i) => HAND_LOOPS[i] ? HAND_LOOPS[i][1] : ''; name(q.loopN, Z(h.loop), what === 'loop'); name(q.loopP, Z(h.loop - 1), what === 'loop'); name(q.loopX, Z(h.loop + 1), what === 'loop');
     name(q.fxP, HAND_FX[(f.sel + n - 1) % n][1], what === 'fx'); name(q.fxX, HAND_FX[(f.sel + 1) % n][1], what === 'fx'); name(q.rollP, R(h.roll - 1), what === 'roll'); name(q.rollX, R(h.roll + 1), what === 'roll');
@@ -557,14 +578,19 @@ const FxPop = {
     car.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') this.peek(d, what, 3500); });
   },
   leave() { this.over = false; clearTimeout(this.t); this.t = setTimeout(() => this.close(), 240); },
-  peek(d, what, ms = 1500) { if (this.over || document.hidden) return; if (!d.el.querySelector(what === 'fx' ? '.fxcar' : '.rollcar').offsetWidth) return; clearTimeout(this.t); this.open(d, what); this.t = setTimeout(() => this.close(), ms); },
+  // il selettore si vede? Lo dice l'osservatore: chiederlo alla pagina a ogni scatto della rotella la farebbe rimisurare tutta
+  shown(d, what) {
+    const c = d.el.querySelector(what === 'fx' ? '.fxcar' : '.rollcar'); if (c._w != null) return c._w > 0;
+    (this.ro = this.ro || new ResizeObserver((es) => { for (const e of es) e.target._w = e.contentRect.width; })).observe(c); return (c._w = c.offsetWidth) > 0;
+  },
+  peek(d, what, ms = 1500) { if (this.over || document.hidden || !this.shown(d, what)) return; clearTimeout(this.t); this.open(d, what); this.t = setTimeout(() => this.close(), ms); },
   close() { if (this.el) this.el.hidden = true; this.d = null; },
   // dalla console: mentre giri la rotella l'elenco resta aperto, premendola si conferma e si chiude subito (da chiuso, premerla lo apre)
   hold(d) { if (this.d !== d || this.what !== 'fx' || this.over) return; clearTimeout(this.t); this.t = setTimeout(() => this.close(), 6000); },
   confirm(d) {
     if (this.d !== d || this.what !== 'fx' || !this.el || this.el.hidden) { this.over = false; this.peek(d, 'fx', 6000); return; }
     clearTimeout(this.t); this.over = false; this.close();
-    const c = d.el.querySelector('.fxcar'); if (c.offsetWidth && !Motion.still) c.animate([{ transform: 'none' }, { transform: 'scale(1.07)' }, { transform: 'none' }], { duration: 220, easing: 'ease-out' });
+    const c = d.el.querySelector('.fxcar'); if (this.shown(d, 'fx') && !Motion.still) c.animate([{ transform: 'none' }, { transform: 'scale(1.07)' }, { transform: 'none' }], { duration: 220, easing: 'ease-out' });
   },
   open(d, what) {
     let el = this.el;
@@ -591,7 +617,7 @@ const FxPop = {
 {
   const P = Deck.prototype, o = { posAt: P.posAt, play: P.play, pause: P.pause, toggle: P.toggle, seek: P.seek, setLoop: P.setLoop, exitLoop: P.exitLoop };
   P.posAt = function (t) { return this.scr ? this.scr.T : o.posAt.call(this, t); };
-  const drop = (d) => { if (d.scr) Hands.scratchAbort(d); if (d._brk) Hands.brakeCancel(d); if (d._roll) { const p = Hands.slipPos(d, ctx.currentTime), r = d._roll; d._roll = null; d.loop = r.prev; if (!r.prev) d.segs = [{ t: ctx.currentTime, pos: p, rate: d.rate }]; } };
+  const drop = (d) => { if (d._cen) Hands.censor(d, false); if (d.scr) Hands.scratchAbort(d); if (d._brk) Hands.brakeCancel(d); if (d._roll) { const p = Hands.slipPos(d, ctx.currentTime), r = d._roll; d._roll = null; d.loop = r.prev; if (!r.prev) d.segs = [{ t: ctx.currentTime, pos: p, rate: d.rate }]; } };
   P.play = function (...a) { if (!Hands._mine) drop(this); const was = this.src, r = o.play.apply(this, a), h = Hands.S[this.id], s = this.src;
     if (s && s !== was) { const g = s._g = ctx.createGain(); s.disconnect(); s.connect(g); g.connect(this.ch.gate); } // volume della singola sorgente, per gli incroci
     if (h) h.fx.lock(!Hands._mine); return r; };
