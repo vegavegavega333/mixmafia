@@ -25,7 +25,7 @@ const Tidy = {
   init() {
     this.deck(decks.A); this.deck(decks.B);
     const s = $$('#sideNav .sideh .sact');
-    this.plus(s[0], 'Aggiungi musica', [['addFiles', 'Brani'], ['addFolder', 'Cartella intera']]);
+    this.plus(s[0], 'Aggiungi musica', [['addFiles', 'Brani'], ['addFolder', 'Cartella intera'], ['check', 'Controlla i file', () => FileCheck.open()]]);
     this.plus($('#plHead .sact'), 'Nuova playlist', [['plNew', 'Playlist'], ['smart', 'Playlist intelligente', () => Smart.open()], ['fdNew', 'Cartella di playlist'], ['rbImport', 'Importa da altri programmi']]);
     // Aiuto sta in fondo alle Impostazioni; Consigli c'era già, in Aspetto
     $('#coachBtn').hidden = true; const h = $('#helpBtn'), foot = document.createElement('div'), b = document.createElement('button'); h.hidden = true;
