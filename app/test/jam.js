@@ -9,9 +9,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
   process.on('exit', () => srv.kill()); const errs = [], fails = [], ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) fails.push(m); };
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
   const all = fs.readdirSync(DIR).filter((f) => /\.(wav|mp3)$/.test(f)).map((f) => path.join(DIR, f));
+  const AV = fs.readFileSync(path.join(__dirname, '../src/avatars.js'), 'utf8').match(/data:image\/[^"]+/g); // una foto per uno: quelle a caso ogni tanto sono uguali
   const pc = async (name, files) => {
     const p = await (await b.createBrowserContext()).newPage(); p.on('pageerror', (e) => errs.push(name + ': ' + e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) errs.push(name + ': ' + m.text()); });
-    await p.evaluateOnNewDocument((port, name) => { if (location.protocol !== 'http:') return; localStorage.setItem('mm_rt', `ws://127.0.0.1:${port}/socket`); localStorage.setItem('mmProfile', JSON.stringify({ name, dirty: true })); }, PORT, name);
+    await p.evaluateOnNewDocument((port, name, photo) => { if (location.protocol !== 'http:') return; localStorage.setItem('mm_rt', `ws://127.0.0.1:${port}/socket`); localStorage.setItem('mmProfile', JSON.stringify({ name, photo, dirty: true })); }, PORT, name, AV[name === 'Vega' ? 0 : 1]);
     await p.setViewport({ width: 1536, height: 730 }); await p.goto(`http://127.0.0.1:${PORT}/app`); await (await p.$('#fileInput')).uploadFile(...files);
     await p.waitForFunction((n) => __dj.lib.tracks.length === n && __dj.lib.tracks.every((t) => t.status === 'pronto'), { timeout: 150000, polling: 300 }, files.length); return p;
   };

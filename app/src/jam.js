@@ -300,13 +300,14 @@ const Jam = (() => {
   // brano del socio da caricare qui: file e analisi arrivano insieme
   function pull(t, d) {
     if (t.file) return Promise.resolve(t); if (t._pull) return t._pull;
-    if (!linked() || !core().bulk) return Promise.reject(new Error('Serve il collegamento diretto con il socio'));
     const say = (f) => { if (d && d.loading) { const e = d.el.querySelector('.title'), s = `Arriva da ${mate()} · ${Math.round(f * 100)}%`; if (e.textContent !== s) e.textContent = s; d.el.classList.remove('loading'); } };
-    return t._pull = new Promise((ok, no) => {
+    // il canale dei file può mancare un attimo (appena collegati, rete ballerina): si aspetta prima di dire di no
+    const go = linked() && core().bulk ? Promise.resolve(1) : (say(0), wait(() => linked() && core().bulk, 6000));
+    return t._pull = go.then((up) => { if (!up) throw new Error('Serve il collegamento diretto con il socio'); return new Promise((ok, no) => {
       const a = { ok, no, show: say, at: performance.now(), n: 0 }; asks.set(t.key, a); send('get', { k: t.key }); say(0);
       // fermo da 6 s (rete ballerina, canale rifatto): si richiede, tre volte
       a.tm = setInterval(() => { if (performance.now() - a.at < 6000) return; if (++a.n > 3) return no(new Error('Il file non arriva')); a.at = performance.now(); send('get', { k: t.key }); }, 500);
-    }).then((r) => {
+    }); }).then((r) => {
       Object.assign(t, { a: r.a, file: r.file, hot: Array.isArray(r.hot) ? [0, 1, 2, 3].map((i) => num(r.hot[i], 0, r.a.duration, null)) : null, cue: num(r.cue, 0, r.a.duration, null), bpmMult: 1 });
       // in memoria restano solo gli ultimi brani presi
       const full = shelf.list.filter((x) => x.file); for (const x of full.slice(0, Math.max(0, full.length - 8))) if (x !== t && !list().some((q) => q.track === x)) { x.file = x.a = null; }
