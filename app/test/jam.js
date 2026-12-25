@@ -71,10 +71,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
   for (const p of [H, G]) await p.evaluate(() => { document.querySelector('#amLen').value = '8'; });
   await H.evaluate(() => __dj.Automix.start()); await sleep(1500); await G.evaluate(() => __dj.Automix.start());
   ok(await G.evaluate(() => __dj.Automix.lead && __dj.Automix.lead.remote && !__dj.decks.A.playing), 'Marco accende l\'Automix e si mette in fila senza far partire niente');
-  const seq = [], drift = []; let seen = null, both = 0, silent = 0, light = 0;
+  const seq = [], drift = [], shares = []; let seen = null, both = 0, silent = 0, light = 0;
   for (let t0 = Date.now(); seq.length < +(process.env.N || 7) && Date.now() - t0 < 150000;) {
-    const s = (p) => p.evaluate(() => { const A = __dj.Automix, O = A.lead, tr = A.trans, c = __dj.B2B.core; if (A.on && A.plan && !tr && O && !O.remote && A.plan.mode !== 'now' && O.beatOf(O.pos) > 6) A.mixNow(); return { lead: O && O.id, mix: tr && { o: tr.O.id, i: tr.I.id, s: tr.style, at: c.epochOf(tr.tStart), loc: c.local(0) }, t: O && O.track && O.track.title, on: ['A', 'B'].filter((k) => __dj.decks[k].playing && __dj.decks[k].ch.autoGain.gain.value > 0.02).length, see: !!__dj.Jam.trans, edge: document.querySelectorAll('.deck.jd .mo-edge').length }; });
+    const s = (p) => p.evaluate(() => { const A = __dj.Automix, O = A.lead, tr = A.trans, c = __dj.B2B.core; if (A.on && A.plan && !tr && O && !O.remote && A.plan.mode !== 'now' && O.beatOf(O.pos) > 6) A.mixNow(); return { lead: O && O.id, mix: tr && { o: tr.O.id, i: tr.I.id, s: tr.style, sh: tr.shared, at: c.epochOf(tr.tStart), loc: c.local(0) }, t: O && O.track && O.track.title, on: ['A', 'B'].filter((k) => __dj.decks[k].playing && __dj.decks[k].ch.autoGain.gain.value > 0.02).length, see: !!__dj.Jam.trans, edge: document.querySelectorAll('.deck.jd .mo-edge').length }; });
     const [h, g] = await Promise.all([s(H), s(G)]);
+    if (h.mix && g.mix && h.mix.sh && g.mix.sh) shares.push([h.mix.sh, g.mix.sh]);
     if (h.mix && g.mix && h.mix.i !== seen) { seen = h.mix.i; drift.push(Math.abs(h.mix.at - (g.mix.at + h.mix.loc))); }
     if (!h.mix && !g.mix && h.lead && (!seq.length || seq[seq.length - 1].id !== h.lead)) seq.push({ id: h.lead, t: h.t, g: g.lead, at: Date.now() });
     else if (!h.mix && !g.mix && seq.length && h.lead === seq[seq.length - 1].id && Date.now() - seq[seq.length - 1].at < 1500) seq[seq.length - 1].g = g.lead; // lo stato dell'altro arriva qualche decimo dopo
@@ -89,6 +90,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
   ok(seq.slice(1, 5).map((x) => x.t).join() === [tt[0][1], tt[1][1], tt[1][2], tt[0][2]].join() && [1, 2, 3, 4].map((i) => (mine(seq[i]) ? 'V' : 'M')).join('') === 'VMMV', 'la coda comanda: ogni brano suona sul PC di chi l\'ha messo');
   ok(seq.every((x, i) => !i || x.id !== seq[i - 1].id), 'mai due volte lo stesso deck di fila');
   console.log('     distanza tra i due PC all\'inizio degli switch (ms):', drift.map((x) => x.toFixed(1)).join(' '));
+  ok(shares.length && shares.every(([a, b]) => a === b), 'le frequenze si dividono allo stesso modo sui due PC');
   ok(drift.length >= 3 && Math.max(...drift) < 25, 'gli switch partono insieme sui due PC');
   ok(both <= 2 && silent <= 2, `mai due musiche scollegate e mai silenzio (${both}, ${silent})`);
   ok(light > 5, 'lo switch tra due deck del socio si vede anche da me, con la luce che passa da C a D');

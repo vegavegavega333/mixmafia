@@ -2707,7 +2707,7 @@ const Automix = {
     this.lastStyle = p.style; I._amFrom = p.land;
     // brani dal vivo: il vecchio segue il tempo del nuovo, ma non mentre frena
     const lockEnd = ['brake', 'tapestop'].includes(style) ? tB(L - 4) - 0.1 : tD;
-    this.trans = { O, I, hook: base.hook, tPrep, tStart: tS, tEnd: tD + 0.03, L, ib: !!p.ib, bd: u, style: p.style, kind: p.kind, oBpm: p.oBpm, iBpm: p.iBpm, tail: base.tail, mult: p.mult, loopExit, lockEnd, lock: !p.far && !!(O.a.beatTimes || I.a.beatTimes) };
+    this.trans = { O, I, shared: base.shared, hook: base.hook, tPrep, tStart: tS, tEnd: tD + 0.03, L, ib: !!p.ib, bd: u, style: p.style, kind: p.kind, oBpm: p.oBpm, iBpm: p.iBpm, tail: base.tail, mult: p.mult, loopExit, lockEnd, lock: !p.far && !!(O.a.beatTimes || I.a.beatTimes) };
     this.trans.sw = I._sw = { a: { key: O.track.key, title: O.track.title, id: O.track.id, deck: O.id }, b: { key: I.track.key, title: I.track.title, id: I.track.id, deck: I.id }, how: Votes.how(O, I, p) };
     this.plan = null;
   },
@@ -2781,7 +2781,7 @@ const Automix = {
   },
   // il beat, attorno a metà passaggio, dove il vecchio prende fiato (o canta meno): lì le voci e le fasce si danno il cambio
   breath(O, I, p, tB, L) {
-    const h = L / 2; if (L < 8) return h;
+    const h = L / 2; if (L < 8 || O.remote || I.remote) return h;
     const sung = (k) => Stems.voiceIn(O, O.posAt(tB(k)) + 0.01, O.posAt(tB(k + 1)) - 0.01) || 0, r = Math.min(4, L / 4); let best = h, bc = Infinity;
     for (let k = h - r; k <= h + r; k++) { const c = Math.min(sung(k - 1), sung(k)) + sung(k) * 0.5 + Math.abs(k - h) * 0.04 + (k % 4 ? 0.05 : 0); if (c < bc - 1e-6) { bc = c; best = k; } }
     return best;
@@ -2819,6 +2819,8 @@ const Automix = {
     // a BPM lontani il vecchio gira sulle ultime battute sentite
     const oPos = (a, b) => p.far && !p.cont ? [O.posOfBeat(p.m - 8), O.posOfBeat(p.m)] : at(O, a, b), swap = style === 'vocalswap', sung = (d, q) => (Stems.voiceIn(d, q[0], q[1]) || 0) > 0.25;
     const parts = [[0, half], [half, L - 1]].map(([a, b], i) => {
+      // uno dei due suona sul PC del socio: il suo audio qui non c'è, i due PC usano la stessa divisione fissa
+      if (O.remote || I.remote) return i ? this.split([0.7, 1, 0.7], [1, 1, 1], 'I', null, p.keyS) : this.split([1, 1, 1], [0.7, 0.7, 1], 'O', null, p.keyS);
       const qo = oPos(a, b), qi = iPos(a, b), noI = swap || (i === 0 && clash && clash.c1), noO = i === 1 && clash && clash.c2;
       const vO = !noO && sung(O, qo) || (i === 1 && (swap || style === 'hook')), vI = !noI && sung(I, qi), lead = i ? 'I' : 'O';
       const eO = this.bands(O, qo[0], qo[1], swap && i ? 'only' : noO ? false : undefined), eI = this.bands(I, qi[0], qi[1], noI ? false : undefined).map(e => e * x.lift);
@@ -2827,7 +2829,7 @@ const Automix = {
     const w = Math.min(2, L / 16), [a, b] = parts;
     co.shares.forEach((g, k) => { lin(g, 0, tB(0), a.O[k], tB(w * 2)); lin(g, a.O[k], tB(half - w), b.O[k], tB(half + w)); });
     ci.shares.forEach((g, k) => { g.setValueAtTime(a.I[k], now); lin(g, a.I[k], tB(half - w), b.I[k], tB(half + w)); lin(g, b.I[k], tB(L - 1.5 - w / 2), 0, tB(L - 1)); });
-    x.shared = parts;
+    x.shared = parts.map(q => q.own.join('')).join(' ');
   },
   // le due voci non si coprono: finché canta il vecchio, quella del nuovo sta sotto; da metà passaggio il contrario
   voiceGuard(x, clash) {

@@ -435,7 +435,7 @@ const Jam = (() => {
     const r0 = O.rate; if (p.far || p.R <= 0 || Math.abs(p.rO - r0) < 1e-4) return O.timeAtPos(O.posOfBeat(p.m));
     let t = tPrep; for (let k = 1; k <= p.R; k++) t += O.a.beatLen / (r0 + (p.rO - r0) * k / p.R); return t;
   }
-  const NUMS = ['m', 'L', 'R', 'inBeat', 'land', 'rO', 'mult', 'oBpm', 'iBpm', 'diff', 'drop'], FLAGS = ['cont', 'ib', 'liked'];
+  const NUMS = ['m', 'L', 'R', 'inBeat', 'land', 'rO', 'mult', 'oBpm', 'iBpm', 'diff', 'drop', 'keyS'], FLAGS = ['cont', 'ib', 'liked', 'share'];
   // true = il socio è pronto a partire allo stesso istante, si può eseguire
   function ready(O, p, tPrep, now) {
     const left = tPrep - now; if (!both()) { lost(); return false; }
