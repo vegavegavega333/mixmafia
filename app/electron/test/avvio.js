@@ -18,6 +18,16 @@ let bad = 0; const ok = (c, m, x) => { if (!c) bad++; console.log(c ? 'OK  ' : '
     await p.reload(); await p.waitForFunction(() => window.__dj && window.mmUsb, null, { timeout: 20000 }); await W(1500);
     ok(true, 'si apre: ' + await p.evaluate(() => navigator.userAgent.match(/Electron\/[\d.]+/)[0]));
     ok(Array.isArray(await p.evaluate(() => mmUsb.drives())), 'legge le chiavette');
+    if (process.platform === 'win32') { // due chiavette finte (lettere in prestito a due cartelle): si vedono tutte e due, con il nome dell'unità
+      const L = ['Y:', 'Z:'], sub = (...a) => spawnSync('subst', a); try {
+        for (const l of L) { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-usb-')); fs.mkdirSync(path.join(d, 'Engine Library', 'Database2'), { recursive: true }); fs.writeFileSync(path.join(d, 'Engine Library', 'Database2', 'm.db'), ''); fs.writeFileSync(path.join(d, l[0] + '.txt'), ''); sub(l, d); }
+        let u = []; for (let i = 0; i < 40 && u.length < 2; i++) { await W(500); u = (await p.evaluate(() => mmUsb.drives())).filter((d) => L.includes(d.letter + ':')); }
+        ok(u.length === 2, 'vede due chiavette insieme', u); console.log('     nomi:', u.map((d) => d.root + ' ' + d.name).join(', '));
+        ok(u.every((d) => d.name && d.name !== d.letter), 'nome dell\'unità e non solo la lettera', u);
+        const f = []; for (const d of u) f.push((await p.evaluate((r) => mmUsb.list(r, ''), d.root)).map((x) => x.name).join()); ok(/Y\.txt/.test(f[0]) && /Z\.txt/.test(f[1]), 'legge i file di tutte e due', f);
+        await p.waitForFunction(() => __dj.Usb.devs.length >= 2 && !__dj.Usb.busy, null, { timeout: 20000 }); ok(await p.evaluate(() => new Set(__dj.Usb.devs.map((d) => d.name)).size === __dj.Usb.devs.length), 'due righe con nomi diversi', await p.evaluate(() => __dj.Usb.devs.map((d) => d.name)));
+      } finally { for (const l of L) sub(l, '/d'); }
+    }
     ok(await p.evaluate(() => mmUsb.list('C:\\', '').then(() => false, () => true)), 'non legge altre cartelle');
     ok(await p.evaluate(() => typeof require === 'undefined' && typeof process === 'undefined'), 'la pagina non vede il computer');
     const m = await p.evaluate(async () => { const r = {}; for (const [k, f] of Object.entries({ midi: () => navigator.requestMIDIAccess({ sysex: true }), voce: () => new Promise((ok, ko) => { const s = document.createElement('script'); s.src = 'voice-net.js'; s.onload = () => ok(window.MM_VOICE_NET ? 1 : ko('vuota')); s.onerror = ko; document.head.append(s); }),

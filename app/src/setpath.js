@@ -134,7 +134,7 @@ const SetPath = {
 
   // brani ancora da suonare, a pezzetti: la prima volta vanno letti titolo e artisti di tutta la libreria
   *free(busy, songs) {
-    const L = lib.tracks.slice(), out = [];
+    const L = Usb.pool(), out = [];
     for (let i = 0; i < L.length; i++) { const t = L[i]; if (t.a && t.status !== 'errore' && !busy.has(t.id) && !songs.has(t)) out.push(t); if (i % 32 === 31) yield; }
     return out;
   },
@@ -168,7 +168,7 @@ const SetPath = {
     if (fresh) this.seed = (Math.random() * 1e9) | 0;
     const n0 = this.fixed(); if (n0 >= this.SIZE) { if (n0 < AM.queue.length) { AM.queue = AM.queue.slice(0, n0); AM.renderQueue(); } return; } // coda del DJ già lunga: decide lui
     let seq = this.before(); const head = AM.queue.slice(0, n0), tail = AM.queue.slice(n0), old = new Map(fresh ? [] : this.links);
-    if (!seq.length) { const t = head.find((x) => x.a) || (lib.sel && lib.sel.a ? lib.sel : lib.tracks.find((x) => x.a)); if (!t) return; seq = [t]; }
+    if (!seq.length) { const t = head.find((x) => x.a) || (lib.sel && lib.sel.a ? lib.sel : Usb.pool().find((x) => x.a)); if (!t) return; seq = [t]; }
     const busy = new Set([...AM.played, ...AM.broken, ...seq.map((t) => t.id), ...head.map((t) => t.id)]); for (const d of [decks.A, decks.B]) if (d.track && (AM.on || d.track === seq[0])) busy.add(d.track.id);
     // canzoni già suonate, in onda o in coda: non tornano nemmeno da un altro file
     const songs = Same.group(Same.ids(busy).filter((t) => !AM.broken.has(t.id))); // se un file non si legge, l'altra copia va bene
