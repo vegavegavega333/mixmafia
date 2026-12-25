@@ -555,7 +555,7 @@ class Deck {
   }
   // sostituisce l'audio con la versione a tre canali (stesso suono più la voce separata) senza che si senta
   swapBuffer(nb) {
-    const old = this.buffer, busy = this.scr || this._roll || this._brk || this._slice || (Automix.trans && (Automix.trans.O === this || Automix.trans.I === this));
+    const old = this.buffer, busy = this.scr || this._roll || this._brk || this._slice || this._cen || (Automix.trans && (Automix.trans.O === this || Automix.trans.I === this));
     if (this.playing && (busy || this.segs[this.segs.length - 1].t > ctx.currentTime)) { setTimeout(() => { if (this.buffer === old) this.swapBuffer(nb); }, 700); return; }
     this.buffer = nb; if (!this.playing || !this.src) return;
     const when = ctx.currentTime + 0.05, r = this.rate, pos = this.posAt(when), o = this.src;
