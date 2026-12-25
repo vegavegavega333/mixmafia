@@ -1,0 +1,34 @@
+/* all'ora esatta, ultimi minuti, controlla i file */
+.nw-t{flex:1;margin:0;font-size:26px;font-weight:800;font-stretch:70%}
+#replayBtn svg{width:17px;height:17px}#replayBtn[hidden]{display:none}
+#amTimes{display:flex;flex-direction:column;gap:2px}
+.ot{display:flex;align-items:center;gap:4px;animation:otIn .42s cubic-bezier(.16,1,.3,1)}
+.sidepanel .ot-b{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:5px 6px;margin-left:-6px;border:0;border-radius:9px;background:none;text-align:left}
+.sidepanel .ot-b:hover{background:#20232b}
+.ot-h{flex:none;font-size:24px;line-height:1;font-weight:800;font-stretch:70%;font-variant-numeric:tabular-nums}
+.ot-t{min-width:0;flex:1}.ot-t b,.ot-t span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ot-t b{font-size:14px;font-weight:650;line-height:1.25}.ot-t span{color:var(--dim);font-size:12.5px;font-weight:550;font-variant-numeric:tabular-nums}
+.ot .qb{flex:none;width:28px;height:28px;padding:0;display:grid;place-items:center;border:0;border-radius:7px;background:none;color:var(--dim)}.ot .qb svg{width:16px;height:16px;pointer-events:none}.ot .qb:hover{color:#fff;background:rgba(255,255,255,.1)}
+.sidepanel .ot-new{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;margin-left:-8px;align-self:flex-start;border:0;border-radius:9px;background:none;color:var(--dim);font-size:13.5px;font-weight:600}
+.sidepanel .ot-new:hover{color:#fff;background:rgba(255,255,255,.07)}.ot-new svg{width:17px;height:17px}
+.phone .sidepanel .ot-new,.phone .ot .qb{height:40px}.phone .ot .qb{width:40px}
+@keyframes otIn{from{opacity:0;transform:translateY(8px)}}
+.ot-w{width:min(480px,94vw)}
+.ot-pick input,.ot-when input{width:100%;height:42px;padding:0 13px;border:0;border-radius:11px;background:#0a0b0f;color:var(--text);font-size:15px;outline:0}
+.ot-pick input:focus-visible,.ot-when input:focus-visible{box-shadow:0 0 0 2px rgba(255,255,255,.4)}
+.ot-res{margin-top:8px;max-height:236px;overflow:auto}.ot-res .hint{margin:8px 2px 0;font-size:13.5px}
+.ot-r,.fc-r>button:first-child{display:flex;align-items:center;gap:11px;width:100%;padding:6px;border:0;border-radius:9px;background:none;text-align:left}
+.ot-r:hover,.fc-r>button:first-child:hover{background:#1c1f27}.ot-r.on{background:#1f232c}
+.ot-r .cov,.fc-r .cov{flex:none;width:36px;height:36px;margin:0;border-radius:6px}
+.ot-r span,.fc-r button>span{flex:1;min-width:0}.ot-r b,.ot-r small,.fc-r b,.fc-r small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ot-r b,.fc-r b{font-size:14.5px;font-weight:700;font-stretch:84%}.ot-r small,.fc-r small{color:var(--dim);font-size:13px}
+.ot-r em,.fc-r em{flex:none;font-style:normal;font-weight:650;font-variant-numeric:tabular-nums;color:var(--dim)}
+.sm .ot-when input[type=time]{height:64px;margin-bottom:10px;padding:0 14px;font-size:42px;font-weight:800;font-stretch:70%;font-variant-numeric:tabular-nums;color-scheme:dark}
+.ot-when .sm-gen{overflow:visible}.ot-w .sm-row .sm-k{flex:0 0 92px}
+.ot-w .sm-n,.fc .sm-n{padding-left:0}.ot-w .sm-n small{white-space:normal}
+.fc{height:min(640px,92vh)}.fc-tabs{padding:0 24px 14px}.fc-tabs .am-seg button{display:flex;align-items:center;justify-content:center;gap:7px}.fc-tabs small{font-size:12.5px;color:var(--faint);font-variant-numeric:tabular-nums}.fc-tabs small:empty{display:none}
+.fc .fc-l{flex:1;border-top:1px solid var(--line);padding:6px 18px}.fc-l>*{padding:0;border:0}.fc-l .hint{padding:18px 6px;font-size:14px}
+.fc-r{display:flex;align-items:center;gap:10px}.fc-r em{padding-right:6px}.fc-r .sm-g{flex:none}
+.fc-g{padding:6px 0}.fc-g+.fc-g{border-top:1px solid var(--line)}
+@media (max-height:620px){.sm .ot-when input[type=time]{height:46px;font-size:30px}}
+@media (prefers-reduced-motion:reduce){.ot{animation:none}}

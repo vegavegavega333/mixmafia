@@ -34,9 +34,10 @@ const Phones = {
   // accendendo un deck i comandi si aprono da soli nella barra in alto, e con l'ultimo spento si richiudono (se non li hai aperti tu)
   // con = tasto premuto sulla console: la prima volta cuffia e casse passano al suo jack, poi vale quello che scegli dal menu
   toggle(id, v, from, con) {
-    const on = v == null ? !this.cue[id] : v;
-    if (this._con) { this.want = on ? id : null; return; }
-    if (on && (!this.live || con) && !this.s.seen && !this.tried && this.s.mode !== 'con' && ctx.setSinkId && this.card()) { this.console(id).then((ok) => { if (!ok) this.toggle(id, true, from); }); return; }
+    if (this._con) { const w = new Set(this.want || ''); if (v == null ? !w.has(id) : v) w.add(id); else w.delete(id); this.want = [...w].join('') || null; return; } // mentre cambia uscita i tasti premuti si ricordano tutti
+    const on = v == null ? !this.cue[id] : v, again = !this.tried || performance.now() - this.tried > 4000;
+    // dalla console, se la sua uscita non era pronta (scheda ancora spenta, Windows appena regolato) ogni pressione riprova
+    if (on && ctx.setSinkId && this.card() && (con && !this.live ? again && (this.s.mode === 'con' || !this.s.seen) : (!this.live || con) && !this.s.seen && !this.tried && this.s.mode !== 'con')) { this.console(id).then((ok) => { if (!ok) this.toggle(id, true, from); }); return; }
     if (on && !this.live) { this.want = id; this.open(true); if (!AutomixUI.close) this.menuOut(); return; } // prima serve un'uscita: appena la scegli il deck si accende
     this.cue[id] = on; if (on) this.open(true); this.levels();
     if (on && from) this.spark(id, from); if (!this.cue.A && !this.cue.B && this.auto) this.close();
@@ -92,11 +93,13 @@ const Phones = {
   hw() { return this.live && this.s.mode === 'con' && !this.s.soft && !!this.cardOf(this.s.card).mix; },
   byHand() { if (!this.hw()) return false; toast('Con la cuffia nella console si regola dalle sue manopole'); this.paint(); return true; },
   async console(id) {
-    const c = this.card(), s = this.s, old = [s.mode, s.card]; if (!c || this._con) return false; this._con = true; this.tried = true; this.want = id || null;
+    const c = this.card(), s = this.s, old = [s.mode, s.card]; if (!c || this._con) return false; this._con = true; this.tried = performance.now(); this.want = id || null;
     try {
       await this.find(); if (!this.plan(c)) await this.find(true);
       if (!this.plan(c)) { toast(`Non trovo l'uscita audio della ${c.name}. ${this.NOTE.nocon}`, 9000); return false; }
-      s.mode = 'con'; s.card = c.name; await this.route(); const why = this.why;
+      s.mode = 'con'; s.card = c.name; await this.route();
+      if (!this.live) { await new Promise((r) => setTimeout(r, 350)); await this.route(); } // appena collegata la scheda può metterci un attimo
+      const why = this.why; this.fix = why === 'con2';
       if (!this.live) { [s.mode, s.card] = old; await this.route(); toast(this.NOTE[why] || this.NOTE.fail, 14000); return false; }
       s.seen = true; toast(`Casse e cuffia ora escono dalla ${c.name}`, 4000); return true;
     } finally { this._con = false; this.save(); this.paint(); }
@@ -148,7 +151,7 @@ const Phones = {
     if (this.el && this.el.paused) { const el = this.el; el.play().catch(() => document.addEventListener('pointerdown', () => { if (this.el === el) el.play().catch(() => { }); }, { once: true })); }
     const was = this.live; this.why = why; this.live = s.mode !== 'off' && (lay !== 'st' || !!this.el);
     if (was && !this.live && s.mode !== 'off') toast(why === 'same' ? 'Cuffia spenta: ora è la stessa uscita delle casse' : 'Cuffia scollegata', 4000);
-    if (this.live && this.want) { this.cue[this.want] = true; this.want = null; }
+    if (this.live && this.want) { for (const id of this.want) this.cue[id] = true; this.want = null; }
     if (s.mode === 'off') this.cue.A = this.cue.B = false;
     this.levels();
   },
@@ -167,6 +170,7 @@ const Phones = {
       if (!this.outs().length) return toast(r === 'denied' ? 'Consenti il microfono per vedere le uscite. Non registro niente.' : this.NONE, 4500);
       await this.route(); return this.menuOut();
     }
+    if (v === 'panel') { mmSound.panel(); window.addEventListener('focus', () => { this.tried = false; this.console(); }, { once: true }); return toast('Riproduzione: scegli la console, premi Configura e poi Quadrifonico. Quando torni qui riprovo da solo.', 14000); }
     if (v === 'con') { this.tried = false; if (!await this.console() && !this.live) this.open(true); return; }
     if (v === 'soft') { s.soft = !s.soft; this.save(); this.levels(); return toast(s.soft ? 'Bilanciamento e volume della cuffia: li fa MixMafia' : 'Bilanciamento e volume della cuffia: li fa la console'); }
     if (v.startsWith('p:')) { s.pair = +v.slice(2); this.save(); return this.route(); }
@@ -237,6 +241,7 @@ const Phones = {
     if (!this.box) return; const a = this.box.querySelector('[data-hp=out]'), s = this.s, m = this.mainDev(), o = this.outs();
     const cd = ctx.setSinkId && (this.card() || s.mode === 'con' && this.cardOf(s.card)), ch = ctx.destination.maxChannelCount;
     const list = [['off', 'Nessuna cuffia'], ...(cd ? [['con', `Nella console: ${cd.name}`]] : []), ...o.filter((d) => !m || d.deviceId !== m.deviceId).map((d) => ['d:' + d.deviceId, d.label || 'Uscita senza nome'])];
+    if (this.fix && window.mmSound) list.push(['panel', 'Apri l\'audio di Windows']);
     if (!o.length && (!Phone.on || ctx.setSinkId)) list.push(['find', Phone.on ? 'Un\'altra uscita…' : 'Un\'altra uscita del computer…']);
     if (ch >= 4 && s.mode !== 'con') list.push(['ch34', 'Canali 3 e 4 della console']);
     list.push(['split', 'Cavo a Y']);
