@@ -478,7 +478,8 @@ const Jam = (() => {
   function clock() { offs.push(core().epochOf(0)); if (offs.length > 7) offs.shift(); }
   const steady = (ct) => { const now = core().epochOf(0), L = offs.slice().sort((a, b) => a - b), m = L[L.length >> 1]; return (L.length > 2 && Math.abs(now - m) < 40 ? m : now) + ct * 1000; };
   // Lo switch è un accordo su un istante (tr.pact), ma su un PC carico l'audio può incepparsi e da lì in poi restare indietro di 10-30 ms: le due casse
-  // si sentirebbero doppie fino alla fine. Ognuno guarda di quanto il suo deck è fuori dall'accordo e lo recupera con una spinta che non si sente (2% al massimo)
+  // si sentirebbero doppie fino alla fine. Ognuno guarda di quanto il suo deck è fuori dall'accordo e lo recupera con una spinta che non si sente (2% al massimo).
+  // Con un PC sovraccarico si arriva anche a 200 ms: lì le casse sono già un pasticcio, si recupera al 4% finché ne mancano 60. Oltre 600 è l'orologio che sbaglia
   let grip = null;
   function onTempo() {
     const tr = Automix.trans, d = tr && tr.pact && !tr.far ? (tr.O.remote ? tr.I : tr.O) : null, now = ctx.currentTime;
@@ -487,7 +488,7 @@ const Jam = (() => {
     if (!grip) grip = { tr, d, base: d.rateNow, set: d.rateNow, done: 0, t: now, e: [] };
     const g = grip; if (g.off) return; if (d.rateNow !== g.set) { g.off = true; return; } // il DJ lo sta spingendo a mano: comanda lui
     g.done += (now - g.t) * (g.set / g.base - 1) * 1000; g.t = now;
-    const e = steady(tr.tStart) - tr.pact - g.done, push = Math.abs(e) > 2 && Math.abs(e) < 150 ? clamp(e / 800, -0.02, 0.02) : 0, to = g.base * (1 + push); tr.err = e;
+    const e = steady(tr.tStart) - tr.pact - g.done, off = Math.abs(e), top = off > 60 ? 0.04 : 0.02, push = off > 2 && off < 600 ? clamp(e / 800, -top, top) : 0, to = g.base * (1 + push); tr.err = e;
     if (Math.abs(to - g.set) > 1e-5) { d.setRate(to); g.set = d.rateNow; }
   }
   const NUMS = ['m', 'L', 'R', 'inBeat', 'land', 'rO', 'mult', 'oBpm', 'iBpm', 'diff', 'drop', 'keyS'], FLAGS = ['cont', 'ib', 'liked', 'share'];
