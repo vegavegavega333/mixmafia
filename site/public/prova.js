@@ -38,7 +38,7 @@
       if (i === cur) return;
       cur = i;
       tabs.forEach((t, j) => { t.setAttribute('aria-selected', j === i); t.tabIndex = j === i ? 0 : -1; });
-      imgs.forEach((m, j) => m.classList.toggle('on', j === i));
+      imgs.forEach((m, j) => { m.classList.toggle('on', j === i); m.setAttribute('aria-hidden', j !== i); });
       seg.style.setProperty('--i', i);
       cap.textContent = CAPS[i];
       if (focus) tabs[i].focus();

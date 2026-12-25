@@ -15,11 +15,14 @@ for(const p of [...PAGES,'account','r'])for(const [,h] of read(p).replace(/<scri
  if(!f)broken.push(p+' -> '+h);else if(u.hash&&!f.endsWith('account.html')&&!fs.readFileSync(f,'utf8').includes(`id="${u.hash.slice(1)}"`))broken.push(p+' -> '+h)}
 ok(!broken.length,'nessun link o ancora rotta',broken.join(', '));
 const br=await chromium.launch(),errs=[];
-for(const [n,w] of [['pc',1280],['tel',360]]){const c=await br.newContext({viewport:{width:w,height:800}});await c.addInitScript(()=>localStorage.setItem('mm_cookie_seen','1'));const p=await c.newPage();p.on('pageerror',e=>errs.push(e.message));
+for(const [n,w] of [['pc',1280],['tel',360],['tel piccolo',320]]){const c=await br.newContext({viewport:{width:w,height:800}});await c.addInitScript(()=>localStorage.setItem('mm_cookie_seen','1'));const p=await c.newPage();p.on('pageerror',e=>errs.push(e.message));
  for(const x of PAGES){await p.goto(B+'/'+(x==='index'?'':x));const o=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);if(o>0)ok(false,`${x} ${n}: scorre di lato`,o);
   if(process.env.SHOT){await p.waitForTimeout(200);await p.screenshot({path:`${process.env.SHOT}/${x}-${n}.png`,fullPage:x!=='index'});if(x==='index')await p.locator('footer').screenshot({path:`${process.env.SHOT}/foot-${n}.png`})}}
  ok(true,n+': pagine aperte')}
-const p=await br.newPage();p.on('pageerror',e=>errs.push(e.message));await p.goto(B+'/recesso');
+const p=await br.newPage();p.on('pageerror',e=>errs.push(e.message));await p.goto(B+'/');
+const shot=n=>p.getByRole('img',{name:'MixMafia nella vista '+n}).count(),s0=[await shot('Mix'),await shot('Libreria')];await p.click('#tab-lib');
+ok(s0+''==='1,0'&&await shot('Mix')===0&&await shot('Libreria')===1,'home: i lettori di schermo leggono solo la schermata scelta',s0);
+await p.goto(B+'/recesso');
 await p.click('#rec button');ok(await p.isHidden('#rOut'),'recesso: campi vuoti, non parte');
 await p.fill('#rNome','Anna & Co');await p.fill('#rMail','a@b.it');await p.fill('#rData','2026-12-20');await p.click('#rec button');
 const t=await p.textContent('#rTxt'),m=new URL(await p.getAttribute('#rGo','href'));
