@@ -37,7 +37,7 @@ const DIR = process.argv[2] || '/tmp/sim'; let bad = 0; const ok = (n, c, x) => 
   // 2. gli switch in loop: il colpo di ogni giro è forte come quello del brano intero
   const go = async (p, style, sa, sb) => {
     await p.evaluate(async (style, sa, sb) => { const { A, B } = __dj.decks, am = __dj.Automix; if (am.on) am.stop(); A.pause(); B.pause(); REC.A.length = REC.B.length = 0; await fake(A, 'house1', () => sa); await fake(B, 'house2', () => sb);
-      document.querySelector('#amSwitch').value = style; A.pausedPos = A.posOfBeat(0); await am.start(); am.plan = am.makePlan(A, B, 'smart', style); A.seek(A.posOfBeat(am.plan.m - am.plan.R - 6)); am.plan = am.makePlan(A, B, 'smart', style); }, style, sa, sb);
+      document.querySelector('#amSwitch').value = style; A.pausedPos = A.posOfBeat(0); await am.start(); am.plan = am.makePlan(A, B, 'smart', style); A.seek(A.posOfBeat(am.plan.m - am.plan.R - 6)); am.plan = am.makePlan(A, B, 'smart', style); am.plan.share = false; }, style, sa, sb); // qui si misura la cucitura da sola: le fasce divise tra i brani hanno la loro prova (share.js)
     await p.waitForFunction(() => __dj.Automix.trans, { timeout: 30000 }); const t = await p.evaluate(() => { const t = __dj.Automix.trans; return { s: t.tStart, L: t.L, u: t.bd, style: t.style, r: t.sw.how.rO }; });
     await p.waitForFunction(e => __dj.ctx.currentTime > e, { timeout: 60000 }, t.s + (t.L + 4) * t.u); return t;
   };
