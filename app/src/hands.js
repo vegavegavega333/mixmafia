@@ -157,11 +157,13 @@ class HandFx {
     const osc = (f, depth, param) => { const o = c.createOscillator(), g = N(c.createGain()); o.frequency.value = f; g.gain.value = depth; o.connect(g); g.connect(param); o.start(); src.push(o); return o; };
     const bi = (type, f, q) => { const b = N(c.createBiquadFilter()); b.type = type; b.frequency.value = f; b.Q.value = q == null ? 0.7 : q; return b; };
     const to = (p, v, tc) => p.setTargetAtTime(v, c.currentTime, tc || 0.015);
+    // si entra in dolcezza: collegare un effetto a metà d'onda faceva uno scatto, che poi echi e flanger ripetevano
+    out.gain.value = 0; inp.gain.value = 0; inp.gain.setValueAtTime(0, c.currentTime); inp.gain.linearRampToValueAtTime(1, c.currentTime + 0.012);
     const u = { id, inp, out, nodes, src, tail: 0.15, dry: () => 1, set: () => { }, lfo: null };
     const time = (m = 1) => clamp(this.beatSec() * this.beat * m, 0.03, 5.9), soft = () => { const w = N(c.createWaveShaper()), cu = new Float32Array(1025); for (let i = 0; i < 1025; i++) cu[i] = Math.tanh((i / 512 - 1) * 1.6) / 1.6; w.curve = cu; return w; }; // satura piano: le ripetizioni non scappano mai di volume
     // sinistra e destra separate, per gli effetti che si allargano
     const wide = (make) => { const sp = N(c.createChannelSplitter(2)), mg = N(c.createChannelMerger(2)), r = [0, 1].map(k => { const [a, z, more] = make(k); sp.connect(a, k); z.connect(mg, 0, k); return more; }); inp.channelCount = 2; inp.channelCountMode = 'explicit'; inp.connect(sp); mg.connect(out); return r; };
-    const room = (q) => { const cv = N(c.createConvolver()); cv.buffer = q ? SongFx.ir(this.d, q) : this.d.ch.rev.buffer; return cv; }, song = this.song || {};
+    const room = (q) => { const cv = N(c.createConvolver()); cv.buffer = SongFx.ir(this.d, q || { rt: 2, pre: 0.025, lp: 7000 }); return cv; }, song = this.song || {};
     if (id === 'echo' || id === 'dub') {
       const dub = id === 'dub', dl = N(c.createDelay(6)), fb = N(c.createGain()), hp = bi('highpass', dub ? 260 : 180), lp = bi('lowpass', dub ? 2400 : 7000);
       chain(inp, dl, hp, lp, out); chain(lp, fb, soft(), dl); u.tail = dub ? 12 : 9; dl.delayTime.value = time(); if (dub) osc(0.45, 0.0009, dl.delayTime);
@@ -181,23 +183,23 @@ class HandFx {
       u.dry = () => c.currentTime < u.cut ? null : 0; u.set = (a) => { to(out.gain, 0.95); to(fb.gain, 0.5 + a * 0.42); };
     } else if (id === 'reverb') {
       chain(inp, bi('highpass', 200), room(song.ir), out); u.tail = 4;
-      u.dry = (a) => 1 - a * 0.45; u.set = (a) => to(out.gain, a * 1.1);
+      u.dry = (a) => 1 - a * a * 0.3; u.set = (a) => to(out.gain, a * 1.7);
     } else if (id === 'hall') {
       // ripetizioni che si sciolgono in una sala grande
       const dl = N(c.createDelay(6)), fb = N(c.createGain()), pre = N(c.createGain()); chain(inp, bi('highpass', 220), pre, room(song.ir), out); chain(pre, dl, fb, soft(), pre); dl.delayTime.value = time(); u.tail = 9;
-      u.dry = (a) => 1 - a * 0.25; u.set = (a) => { to(out.gain, a * 1.05); to(fb.gain, 0.2 + a * 0.45); to(dl.delayTime, time(), 0.05); };
+      u.dry = (a) => 1 - a * a * 0.3; u.set = (a) => { to(out.gain, a * 1.35); to(fb.gain, 0.2 + a * 0.35); to(dl.delayTime, time(), 0.05); };
     } else if (id === 'rise') {
       // cresce e toglie i bassi fino al drop (o alla fine della frase), poi si apre di colpo
       const d = this.d, lo = N(c.createGain()), k0 = d.a ? d.beatOf(d.pos) : 0, dr = d.a ? SongFx.drop(d.a, k0 + 1, k0 + 40) : null; u.tail = 4; lo.gain.value = 0;
       chain(inp, bi('highpass', 250), room(song.ir), out); chain(inp, bi('lowpass', 180, 0.5), lo); lo.connect(d.ch.xf);
       const kE = dr != null ? dr : d.a ? d.a.phraseOffset + Math.ceil((k0 + 6 - d.a.phraseOffset) / 16) * 16 : 16; let x = 0; out.gain.value = 0;
-      u.dry = (a) => 1 - a * x * 0.4; u.set = (a) => { to(out.gain, a * 1.7 * Math.pow(x, 1.4), 0.05); to(lo.gain, -Math.min(1, a * 1.3) * x, 0.05); };
+      u.dry = (a) => 1 - a * x * 0.5; u.set = (a) => { to(out.gain, a * (2.6 - a * 0.6) * Math.pow(x, 1.4), 0.05); to(lo.gain, -Math.min(1, a * 1.3) * x, 0.05); };
       u.off = () => to(lo.gain, 0);
       u.poll = () => { if (!d.playing || !d.a) return; const k = d.beatOf(d.pos); if (k >= kE - 0.03) { u.tail = 0.4; this.stop(); return Hands.uiDeck(d); } x = clamp((k - k0) / (kE - k0), 0, 1); this.apply(); };
     } else if (id === 'flanger') {
       // i due lati si muovono in direzioni opposte
       const w = wide((k) => { const dl = N(c.createDelay(0.05)), fb = N(c.createGain()); dl.delayTime.value = 0.004; chain(dl, fb, dl); return [dl, dl, { fb, dl, k }]; });
-      const os = w.map(x => osc(0.25, x.k ? -0.0032 : 0.0032, x.dl.delayTime)); u.dry = (a) => 1 - a * 0.3;
+      const os = w.map(x => osc(0.25, x.k ? -0.0032 : 0.0032, x.dl.delayTime)); u.dry = (a) => 1 - a * 0.25;
       u.set = (a) => { to(out.gain, a * 0.8); w.forEach(x => to(x.fb.gain, a * 0.72)); os.forEach(o => to(o.frequency, 1 / (this.beatSec() * this.beat * 4))); };
     } else if (id === 'phaser') {
       const w = wide((k) => { const ap = [350, 700, 1400, 2800, 4200, 5600].map(f => bi('allpass', f, 0.6)), fb = N(c.createGain()); chain(...ap); chain(ap[5], fb, ap[0]); return [ap[0], ap[5], { ap, fb, k }]; });
@@ -222,7 +224,7 @@ class HandFx {
     } else if (id === 'wah') {
       // tutto il suono passa dal filtro: la quantità dice quanto scende (fino alla nota del brano)
       const f = bi('lowpass', 12000, 6), dep = N(c.createGain()); chain(inp, f, out); dep.connect(f.detune); dep.gain.value = 0; out.gain.value = 0;
-      u.dry = () => 0; u.set = (a) => { const lo = 12000 * Math.pow((song.f || 260) / 12000, Math.min(1, a * 1.25)); to(out.gain, 0.9); to(f.frequency, lo); to(dep.gain, 1200 * Math.log2(12000 / lo)); }; u.lfo = { to: dep, shape: (x) => 0.5 - 0.5 * Math.cos(2 * Math.PI * x) };
+      u.dry = () => 0; u.set = (a) => { const lo = 12000 * Math.pow((song.f || 260) / 12000, Math.min(1, a * 1.25)); to(out.gain, 0.9); to(f.frequency, lo); to(dep.gain, 1200 * Math.log2(12000 / lo)); }; const sm = bi('lowpass', 40, 0); sm.connect(dep); u.lfo = { to: sm, shape: (x) => 0.5 - 0.5 * Math.cos(2 * Math.PI * x) }; // l'onda entra morbida anche se si parte a metà giro
     } else if (Hands.ok) {
       const w = N(new AudioWorkletNode(c, 'mm-crush', { outputChannelCount: [2] })), lp = bi('lowpass', 16000); chain(inp, w, lp, out); out.gain.value = 0; u.kill = () => w.port.postMessage({ end: 1 });
       u.dry = () => 0; u.set = (a) => { to(out.gain, 0.95); w.port.postMessage({ h: 1 + a * a * 14, q: Math.pow(2, 11 - 8 * a) }); to(lp.frequency, 16000 - a * 9000); };
@@ -236,28 +238,43 @@ class HandFx {
   // ---- Rev. Roll e Beat Break: il brano scorre in silenzio e al suo posto suonano pezzi ricomposti, sempre sulla griglia. Passano dagli stessi filtri del deck ----
   slices(u, id, N, to) {
     const d = this.d, c = ctx, bus = N(c.createGain()); bus.connect(d.ch.gate); u.post = null; u.tail = 0.1; bus.gain.value = 1;
-    const level = () => Math.min(1, this.amt * 1.25), ramp = Math.round(0.003 * c.sampleRate); let q = [], k = null, t = 0, was = null, bar = 0, rev = null;
+    const level = () => Math.min(1, this.amt * 1.25), ramp = Math.round(0.003 * c.sampleRate); let q = [], k = null, t = 0, was = null, bar = 0, rev = null, revR = 1, revOf = null;
+    // con la tonalità bloccata i pezzi si allungano o si accorciano prima di suonare, e poi vanno a velocità originale
+    const own = () => typeof Keylock !== 'undefined' && Keylock.holds(d) ? d.rate : 1;
     // copia i pezzi [beat di partenza, lunghezza in beat] uno dietro l'altro, con bordi di 3 ms
-    const make = (list, back) => {
-      const b = d.buffer, a = d.a, sr = b.sampleRate, L = list.map(x => Math.round(x[1] * a.beatLen * sr)), o = c.createBuffer(b.numberOfChannels, Math.max(1, L.reduce((x, y) => x + y, 0)), sr);
-      for (let ch = 0; ch < b.numberOfChannels; ch++) { const s = b.getChannelData(ch), y = o.getChannelData(ch); let at = 0; list.forEach((p, i) => { const s0 = Math.round(gPosOfBeat(a, p[0]) * sr), n = L[i]; for (let j = 0; j < n; j++) y[at + j] = (s[s0 + (back ? n - 1 - j : j)] || 0) * Math.min(1, j / ramp, (n - j) / ramp); at += n; }); }
+    const make = (list, back, r = 1) => {
+      const b = d.buffer, a = d.a, sr = b.sampleRate, L = list.map(x => Math.round(x[1] * a.beatLen * sr / r)), o = c.createBuffer(b.numberOfChannels, Math.max(1, L.reduce((x, y) => x + y, 0)), sr), X = [...Array(b.numberOfChannels)].map((_, ch) => b.getChannelData(ch)); let at = 0;
+      list.forEach((p, i) => {
+        const s0 = Math.round(gPosOfBeat(a, p[0]) * sr), n = L[i], cut = r === 1 ? [[0, s0]] : stretch(X, s0, n, r, sr), F = Math.round(0.008 * sr);
+        X.forEach((s, ch) => { const y = o.getChannelData(ch); cut.forEach(([from, src], m) => { const to = m + 1 < cut.length ? cut[m + 1][0] + F : n; for (let j = from; j < to; j++) { const w = (m ? Math.min(1, (j - from) / F) : 1) * (m + 1 < cut.length ? Math.min(1, (to - j) / F) : 1); y[at + (back ? n - 1 - j : j)] += (s[src + j - from] || 0) * w * Math.min(1, j / ramp, (n - j) / ramp); } }); }); at += n;
+      });
       return o;
+    };
+    // pezzo di n campioni da uno lungo n*r: letture a velocità originale che ogni 90 ms si rimettono in pari dove l'onda combacia
+    const stretch = (X, s0, n, r, sr) => {
+      const out = [[0, s0]], H = Math.round(0.09 * sr), W = Math.round(0.006 * sr), F = Math.round(0.008 * sr); let from = 0, src = s0;
+      for (let j = H; j + H * 0.6 < n; j += H) {
+        const go = src + j - from, want = s0 + j * r; let bc = want, bs = -9;
+        for (let q = -W; q <= W; q += 3) { const z = Math.round(want + q); let xy = 0, yy = 1e-9, xx = 1e-9; for (let k = 0; k < F * 2; k += 4) { const x = X[0][go + k] || 0, y = X[0][z + k] || 0; xy += x * y; xx += x * x; yy += y * y; } const v = xy / Math.sqrt(xx * yy); if (v > bs) { bs = v; bc = z; } }
+        out.push([j, Math.round(bc)]); from = j; src = Math.round(bc);
+      }
+      return out;
     };
     const mute = (when) => { const s = d.src; if (!s || !s._g) return; s._mute = 1 - level(); if (s !== was || when == null) s._g.gain.setTargetAtTime(s._mute, when || c.currentTime, 0.003); was = s; };
     const clear = () => { const n = c.currentTime; for (const x of q) { x.g.gain.cancelScheduledValues(n); x.g.gain.setTargetAtTime(0, n, 0.003); try { x.s.stop(n + 0.03); } catch (e) { } } q = []; k = null; };
     u.halt = clear;
     u.set = () => { if (k != null) mute(); for (const x of q) x.g.gain.setTargetAtTime(level(), c.currentTime, 0.01); };
-    u.speed = (r) => { for (const x of q) x.s.playbackRate.setValueAtTime(r, c.currentTime); };
+    u.speed = (r) => { for (const x of q) x.s.playbackRate.setValueAtTime(r / x.r, c.currentTime); };
     u.poll = () => {
       const now = c.currentTime, tr = Automix.trans; if (tr && (tr.O === d || tr.I === d)) { this.stop(); return Hands.uiDeck(d); }
       if (!d.playing || !d.a || !d.src || d.scr) { if (k != null) clear(); was = null; return; }
       if (k == null) { const g = Math.min(0.5, this.beat); k = Math.ceil((d.beatOf(d.posAt(now + 0.012)) - 0.02) / g) * g; t = d.loop ? now + 0.012 : Math.max(now + 0.005, d.timeAtPos(d.posOfBeat(k))); rev = null; was = null; u.k0 = k; }
       if (d.src !== was) mute(Math.max(now, t));
       while (t < now + 0.25) {
-        let b, len; // Rev. Roll: l'ultimo pezzo al contrario. Beat Break: la battuta rimescolata a mezzi beat
-        if (id === 'revroll') { len = this.beat; b = rev || (rev = make([[k - len, len]], true)); }
-        else { const o = d.a.barOffset, b0 = o + Math.floor((k - o) / 4 + 1e-6) * 4, j = Math.round((k - b0) * 2), P = BREAKS[bar++ % BREAKS.length]; len = 4 - j / 2; b = make(P.slice(j).map(x => [b0 + x / 2, 0.5])); }
-        const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = d.rate; g.gain.value = level(); s.connect(g); g.connect(bus); s.start(t); const x = { s, g }; q.push(x); s.onended = () => { q = q.filter(y => y !== x); s.disconnect(); setTimeout(() => g.disconnect(), 50); };
+        const r = own(); let b, len; // Rev. Roll: l'ultimo pezzo al contrario. Beat Break: la battuta rimescolata a mezzi beat
+        if (id === 'revroll') { len = this.beat; if (!rev) revOf = [[k - len, len]]; if (!rev || r !== revR) { rev = make(revOf, true, r); revR = r; } b = rev; }
+        else { const o = d.a.barOffset, b0 = o + Math.floor((k - o) / 4 + 1e-6) * 4, j = Math.round((k - b0) * 2), P = BREAKS[bar++ % BREAKS.length]; len = 4 - j / 2; b = make(P.slice(j).map(x => [b0 + x / 2, 0.5]), false, r); }
+        const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = d.rate / r; g.gain.value = level(); s.connect(g); g.connect(bus); s.start(t); const x = { s, g, r }; q.push(x); s.onended = () => { q = q.filter(y => y !== x); s.disconnect(); setTimeout(() => g.disconnect(), 50); };
         k += len; t = d.loop ? t + len * d.a.beatLen / d.rate : d.timeAtPos(d.posOfBeat(k));
       }
     };

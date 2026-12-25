@@ -114,9 +114,14 @@ const SongFx = {
   // risposta della stanza fatta per il brano: durata, ritardo iniziale e brillantezza
   ir(d, q) {
     const key = [q.rt, q.pre, q.lp].join('|'); const M = d._ir || (d._ir = new Map()); if (M.has(key)) return M.get(key);
-    const sr = ctx.sampleRate, p = Math.round(q.pre * sr), n = p + Math.round(q.rt * sr), b = ctx.createBuffer(2, n, sr);
-    for (let c = 0; c < 2; c++) { const x = b.getChannelData(c); let y = 0, g = 1; const dec = Math.pow(0.001, 1 / (q.rt * sr)), k0 = 1 - Math.exp(-2 * Math.PI * q.lp / sr), k1 = 1 - Math.exp(-2 * Math.PI * 1800 / sr);
-      for (let i = p; i < n; i++) { const t = (i - p) / (n - p); y += (k0 + (k1 - k0) * t) * (Math.random() * 2 - 1 - y); x[i] = y * g * Math.min(1, (i - p) / (0.004 * sr)) * Math.min(1, (n - i) / (0.03 * sr)); g *= dec; } }
+    // prime riflessioni staccate, poi una coda che si infittisce e si scurisce, diversa a sinistra e a destra. Il volume cala proprio nel tempo chiesto
+    const sr = ctx.sampleRate, p = Math.round(q.pre * sr), n = p + Math.round(q.rt * sr), b = ctx.createBuffer(2, n, sr), dec = Math.pow(0.001, 1 / (q.rt * sr)), size = clamp(q.rt / 2, 0.6, 1.4);
+    const k0 = 1 - Math.exp(-2 * Math.PI * q.lp / sr), k1 = 1 - Math.exp(-2 * Math.PI * 1800 / sr);
+    for (let c = 0; c < 2; c++) {
+      const x = b.getChannelData(c); let y = 0, g = 1;
+      for (let i = p; i < n; i++) { const t = (i - p) / (n - p), k = k0 + (k1 - k0) * Math.sqrt(t); y += k * (Math.random() * 2 - 1 - y); x[i] = y * Math.sqrt((2 - k) / k) * g * Math.min(1, 0.15 + (i - p) / (0.045 * size * sr)) * Math.min(1, (i - p) / (0.004 * sr), (n - i) / (0.03 * sr)); g *= dec; }
+      [7.3, 11.9, 17.1, 23.7, 31.3, 41.9, 53.3].forEach((ms, m) => { const at = p + Math.round((ms + (c ? 1.7 + m * 0.6 : 0)) * size * sr / 1000), a = 5 * Math.pow(0.8, m) * ((m + c) % 3 ? 1 : -1); for (let i = 0; i < 24 && at + i < n; i++) x[at + i] += a * (0.5 - 0.5 * Math.cos(2 * Math.PI * (i + 0.5) / 24)) / 3; });
+    }
     if (M.size > 2) M.delete(M.keys().next().value); M.set(key, b); return b;
   },
 
