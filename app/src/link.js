@@ -184,12 +184,13 @@
         if (typeof RTCPeerConnection === 'undefined') return null;
         this._closePc(k);
         const pc = new RTCPeerConnection({ iceServers: ICE }), x = { pc, dc: null, rtt: [], off: 0, at: Date.now() };
+        if (offer && opts.bulk && !this.keep) this.keep = setInterval(() => this._keep(), 1000);
         this.pcs.set(k, x);
         const sig = (p) => this.send('__sig', p, k);
         pc.onicecandidate = (e) => { if (e.candidate) sig({ c: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate }); };
         const bind = (dc) => {
           x.dc = dc;
-          dc.onopen = () => { this._set(); opts.onPeers && opts.onPeers(this.list()); };
+          dc.onopen = () => { x.was = true; this.tries = 0; this._set(); opts.onPeers && opts.onPeers(this.list()); };
           dc.onclose = () => { this._set(); opts.onPeers && opts.onPeers(this.list()); if (this.pcs.get(k) === x) this._gone(k); };
           dc.onmessage = (e) => { let env; try { env = JSON.parse(e.data); } catch (z) { return; } if (env) env.from = k; this._env(env, 'direct'); };   // dal canale diretto può scrivere solo chi c'è dall'altra parte: il mittente dichiarato non conta
         };
@@ -220,6 +221,17 @@
           }
         } catch (e) { }
       },
+      // B2B: tra due PC i file passano solo dal canale diretto. Se cade e nessuno lo rifà (rete cambiata, risposta persa) si riprova, sempre più di rado
+      _keep() {
+        if (!this.joined) return;
+        for (const [k, p] of this.peers) {
+          if (!this._offerer(p) || this._open(k)) continue;
+          const x = this.pcs.get(k), wait = Math.min(60000, (x && !x.was ? 12000 : 3000) * Math.pow(2, this.tries || 0));
+          if (x && x.was && !x.lost) { x.lost = x.at = Date.now(); continue; }
+          if (Date.now() - Math.max(x ? x.at : 0, this.triedAt || 0) < wait) continue;
+          this.tries = (this.tries || 0) + 1; this.triedAt = Date.now(); this._pc(k, true);
+        }
+      },
       _closePc(k) { const x = this.pcs.get(k); if (!x) return; this.pcs.delete(k); try { x.dc && x.dc.close(); } catch (e) { } try { x.pc.close(); } catch (e) { } },
       // ---------- orologio comune (per andare a tempo tra due PC) ----------
       clk: new Map(),
@@ -236,6 +248,7 @@
       toLocal(k, t) { const c = this.clk.get(k); return t - (c ? c.off : 0); },
       rtt(k) { const c = this.clk.get(k); return c ? c.rtt : null; },
       close() {
+        clearInterval(this.keep);
         for (const k of Array.from(this.pcs.keys())) this._closePc(k);
         raw({ topic: this.topic, event: 'phx_leave', ref: String(ref++), join_ref: this.jref, payload: {} });
         chans.delete(this);

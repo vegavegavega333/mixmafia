@@ -25,9 +25,20 @@ const AutomixUI = {
     this.seg('#amPace', (o) => o.text);
     this.seg('#amEnergy', (o) => this.svg(this.ENERGY[o.value]) + `<span class="tl">${o.text}</span>`, 'am-en');
     this.step('#amPoint'); this.step('#amSwitch');
+    // le regolazioni si scelgono prima del set: stanno in una riga che dice cosa è cambiato, la coda resta in vista
+    const m = $('#amMore'); try { m.open = localStorage.getItem('mmAmMore') === '1'; } catch (e) { }
+    m.addEventListener('toggle', () => { try { localStorage.setItem('mmAmMore', m.open ? '1' : '0'); } catch (e) { } });
+    $('#amAuto').addEventListener('change', () => this.sum()); this.sum();
+  },
+  // solo ciò che non è di partenza; se è tutto di partenza, "Automatico"
+  sum() {
+    const t = (id) => { const s = $(id), o = s.selectedOptions[0], d = [...s.options].find((x) => x.defaultSelected) || s.options[0]; return !o || o === d ? '' : o.text; }, len = t('#amLen'), pace = t('#amPace');
+    const L = [$('#amAuto').checked ? '' : 'Parziale', len, pace && 'Ritmo ' + pace.toLowerCase(), t('#amEnergy'), t('#amPoint'), t('#amSwitch')].filter(Boolean), s = L.join(', ') || 'Automatico', e = $('#amSum');
+    if (e.textContent !== s) { e.textContent = s; e.title = s; } e.classList.toggle('set', !!L.length);
   },
   // chiama paint ogni volta che il valore cambia, anche quando lo scrive il codice
-  bind(sel, paint) {
+  bind(sel, face) {
+    const paint = () => { face(); this.sum(); };
     const pd = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
     Object.defineProperty(sel, 'value', { configurable: true, get() { return pd.get.call(this); }, set(v) { pd.set.call(this, v); paint(); } });
     sel.addEventListener('change', paint); new MutationObserver(paint).observe(sel, { childList: true, attributes: true, subtree: true, attributeFilter: ['hidden'] });
@@ -130,7 +141,7 @@ const AutomixUI = {
   // coda della jam, sopra a quella dell'Automix: è la stessa della scheda Collega
   jam() {
     let b = $('#amJam'); if (!b) { if (!Jam.on) return; b = document.createElement('div'); b.id = 'amJam'; $('#amState').after(b); b.addEventListener('click', (e) => { const x = e.target.closest('[data-cn]'); if (x) B2B.click(x.dataset.cn, x); }); B2B.core.bindDrag(b); }
-    b.hidden = !Jam.on; if (Jam.on && !B2B.core.dragging) b.innerHTML = B2B.core.jamHtml();
+    b.hidden = !Jam.on; if (Jam.on && !B2B.core.dragging) { if (!b.firstElementChild) b.append(document.createElement('div')); B2B.core.fillJam(b.firstElementChild); }
   },
 
   // ---------- coda ----------

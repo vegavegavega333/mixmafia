@@ -26,7 +26,7 @@ body:not(.deckbg-solid) .waves{background:#07080b}
 .keychip{background:color-mix(in srgb,var(--k,#9a9fab) 17%,transparent)!important;color:color-mix(in srgb,var(--k,#fff) 82%,#fff);font-family:var(--num);font-stretch:82%;font-size:13.5px;font-weight:700;min-width:32px;text-align:center;padding:2px 6px}
 .stat .keychip{font-size:17px}
 
-/* libreria: copertina, titolo, energia a tacche */
+/* libreria: copertina, titolo, genere */
 #libBody td{padding-top:3px;padding-bottom:3px;height:34px;border-bottom:1px solid rgba(255,255,255,.028)}
 #libBody td:nth-child(2){font-size:13.5px}
 #libBody td.num{font-family:var(--num);font-stretch:85%;font-size:14px;font-weight:550}
@@ -34,8 +34,7 @@ body:not(.deckbg-solid) .waves{background:#07080b}
 .cov{display:inline-block;width:27px;height:27px;margin-right:10px;border-radius:4px;vertical-align:middle;background:#1a1d24 center/cover no-repeat;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
 .cov.none{background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-100 -100 200 200'><g stroke='%23474d5b' stroke-width='13' stroke-linecap='round'><path d='M0-34V34M-29.4-17 29.4 17M-29.4 17 29.4-17'/></g></svg>")}
 body.density-compact .cov{width:22px;height:22px}
-.en{display:inline-grid;grid-template-columns:auto 26px;gap:7px;align-items:center}
-.en i{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--text) calc(var(--e)*10%),rgba(255,255,255,.12) 0)}
+.gen{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--num);font-stretch:88%;font-size:13.5px;font-weight:550;color:var(--text)}.gen.est{color:var(--dim)}
 tr.trk.playingA td{background:color-mix(in srgb,var(--a) 9%,transparent)}
 tr.trk.playingB td{background:color-mix(in srgb,var(--b) 9%,transparent)}
 th{background:#14161c}
@@ -103,6 +102,14 @@ th{background:#14161c}
 .hs-v{position:absolute;right:12px;top:0;transform:translateY(-50%);z-index:1;opacity:.5;transition:opacity .2s;--vs:30px;--vg:4px;--vbg:#1d2029}
 .hs-items li:hover>.hs-v,.hs-items li:has(+li:hover)+li>.hs-v,.hs-v:hover,.hs-v:focus-within,.hs-v.on{opacity:1}
 
+.am-more>summary{display:flex;align-items:center;min-height:36px;margin:-4px 0;border-radius:9px;cursor:pointer;list-style:none;user-select:none}
+.am-more>summary::-webkit-details-marker{display:none}
+.am-sum{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--dim);transition:color .2s}.am-sum.set,.am-more>summary:hover .am-sum{color:var(--text)}
+.am-more>summary::after{content:"";flex:none;width:7px;height:7px;margin:0 6px 4px 12px;border:solid var(--dim);border-width:0 1.8px 1.8px 0;transform:rotate(45deg);transition:transform .34s cubic-bezier(.34,1.45,.5,1)}
+.am-more[open]>summary::after{transform:translateY(4px) rotate(-135deg)}
+.am-more>summary:focus-visible{outline:2px solid rgba(255,255,255,.55);outline-offset:2px}
+.am-more[open]>.am-opts{padding-top:10px;animation:tabIn .32s var(--ease)}
+.phone .am-more>summary{display:none}
 .am-opts{display:flex;flex-direction:column;gap:7px}
 .am-opt{position:relative;display:flex;align-items:center;min-height:32px}
 .am-k{flex:0 0 74px;color:var(--dim);font-weight:550;font-size:13.5px}
@@ -203,6 +210,7 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
 .sug:hover .qbs,.sug .qbs:focus-within{opacity:1;pointer-events:auto}@media (hover:none){.sug .qbs{position:static;opacity:1;pointer-events:auto;padding:0;background:none}}
 
 /* richieste */
+#tab-requests>*{flex:none}/* con poco spazio si scorre, niente si schiaccia */
 .rq-intro{gap:4px}.rq-intro b{font-size:24px;font-weight:800;font-stretch:72%;line-height:1.1}
 .rq-input,.cn-sec input{height:42px;padding:0 13px;border-radius:12px;border:0;background:#0a0b0f;box-shadow:inset 0 0 0 1px var(--line2);font-size:14.5px;transition:box-shadow .2s}.rq-input:focus,.cn-sec input:focus{outline:0;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.55)}
 .rq-head{position:relative;gap:14px;align-items:stretch}.rq-qr{width:112px;height:112px;border-radius:12px;transition:transform .25s var(--ease)}.rq-qr:hover{transform:scale(1.03)}
@@ -255,7 +263,7 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
 .crumbs .wait{color:var(--text)}.crumbs .wait[hidden]{display:none}
 .panel .bar input[type=search]{text-overflow:ellipsis}
 @container (max-width:1000px){.lg{display:none}}
-@container (max-width:800px){.rowact{right:282px;gap:2px}#lib th:nth-child(3){width:28%!important}#lib th:nth-child(6){width:64px!important}.en{grid-template-columns:auto}.en i{display:none}}
+@container (max-width:800px){.rowact{right:300px;gap:2px}#lib th:nth-child(3){width:28%!important}#lib th:nth-child(6){width:82px!important}}
 /* la tabella ha colonne fisse: niente scorrimento di lato, durata sempre intera, e i tasti della riga compaiono al passaggio sopra l'artista, mai sopra BPM e tonalità */
 #lib table{table-layout:fixed}
 #lib td{max-width:none}
@@ -263,7 +271,7 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
 #lib td.num:nth-child(7){padding-right:14px}
 #libBody td.act{position:sticky;right:0;width:0;padding:0;overflow:visible}
 #libBody tr.trk td.act{display:table-cell}
-.rowact{position:absolute;right:306px;top:0;bottom:0;display:flex;align-items:center;gap:4px;padding:0 10px 0 34px;background:linear-gradient(90deg,transparent,#191b20 30px);opacity:0;pointer-events:none;transition:opacity .16s}
+.rowact{position:absolute;right:322px;top:0;bottom:0;display:flex;align-items:center;gap:4px;padding:0 10px 0 34px;background:linear-gradient(90deg,transparent,#191b20 30px);opacity:0;pointer-events:none;transition:opacity .16s}
 #libBody tr.trk:hover .rowact,.rowact:focus-within{opacity:1;pointer-events:auto}
 #libBody tr.trk .rowact button{opacity:1;height:24px;min-width:26px;padding:0 7px;display:grid;place-items:center;font-size:12.5px}.rowact svg{width:16px;height:16px;pointer-events:none}
 @media (hover:none){#libBody tr.trk.sel .rowact{opacity:1;pointer-events:auto}}
@@ -428,3 +436,27 @@ header #quantize{padding:0;width:38px;justify-content:center}header #quantize sp
 @media (max-width:2000px){.hp-open .brandname{opacity:0;translate:-24px 0}}
 @media (max-width:1269px){.hp-open #anaStatus{display:none}.hp-out{max-width:140px}}
 @media (prefers-reduced-motion:reduce){.brandname,.hp-arc .kn,.hp-arc .cup,.hpi rect{transition:none}}
+
+/* ---------- barra della libreria: due voci per riga, così le playlist si vedono subito ---------- */
+.side{container:lato/inline-size}
+.lvrow{display:flex;align-items:center;gap:4px;flex:none}.lvrow>button:first-child{flex:1;min-width:0;white-space:nowrap}
+#lvMatch{display:flex;align-items:center;gap:9px}#lvMatch>svg{width:15px;height:15px;flex:none;opacity:.75}
+.lvrow:has(.lvd.on) #lvMatch{color:#fff}
+.side .lvd{flex:none;width:26px;height:26px;padding:0;justify-content:center;border:0;border-radius:50%;color:var(--c);box-shadow:inset 0 0 0 1.5px var(--c);font-family:var(--num);font-size:13px;font-weight:750;transition:background .2s,color .2s,transform .12s var(--ease)}
+.side .lvd:hover{color:var(--c);background:color-mix(in srgb,var(--c) 20%,transparent)}.side .lvd.on{background:var(--c);color:#0a0b0f}.side .lvd:active{transform:scale(.92)}.side .lvd+.lvd{margin:0 4px 0 2px}
+#histBtn{flex:none;gap:6px}
+.lvrow #histBtn.fresh::after{position:absolute;top:3px;right:3px;margin:0}
+@container lato (max-width:200px){#histBtn span{display:none}}
+.phone .side .lvd{width:34px;height:34px;min-height:34px!important}
+
+/* zoom delle onde: rotella sopra le onde, i due tasti compaiono al passaggio */
+.wavezoom{opacity:0;transition:opacity .2s}.waves:hover .wavezoom,.wavezoom:focus-within{opacity:1}
+@media (hover:none){.wavezoom{opacity:1}}
+
+/* Abbinati, Già suonati: il titolo sta dove sta quello delle playlist */
+.panel .bar #libViewLabel{order:0;flex:none;font-family:var(--num);font-stretch:80%;font-size:18px;font-weight:750;color:var(--text);white-space:nowrap}
+.panel .bar input[type=search]{order:2}
+#lvMatch i{font-style:normal}
+/* colonna stretta: "Abbinati" e i tasti A e B, così la scritta ci sta con qualsiasi carattere di sistema */
+@container lato (max-width:200px){#lvMatch{padding-right:2px;gap:7px}#lvMatch i{display:none}}
+.phone .lv-match{gap:2px}.phone .side .lv-match .lvd+.lvd{margin:0 0 0 2px}.phone .side #lvMatch{padding:6px 0 6px 7px;font-size:13px}.phone #lvMatch>svg,.phone #lvMatch i{display:none}

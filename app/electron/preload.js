@@ -9,3 +9,5 @@ contextBridge.exposeInMainWorld('mmUsb', {
   pick: () => ipcRenderer.invoke('usb:pick'),
   onChange: (cb) => ipcRenderer.on('usb:changed', (e, list) => cb(list))
 });
+// apre il pannello audio di Windows, dove si sceglie Quadrifonico per avere la cuffia nella console
+if (process.platform === 'win32') contextBridge.exposeInMainWorld('mmSound', { panel: () => ipcRenderer.invoke('sound:panel') });

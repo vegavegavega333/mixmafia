@@ -48,9 +48,11 @@ html:not(.phone) .b2b-on .mixer{grid-template-columns:repeat(4,minmax(0,1fr));ga
 .b2b-on .mixer>:not(.ch){grid-column:1/-1}
 html:not(.phone) .b2b-on.browse .mixer{grid-template-columns:minmax(0,1fr);grid-template-rows:none;align-content:space-between}
 /* libreria e coda */
-.bb-opt{justify-content:flex-start;gap:12px;font-size:14px;padding:2px 0}
+.bb-opt{justify-content:space-between;gap:12px;min-height:44px;font-size:14.5px}.bb-opt+.bb-opt{border-top:1px solid var(--line)}
 #amJam{margin-bottom:4px}#amJam[hidden]{display:none}#amJam .cn-sec{padding:0;border:0;background:none}
 /* libreria del socio di lato, con le sue chiavette e le sue playlist */
 #jamLib[hidden]{display:none}#jamLib .usbrow [data-lv]{display:flex;align-items:center;gap:9px}#jamTree .tn>svg{flex:none}
 .side #jamFuse{width:36px}.side #jamFuse svg{width:26px;height:13px;overflow:visible}.side #jamFuse.fused svg{color:var(--jc)}
 .status.mate{color:var(--jc)}
+/* il socio è caduto un attimo: i suoi deck si abbassano finché torna */
+:is(.jd,.jd-av){transition:opacity .4s}.b2b-away :is(.deck.jd,.ch.jd,.wv.jd){opacity:.42}

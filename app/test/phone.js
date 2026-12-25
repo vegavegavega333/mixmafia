@@ -22,7 +22,7 @@ const ok = (c, m) => { console.log(c ? 'ok ' : 'NO ', m); if (!c) bad.push(m); }
   for (const [r, k] of [[1, 'A'], [2, 'B']]) await p.tap(`#libBody tr.trk:nth-child(${r}) [data-act=${k}]`);
   await p.waitForFunction(() => __dj.decks.A.buffer && __dj.decks.B.buffer && __dj.decks.A.a && __dj.decks.B.a); ok(true, 'brani caricati dalla libreria');
   const pos = () => p.evaluate(() => document.querySelector('#libBody tr.trk:nth-child(3) [data-act=A]').getBoundingClientRect().left);
-  const x0 = await pos(); await p.tap('#libBody tr.trk:nth-child(3) td:nth-child(2)'); await W(200); ok(x0 === await pos(), 'il tasto A non si sposta quando la riga è scelta'); await shot('libreria');
+  const x0 = await pos(); await p.tap('#libBody tr.trk:nth-child(3) td:nth-child(2)'); await W(200); ok(x0 === await pos(), 'il tasto A non si sposta quando la riga è scelta'); await shot('libreria'); ok(await p.evaluate(() => { const m = document.querySelector('#lvMatch span').getBoundingClientRect(), a = document.querySelector('.lvd').getBoundingClientRect(); return m.right <= a.left; }), 'Abbinati: la scritta non finisce sotto i tasti A e B');
   await go('mix');
   await p.tap('#deckA .play'); await W(150); ok((await st()).A, 'play: un tocco, una volta sola');
   // un dito tiene il fader di A, l'altro preme play su B
