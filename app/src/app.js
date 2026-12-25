@@ -1754,24 +1754,26 @@ const LibRows = {
     tr.dataset.id = t.id; tr.draggable = true; tr.innerHTML = rowHtml(t); markRow(tr); if (t.cover === undefined) LibCovers.watch(tr); return tr;
   },
   gap() { const tr = document.createElement('tr'), td = tr.insertCell(); tr.className = 'sp'; td.colSpan = 8; return tr; },
-  range() { const box = $('#lib'), n = this.arr.length, v = Math.ceil((box.clientHeight || 600) / this.h), i = clamp(Math.floor(box.scrollTop / this.h), 0, Math.max(0, n - v)); return [Math.max(0, i - this.pad), Math.min(n, i + v + this.pad), i, Math.min(n, i + v + 1)]; },
+  // altezza della lista da un osservatore: chiederla alla pagina subito dopo averla cambiata la farebbe rimisurare tutta
+  view() { const box = $('#lib'); if (!this.ro) { this.vh = box.clientHeight; (this.ro = new ResizeObserver(() => { this.vh = box.clientHeight; })).observe(box); } return this.vh || 600; },
+  range(top) { const n = this.arr.length, v = Math.ceil(this.view() / this.h), i = clamp(Math.floor((top == null ? $('#lib').scrollTop : top) / this.h), 0, Math.max(0, n - v)); return [Math.max(0, i - this.pad), Math.min(n, i + v + this.pad), i, Math.min(n, i + v + 1)]; },
   size() { for (const [tr, n] of [[this.up, this.a], [this.dn, this.arr.length - this.b]]) { tr.hidden = !n; tr.firstChild.style.height = n * this.h + 'px'; } },
   set(arr, quiet) {
     const body = $('#libBody'), box = $('#lib'), top = box.scrollTop, all = arr.length <= this.ALL; this.arr = arr;
     this.pad = this.NEAR; clearTimeout(this.w); if (!all) this.w = setTimeout(() => this.widen(), 160); // subito le righe che si vedono, quelle intorno appena il tocco ha avuto risposta
-    const [from, to, v, e] = this.range();
+    const [from, to, v, e] = this.range(top), h0 = this.h;
     if (all) { this.a = 0; this.b = arr.length; this.up = this.dn = null; } else { this.a = from; this.b = to; }
     const rows = []; for (let i = this.a, k = 0; i < this.b; i++) rows.push(this.row(i, !quiet && i >= v && i < e && k < 24 ? k++ : -1));
     if (!all) { this.up = this.gap(); this.dn = this.gap(); this.size(); rows.unshift(this.up); rows.push(this.dn); }
     body.replaceChildren(...rows);
     if (this.hk !== this.key()) this.fit();
-    if (box.scrollTop !== top) box.scrollTop = top; this.scroll();
+    if (top) { if (box.scrollTop !== top) box.scrollTop = top; this.scroll(); } else if (h0 !== this.h) this.scroll(); // dalla cima non c'è niente da rimettere a posto
   },
   widen() { this.pad = this.PAD; this.scroll(); },
   // l'altezza cambia solo con la finestra o la densità: senza motivo non si rimisura (misurare blocca la pagina)
   key() { const c = document.body.classList; return innerWidth + 'x' + innerHeight + c.contains('density-compact') + c.contains('browse'); },
   // altezza vera di una riga (cambia con la finestra bassa): gli spazi vuoti si calcolano da qui
-  fit() { this.hk = this.key(); const tr = this.up && this.up.nextSibling, h = tr && tr !== this.dn ? tr.getBoundingClientRect().height : 0; if (h > 10 && Math.abs(h - this.h) > 0.05) { this.h = h; this.size(); } },
+  fit() { this.hk = this.key(); this.hh = $('#lib thead').offsetHeight; const tr = this.up && this.up.nextSibling, h = tr && tr !== this.dn ? tr.getBoundingClientRect().height : 0; if (h > 10 && Math.abs(h - this.h) > 0.05) { this.h = h; this.size(); } },
   // scorrendo si tolgono le righe uscite da un lato e si aggiungono quelle che stanno per entrare dall'altro
   scroll() {
     if (!this.up) return; const [a, b, i, e] = this.range(), n = this.arr.length;
@@ -1823,7 +1825,7 @@ const byId = (id) => {
 // ======================= Scheda Abbina =======================
 const Mashup = {
   following: true, base: null,
-  show(t) { this.base = t; this.render(); },
+  show(t) { this.base = t; if (!$('#tab-mashup').hidden) this.render(); }, // a scheda chiusa si disegna quando la apri
   refreshIfFollowing() { if (this.base && !$('#tab-mashup').hidden) this.render(); },
   render() {
     if (!PLAN.has('mashup')) { $('#mashHead').textContent = 'Gli abbinamenti fanno parte del piano Pro.'; return; }
@@ -3639,8 +3641,9 @@ function drawGrid(g, W, H, a, t0, pxPerSec) {
     g.fillStyle = bar ? '#fff' : 'rgba(255,255,255,.6)'; g.fillRect(x - w / 2, 0, w, t); g.fillRect(x - w / 2, H - t, w, t);
   }
 }
-function drawZoom(d, cv) {
-  const cw = Math.round(cv.clientWidth * devicePixelRatio), ch = Math.round(cv.clientHeight * devicePixelRatio);
+// sz: misure tenute da un osservatore. Leggerle dalla pagina qui, a ogni fotogramma, la costringe a rimisurarsi
+function drawZoom(d, cv, sz) {
+  const cw = Math.round(sz.w * devicePixelRatio), ch = Math.round(sz.h * devicePixelRatio);
   if (cw < 1 || ch < 1) return; // canvas nascosto (layout senza waveform): un tile alto 0 fa fallire drawImage
   if (cv.width !== cw) cv.width = cw; if (cv.height !== ch) cv.height = ch;
   const W = cw, H = ch, g = cv._g || (cv._g = cv.getContext('2d'));
@@ -4359,7 +4362,7 @@ function init() {
       const id = 'wave' + d.id, cv = LE[id] || d.wave, sz = waveSz[id] || d.waveSz, cw = sz.w, ch = sz.h;
       // ridisegna la waveform solo se qualcosa è cambiato (posizione, tempo, loop, cue, dimensioni)
       const key = d.buffer ? `${d.pos.toFixed(4)}|${d.rate}|${zoomSec}|${d.loop ? d.loop.start : ''}|${d.cue}|${d.hot.join()}|${cw}|${ch}|${d.a ? d.a.firstBeat + ':' + d.a.barOffset + ':' + d.a.phraseOffset : 0}|${d.track && d.track.bpmMult}|${Automix.on ? 1 : 0}|${Automix.plan ? Automix.plan.m + ':' + Automix.plan.L : ''}` : 'e' + cw;
-      if (cv._k !== key) { cv._k = key; drawZoom(d, cv); }
+      if (cv._k !== key) { cv._k = key; drawZoom(d, cv, sz); }
     }
     Levels.tick(); Jam.draw();
     if (frame % 15 === 0) rangeFills();

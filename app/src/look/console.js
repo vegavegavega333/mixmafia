@@ -5,14 +5,14 @@ const ConsoleUI = {
   tab: 'deck', view: '', pend: new Map(), raf: 0, held: new Map(), spin: { A: 0, B: 0 },
   // schede dell'elenco. Un comando nuovo aggiunto in midi.js e non elencato qui finisce da solo in "Altro"
   TABS: [
-    ['deck', 'Deck', ['play', 'cue', 'sync', 'load', 'jog', 'touch', 'vinyl', 'rate', 'bendm', 'bendp', 'keylock', 'bpmback', 'brake']],
+    ['deck', 'Deck', ['play', 'cue', 'sync', 'load', 'jog', 'touch', 'vinyl', 'rate', 'bendm', 'bendp', 'keylock', 'bpmback', 'brake', 'censor', 'skipb', 'skipf', 'shift']],
     ['mix', 'Mixer', ['fader', 'trim', 'hi', 'mid', 'low', 'filter', 'xf']],
-    ['pad', 'Pad', ['hot1', 'hot2', 'hot3', 'hot4', 'loop', 'loopsel', 'loopoff', 'jumpb', 'jumpf', 'rollsel', 'roll']],
+    ['pad', 'Pad', ['hot1', 'hot2', 'hot3', 'hot4', 'loop', 'loopsel', 'loopin', 'loopoff', 'jumpb', 'jumpf', 'rollsel', 'roll']],
     ['fx', 'Effetti', ['fxsel', 'fxok', 'fxon', 'fxamt', 'fxbeat', 'fxswitch']],
     ['etc', 'Altro', []]
   ],
   // più comandi stanno sullo stesso punto del disegno
-  SPOT: { touch: 'jog', vinyl: 'jog', brake: 'jog', bendm: 'rate', bendp: 'rate', bpmback: 'rate', fxbeat: 'fxsel', fxok: 'fxsel', loop: 'loopsel', loopoff: 'loopsel', pads: 'pads', roll: 'pads', rollsel: 'pads', listprev: 'browse', listnext: 'browse', loadfree: 'browse', automix: 'auto', mixnow: 'auto', fxswitch: 'auto' },
+  SPOT: { touch: 'jog', vinyl: 'jog', brake: 'jog', bendm: 'rate', bendp: 'rate', bpmback: 'rate', fxbeat: 'fxsel', fxok: 'fxsel', loop: 'loopsel', loopoff: 'loopsel', loopin: 'loopsel', censor: 'jog', shift: 'pads', skipb: 'jumpb', skipf: 'jumpf', view: 'browse', pads: 'pads', roll: 'pads', rollsel: 'pads', listprev: 'browse', listnext: 'browse', loadfree: 'browse', automix: 'auto', mixnow: 'auto', fxswitch: 'auto' },
   spot(a, d, i) { a = a.replace(/Lsb$/, ''); if (a === 'pad') a = i < 4 ? 'hot' + (i + 1) : 'pads'; a = this.SPOT[a] || a; return a === 'browse' || a === 'auto' || MIDI_ONE.has(a) ? a : a + (d || ''); },
   // il comando come va letto: "Play / pausa", e su quale deck
   name(a) { const x = [...MIDI_ACTIONS, ...MIDI_GLOBAL, ...MIDI_PHONES].find((y) => y[0] === a); return a === 'pfl' ? 'Ascolta in cuffia' : x ? x[1] : a; },
