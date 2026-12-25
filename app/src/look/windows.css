@@ -87,3 +87,5 @@
 .vs-note p{margin:5px 0 12px;color:var(--dim);font-size:13.5px;line-height:1.42;text-wrap:pretty}
 .vs-note div{display:flex;justify-content:flex-end;gap:8px}
 .vs-note button{min-height:40px;padding:0 16px;border:0;border-radius:12px;font:inherit;font-size:14px;font-weight:650}
+
+.st-body .pf{margin-top:20px}.st-rows{border-radius:0}

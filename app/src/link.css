@@ -1,6 +1,9 @@
 /* ---------- scheda Collega: profilo, telecomando, B2B ---------- */
 .tabs button .cn-badge{position:absolute;top:5px;right:6px;width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 2px rgba(18,20,25,.9)}
 .tabs button[data-tab="connect"]{position:relative}
+.tabs button:not(.on) .cn-badge{right:auto;left:calc(50% + 6px)}.tabs button.on .cn-badge{top:0;right:0}
+/* dentro la jam la mia foto è già accanto a quella del socio */
+.cn-b2b:has(.bb-duo) .cn-me{display:none}
 #tab-connect{display:flex;flex-direction:column;gap:12px}
 #tab-connect[hidden]{display:none}
 .mm-av{width:30px;height:30px;border-radius:50%;flex:none;display:inline-grid;place-items:center;font-size:11px;font-weight:700;color:#fff;letter-spacing:.2px;overflow:hidden;box-shadow:0 0 0 1.5px rgba(255,255,255,.14)}

@@ -460,3 +460,19 @@ header #quantize{padding:0;width:38px;justify-content:center}header #quantize sp
 /* colonna stretta: "Abbinati" e i tasti A e B, così la scritta ci sta con qualsiasi carattere di sistema */
 @container lato (max-width:200px){#lvMatch{padding-right:2px;gap:7px}#lvMatch i{display:none}}
 .phone .lv-match{gap:2px}.phone .side .lv-match .lvd+.lvd{margin:0 0 0 2px}.phone .side #lvMatch{padding:6px 0 6px 7px;font-size:13px}.phone #lvMatch>svg,.phone #lvMatch i{display:none}
+
+/* ---------- barra della libreria: una griglia sola ----------
+   icone a 10 px e testi a 34 dal bordo; quello che sta dentro (chiavette, cartelle, playlist) rientra di 14;
+   numeri e tasti a destra ognuno nella sua colonna; i gruppi si staccano, le righe di un gruppo restano vicine */
+.sideh{font-size:12.5px;margin:14px 0 4px 10px}
+.side .cnt,#cntAll{font-size:12px}
+.side button.tn,.side button.tg{gap:9px;padding:5px 9px 5px calc(2px + var(--d,0)*14px)}
+.side button.tn:has(> .tw.none){padding-left:calc(24px + var(--d,0)*14px)}
+.side button.tn>svg{width:15px;height:15px}.side button.tg{font-size:13px}
+.side .tn .tw{margin-right:-5px}
+.usbrow button[data-lv]{padding-right:9px}
+html:not(.phone) .side button:is([data-lv],.tn,#lvMatch,#histBtn,#usbFuse):not(.lvd){min-height:30px;padding-top:4px;padding-bottom:4px}
+html:not(.phone) .side .lvd+.lvd{margin-right:0}
+#usbBox #usbFuse>svg{width:22px;height:11px;margin:0 -3.5px}
+html:not(.phone) :is(#jamLib:not([hidden]),#usbBox:not(:empty),#jamLib:not([hidden])+*){margin-top:8px}
+.phone .sideh:not(:first-child){margin-top:8px}
