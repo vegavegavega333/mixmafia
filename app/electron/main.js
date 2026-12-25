@@ -141,6 +141,7 @@ function inside(root, rel) {
     return p;
   }
 }
+ipcMain.handle('sound:panel', (e) => { assertLocal(e); if (process.platform === 'win32') require('child_process').execFile('control.exe', ['mmsys.cpl,,0'], () => { }); }); // comando fisso, niente arriva dalla pagina
 ipcMain.handle('usb:drives', async (e) => { assertLocal(e); await firstScan; return drives; });
 ipcMain.handle('usb:pick', async (e) => {
   assertLocal(e);

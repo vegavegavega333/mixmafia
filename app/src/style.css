@@ -210,7 +210,7 @@ header .spacer{flex:1}
 .panel{display:flex;flex-direction:column;min-height:0;overflow:clip}
 .panel .bar{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)}
 .panel .bar input[type=search]{flex:1;min-width:140px;border-radius:99px;padding:7px 14px 7px 32px;background:rgba(0,0,0,.25) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14'><circle cx='6' cy='6' r='4.5' fill='none' stroke='%239a9fab' stroke-width='1.5'/><path d='M9.5 9.5L13 13' stroke='%239a9fab' stroke-width='1.5' stroke-linecap='round'/></svg>") no-repeat 12px center}
-#libViewLabel{display:none}
+#libViewLabel:empty{display:none}
 .lib{overflow:auto;flex:1;min-height:0;position:relative}
 .lib.drag{outline:1.5px dashed rgba(255,255,255,.4);outline-offset:-8px}
 table{width:100%;border-collapse:separate;border-spacing:0}

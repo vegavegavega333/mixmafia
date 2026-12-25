@@ -11,7 +11,7 @@ const Levels = {
     const now = performance.now(), dt = Math.min(0.1, (now - this.t) / 1000); this.t = now;
     for (const id of ['A', 'B']) {
       const s = this.S[id], ch = decks[id].ch, pk = ch.level() * out, rms = ch.rms * out, h = this.pct(rms);
-      s.rms = rms; s.v += (h - s.v) * (1 - Math.exp(-dt / (h > s.v ? 0.03 : 0.22))); if (s.v < 0.3) s.v = 0; // sale subito, scende con calma
+      s.rms = rms; s.db = pk > 0 ? 20 * Math.log10(pk) + (hot ? 15 : 0) : null; s.v += (h - s.v) * (1 - Math.exp(-dt / (h > s.v ? 0.03 : 0.22))); if (s.v < 0.3) s.v = 0; // sale subito, scende con calma
       s.pk = Math.max(this.pct(pk), s.pk - 36 * dt);
       const [bar, tick] = E[id], tf = `scaleY(${(1 - Math.round(s.v * 0.32) / 32).toFixed(3)})`, pb = (s.pk / 2).toFixed(0) * 2, red = hot && s.pk > 80;
       if (bar._t !== tf) { bar._t = tf; bar.style.transform = tf; }
