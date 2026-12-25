@@ -1,6 +1,10 @@
 // Installazione di MixMafia come app (Chrome, Edge, Android; su iPhone: Condividi → Aggiungi alla schermata Home).
 (() => {
-  if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  if ('serviceWorker' in navigator) addEventListener('load', () => {
+    const reg = () => navigator.serviceWorker.register('/sw.js').catch(() => {});
+    // in home aspetta un momento libero: installandosi scarica il player, e la pagina scattava
+    if (location.pathname === '/' && window.requestIdleCallback) requestIdleCallback(reg, { timeout: 2500 }); else reg();
+  });
   const standalone = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches || navigator.standalone;
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   let deferred = null;
