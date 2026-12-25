@@ -360,8 +360,8 @@ const Jam = (() => {
     const N = opt.share ? Playlists.nodes() : []; for (const n of N) pk += n.name.length + (n.keys ? n.keys.length : 0);
     const sg = [L.length, L[0] ? L[0].id : '', at, N.length, pk, Usb.jobs, ...devs].join('|'); if (sg === libSig && (ana === libN || now < libAna)) return;
     libSig = sg; libN = ana; libT = now + 4000; libAna = now + 4000 + L.length * 3; // mentre analizza, le librerie grandi si rimandano più di rado
-    const at0 = new Map(L.map((t, i) => [t.key, i])), dv = new Map(devs.map((d, i) => [d, i + 1])); let left = 400000;
-    const tree = (n, g) => { const keys = n.smart ? Smart.keys(n) : n.keys || [], ix = []; for (const k of keys) { const i = at0.get(k); if (i != null && left-- > 0) ix.push(i); } return [n.name, ix, g < 20 ? Playlists.kids(n).map((k) => tree(k, g + 1)) : []]; };
+    const at0 = new Map(L.map((t, i) => [t, i])), find = finder(), dv = new Map(devs.map((d, i) => [d, i + 1])); let left = 400000;
+    const tree = (n, g) => { const keys = n.smart ? Smart.keys(n) : n.keys || [], ix = []; for (const k of keys) { const i = at0.get(find(k)); if (i != null && left-- > 0) ix.push(i); } return [n.name, ix, g < 20 ? Playlists.kids(n).map((k) => tree(k, g + 1)) : []]; };
     const P = []; for (const g of [...new Set(N.map((n) => Playlists.group(n)))]) { const [src, dev] = g ? g.split('|') : ['', '']; if (dev && !dv.has(dev)) continue; P.push([dv.get(dev) || 0, Playlists.SRC[src] || '', Playlists.roots(g).map((n) => tree(n, 0))]); }
     ship('lib', {}, enc.encode(JSON.stringify({ d: devs, p: P, t: L.map((t) => { const a = t.a, w = srcsOf(t).map((x) => (x.dev ? dv.get(x.dev) : 0)).filter((x) => x != null), r = [t.key, t.title, t.artist, w]; if (a) r.push(+trackBpm(t).toFixed(2), a.key.camelotNum, a.key.camelotLetter, a.key.name, a.energy, Math.round(a.duration)); return r; }) })));
   }
@@ -390,10 +390,10 @@ const Jam = (() => {
   // brani di una vista del socio; le playlist restano nel loro ordine finché non si clicca una colonna
   function tracks(v) { const n = shelf.at.get(v), L = (n ? n.items : shelf.list).slice(); if (n && lib.sort.k === 'idx') lib.pos = new Map(L.map((t, i) => [t.id, i + 1])); return L; }
   // "Tutti i brani" con ∞ acceso: i miei e i suoi, senza ripetere quelli che abbiamo tutti e due
-  const others = () => { const have = new Set(lib.tracks.map((t) => t.key)); return shelf.list.filter((t) => !have.has(t.key)); };
+  const others = () => { const f = finder(); return shelf.list.filter((t) => !f(t.key)); };
   function join(L) { const all = [...L, ...others()]; if (lib.order !== 'compat' && lib.sort.k !== 'idx') sortTracks(all, lib.sort.k, lib.sort.dir); lib.pos = new Map(all.map((t, i) => [t.id, i + 1])); return all; }
   function fuse(on) { set('join', on); side(); renderLibrary(); updateLibHeader(); toast(on ? `Librerie unite: Tutti i brani e ricerca mostrano anche i brani di ${mate()}` : 'Librerie separate: Tutti i brani e ricerca mostrano solo i tuoi'); }
-  const byKey = (k) => lib.tracks.find((t) => t.key === k) || shelf.m.get(k) || null;
+  const byKey = (k) => finder()(k) || shelf.m.get(k) || null;
   // libreria del socio di lato: il suo PC e le sue chiavette, ognuna con le sue playlist
   const PC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5h14v10H5zM2.5 19h19"/></svg>';
   function side() {

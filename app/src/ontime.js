@@ -9,7 +9,7 @@ const OnTime = {
   list: [], // { key, at (ms), end } in ordine d'ora
   load() { try { const l = JSON.parse(localStorage.getItem(this.K)); if (Array.isArray(l)) this.list = l.filter((x) => x && typeof x.key === 'string' && x.at > Date.now()); } catch (e) { } },
   save() { this.list.sort((a, b) => a.at - b.at); try { localStorage.setItem(this.K, JSON.stringify(this.list)); } catch (e) { } this.render(); },
-  track(x) { return x && lib.tracks.find((t) => t.key === x.key); },
+  track(x) { return x && finder()(x.key); },
   get first() { return this.list.find((x) => this.track(x)); },
   isNext(t) { const x = this.first; return x && t && x.key === t.key ? x : null; },
   ids() { return this.list.map((x) => this.track(x)).filter(Boolean).map((t) => t.id); },

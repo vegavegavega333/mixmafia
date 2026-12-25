@@ -760,15 +760,30 @@ function parseName(name) {
 // da dove si legge un brano: dal PC (dev '') e/o da una o più chiavette. La stessa copia su due chiavette è un brano solo.
 const srcsOf = (t) => t.srcs || [{ dev: t.usb || '', file: t.file, dirs: t.dirs || [] }];
 function setSrcs(t, list) { t.srcs = list.sort((x, y) => !!x.dev - !!y.dev); const s = list[0]; t.file = s.file; t.usb = s.dev || null; t.dirs = s.dirs; }
+// La chiave di un brano è nome|dimensione|data, ma la data cambia quasi sempre quando un file si copia: lo stesso brano sul PC e su una chiavetta, o su
+// due chiavette, ha chiavi diverse. finder() trova il brano di una chiave: prima quella esatta, poi lo stesso file con un'altra data
+const finder = () => {
+  const L = lib.tracks, c = finder.c; if (c && c.L === L && c.n === L.length) return c.f;
+  const by = new Map(L.map(t => [t.key, t])), id = new Map(); for (const t of L) { const v = t._vid || (t._vid = Votes.id(t.key)); if (!id.has(v)) id.set(v, t); }
+  const f = (k) => by.get(k) || id.get(Votes.id(k)); finder.c = { L, n: L.length, f }; return f;
+};
+// file di un posto nuovo (opt.usb) che in libreria ci sono già da un altro: stesso nome, stessa dimensione e stesso contenuto in un punto a metà
+async function copiesOf(list, opt) {
+  const dev = opt.usb || '', by = new Map(), out = new Map(), exact = new Set(lib.tracks.map(t => t.key)), bit = async (f) => new Uint8Array(await f.slice(f.size >> 1, (f.size >> 1) + 16384).arrayBuffer());
+  for (const t of lib.tracks) if (!srcsOf(t).some(s => s.dev === dev)) { const v = Votes.id(t.key); if (!by.has(v)) by.set(v, t); }
+  const L = by.size ? list.map(f => [f, by.get(f.name + '|' + f.size)]).filter(([f, t]) => t && !exact.has(f.name + '|' + f.size + '|' + f.lastModified)) : [];
+  for (let i = 0; i < L.length; i += 12) await Promise.all(L.slice(i, i + 12).map(async ([f, t]) => { try { const [x, y] = await Promise.all([bit(f), bit(t.file)]); if (x.length === y.length && x.every((v, k) => v === y[k])) out.set(f, t); } catch (e) { /* uno dei due non si legge: restano separati */ } }));
+  return out;
+}
 async function addFiles(files, opt = {}) {
   const list = Array.from(files).filter(f => f && f.name && AUDIO_EXT.test(f.name));
   if (!list.length) { if (opt.restore) return []; toast('Nessun file audio trovato (MP3, WAV, FLAC, AIFF, M4A, OGG)'); return []; }
-  const added = [], known = new Map(lib.tracks.map(t => [t.key, t])), dev = opt.usb || '', woke = [];
+  const twin = await copiesOf(list, opt), added = [], known = new Map(lib.tracks.map(t => [t.key, t])), all = new Set(lib.tracks), dev = opt.usb || '', woke = [];
   for (const f of list) {
     const key = f.name + '|' + f.size + '|' + f.lastModified;
-    const dir = dirOf(f, opt), old = known.get(key);
+    const dir = dirOf(f, opt), tw = twin.get(f), old = known.get(key) || (tw && all.has(tw) ? tw : null);
     if (old) { // stesso file già in libreria: si aggiunge solo il posto in cui sta (un'altra chiavetta, un'altra cartella)
-      const L = srcsOf(old), have = L.find(x => x.dev === dev), src = have || { dev, file: f, dirs: [] }; if (dev) src.file = f;
+      const L = srcsOf(old), have = L.find(x => x.dev === dev), src = have || { dev, file: f, dirs: [], key }; if (dev) src.file = f;
       const more = [].concat(dir || []).filter(d => !src.dirs.includes(d)); src.dirs.push(...more);
       setSrcs(old, have ? L : [...L, src]);
       if (!dev && !opt.restore) { if (!have) DB.put('files', key, { file: f, added: Date.now(), dirs: src.dirs }); else if (more.length) DB.get('files', key).then(r => r && DB.put('files', key, Object.assign(r, { dirs: src.dirs }))); }
@@ -777,7 +792,7 @@ async function addFiles(files, opt = {}) {
     }
     const pn = parseName(f.name);
     const t = { id: nextId++, key, file: f, name: f.name, title: pn.title, artist: pn.artist, status: 'in coda', a: null, bpmMult: 1, hot: null, usb: opt.usb || null, dirs: [].concat(dir || []), added: opt.usb ? f.lastModified : (opt.added && opt.added.get(f)) || Date.now() };
-    setSrcs(t, srcsOf(t));
+    setSrcs(t, srcsOf(t)); t.srcs[0].key = key;
     if (opt.lazy && opt.lazy.has(f)) { t.lazy = true; t.status = 'da analizzare'; }
     lib.tracks.push(t); added.push(t); known.set(key, t);
     if (!opt.restore && !opt.usb) DB.put('files', key, { file: f, added: Date.now(), dirs: t.dirs }).then(r => { if (r === null) toast('Spazio del browser pieno: il brano resta solo fino alla chiusura'); });
@@ -797,13 +812,20 @@ async function addFiles(files, opt = {}) {
   if (!opt.restore && !opt.quiet) toast(added.length + ' brani aggiunti (restano in libreria anche dopo la chiusura)');
   return added;
 }
+// cue e analisi già salvati per un brano, anche quando era lo stesso file con un'altra data (copiato su una chiavetta nuova). I WAV no: due esportazioni
+// diverse possono avere lo stesso nome e la stessa dimensione
+async function saved(st, t) {
+  const v = await DB.get(st, t.key); if (v != null || /\.(wav|aiff?)$/i.test(t.name)) return v;
+  const m = await (saved[st] || (saved[st] = DB.keys(st).then(L => { const m = new Map(); for (const k of L || []) if (typeof k === 'string' && k.includes('|')) m.set(Votes.id(k), k); return m; }))), k = m.get(Votes.id(t.key));
+  const x = k && k !== t.key ? await DB.get(st, k) : null; if (x != null) DB.put(st, t.key, x); return x;
+}
 // tag, cue salvati e analisi di un brano. I brani della chiavetta fuori dalle playlist (lazy) passano di qui solo quando servono.
 async function prepTrack(t) {
   t.lazy = false; await Backup.adopt(t);
   readTags(t.file).then(tags => { if (tags.title) t.title = tags.title; if (tags.artist) t.artist = tags.artist; renderRow(t); return Smart.tag(t, tags); });
-  const meta = await DB.get('meta', t.key);
+  const meta = await saved('meta', t);
   if (meta) { t.bpmMult = meta.bpmMult || 1; t.hot = meta.hot || null; t.cue = meta.cue != null ? meta.cue : null; t.grid = meta.grid || null; if (meta.genre) Smart.outside(t, meta.genre); }
-  const cached = await DB.get('ana', t.key);
+  const cached = await saved('ana', t);
   if (cached && cached.version === 8 && (cached.minBpm || 80) === +$('#bpmRange').value) { t.a = cached; t.status = 'pronto'; renderRow(t); Playlists.analyzed(t); }
   else Analyzer.enqueue(t);
 }
@@ -825,7 +847,7 @@ async function restoreLibrary() {
 function removeTrack(t) {
   if (decks.A.track === t || decks.B.track === t) { toast('Il brano è su un deck: scaricalo prima'); return; }
   if (t.cover) { try { URL.revokeObjectURL(t.cover); } catch (e) { } t.cover = undefined; }
-  lib.tracks = lib.tracks.filter(x => x !== t); DB.del('files', t.key); VoiceDB.del(t.key);
+  lib.tracks = lib.tracks.filter(x => x !== t); for (const k of new Set([t.key, ...srcsOf(t).filter(s => !s.dev && s.key).map(s => s.key)])) DB.del('files', k); VoiceDB.del(t.key);
   Automix.queue = Automix.queue.filter(x => x !== t); Automix.renderQueue && Automix.renderQueue();
   if (lib.sel === t) lib.sel = null;
   Playlists.renderSide(); renderLibrary(); updateCounts(); toast('Brano tolto dalla libreria');
@@ -968,11 +990,12 @@ const Playlists = {
   addTrack(p, t) {
     if (!p || !t) return;
     if (!this.editable(p)) { toast(p.smart ? 'Questa playlist si riempie da sola: cambia le regole' : 'È una playlist della chiavetta: copiala tra le tue per modificarla'); return; }
-    if (p.keys.includes(t.key)) { toast('Già in "' + p.name + '"'); return; }
+    if (this.has(p, t)) { toast('Già in "' + p.name + '"'); return; }
     p.keys.push(t.key); this.active = p.id; this.save(); this.renderSide(); if (lib.view === 'pl:' + p.id) { updateLibHeader(); renderLibrary(); } toast('Aggiunto a "' + p.name + '"');
   },
-  removeTrack(p, t) { if (!this.editable(p)) return; p.keys = p.keys.filter(k => k !== t.key); this.save(); this.renderSide(); updateLibHeader(); renderLibrary(); },
-  move(p, t, d) { if (!this.editable(p)) return; const i = p.keys.indexOf(t.key), j = i + d; if (i < 0 || j < 0 || j >= p.keys.length) return; [p.keys[i], p.keys[j]] = [p.keys[j], p.keys[i]]; lib.order = 'pl'; lib.sort = { k: 'idx', dir: 1 }; this.save(); updateLibHeader(); renderLibrary(); },
+  has(p, t) { const f = finder(); return p.keys.some(k => f(k) === t); },
+  removeTrack(p, t) { if (!this.editable(p)) return; const f = finder(); p.keys = p.keys.filter(k => k !== t.key && f(k) !== t); this.save(); this.renderSide(); updateLibHeader(); renderLibrary(); },
+  move(p, t, d) { if (!this.editable(p)) return; const f = finder(), i = p.keys.findIndex(k => f(k) === t), j = i + d; if (i < 0 || j < 0 || j >= p.keys.length) return; [p.keys[i], p.keys[j]] = [p.keys[j], p.keys[i]]; lib.order = 'pl'; lib.sort = { k: 'idx', dir: 1 }; this.save(); updateLibHeader(); renderLibrary(); },
   // chiavi dei brani: una cartella contiene i brani di tutte le sue playlist, nell'ordine in cui si vedono
   keysOf(p) {
     if (p.smart) return Smart.keys(p);
@@ -984,9 +1007,9 @@ const Playlists = {
     if (p.fixed) return p.fixed;
     if (p.all) return Usb.pool();
     if (p.path != null) { const out = new Set(), walk = (n) => { n.items.forEach(t => out.add(t)); n.sub.forEach(walk); }; walk(p); return [...out]; }
-    const m = new Map(lib.tracks.map(t => [t.key, t])); return this.keysOf(p).map(k => m.get(k)).filter(Boolean);
+    return [...new Set(this.keysOf(p).map(finder()))].filter(Boolean);
   },
-  missing(p) { if (p.all || p.path != null) return 0; const s = new Set(lib.tracks.map(t => t.key)); return this.keysOf(p).filter(k => !s.has(k)).length; },
+  missing(p) { if (p.all || p.path != null) return 0; const f = finder(); return this.keysOf(p).filter(k => !f(k)).length; },
   // brani nell'ordine mostrato in tabella (playlist, compatibilità o colonna cliccata): è lo stesso ordine in cui parte l'Automix
   shown(p) {
     let arr = this.tracks(p);
@@ -1424,7 +1447,7 @@ const DJImport = {
     return { msg: `Serato: ${n} crate, ${found}/${tot} brani` };
   }
 };
-function saveTrackMeta(t) { if (t.peer) return; DB.put('meta', t.key, { bpmMult: t.bpmMult || 1, hot: t.hot || null, cue: t.cue != null ? t.cue : null, grid: t.grid || null, genre: t.gx || undefined }); Smart.soon(); }
+function saveTrackMeta(t) { if (t.peer) return; for (const k of new Set([t.key, ...srcsOf(t).map(s => s.key || t.key)])) DB.put('meta', k, { bpmMult: t.bpmMult || 1, hot: t.hot || null, cue: t.cue != null ? t.cue : null, grid: t.grid || null, genre: t.gx || undefined }); Smart.soon(); }
 function refreshGrid(t) { for (const d of [decks.A, decks.B]) if (d.track === t) d.regrid(); }
 // ---------- Engine DJ (Denon): database m.db (SQLite) letto direttamente, senza librerie ----------
 // Lettore SQLite minimo in sola lettura: pagine b-tree delle tabelle, record, pagine di overflow.
@@ -4268,7 +4291,7 @@ const SetHistory = {
     else if (a === 'txt') saveFile(this.fname(s, 'txt'), new Blob([this.text(s, !!this.recTimes(s))], { type: 'text/plain' }));
     else if (a === 'm3u') saveFile(this.fname(s, 'm3u'), new Blob([this.m3u(s)], { type: 'audio/x-mpegurl' }));
     else if (a === 'csv') saveFile(this.fname(s, 'csv'), new Blob(['\ufeff' + this.csv(s)], { type: 'text/csv' }));
-    else if (a === 'pl') { const keys = s.items.map(it => lib.tracks.some(t => t.key === it.key) ? it.key : 'rb-missing|' + it.name.toLowerCase()); Playlists.create('Set ' + new Date(s.start).toLocaleDateString('it-IT'), keys, 'storico'); Playlists.save(); Playlists.renderSide(); toast('Playlist creata dal set'); }
+    else if (a === 'pl') { const find = finder(), keys = s.items.map(it => find(it.key) ? find(it.key).key : 'rb-missing|' + it.name.toLowerCase()); Playlists.create('Set ' + new Date(s.start).toLocaleDateString('it-IT'), keys, 'storico'); Playlists.save(); Playlists.renderSide(); toast('Playlist creata dal set'); }
     else if (a === 'del') {
       const b = $('#history [data-ha="del"]');
       if (!b.classList.contains('arm')) { b.classList.add('arm'); b.textContent = 'Conferma'; setTimeout(() => { if (b.isConnected) { b.classList.remove('arm'); b.innerHTML = this.TRASH; } }, 3000); return; }
