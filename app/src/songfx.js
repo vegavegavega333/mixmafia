@@ -11,7 +11,6 @@ const GATE_PATS = [
   { name: 'spezzato', p: 'x.xx..x.x.xx..x.', bias: 0 }
 ];
 const ROLL_MAX = { 0.0625: 1, 0.125: 2, 0.25: 4, 0.5: 8, 1: 16, 2: 16 }; // beat: oltre, un roll stanca o diventa un ronzio
-const beatLabel = (b) => ({ 0.25: '¼', 0.5: '½', 0.75: '¾' }[b] || String(b));
 
 const SongFx = {
   K: 'mmFxSong', mem: null,
@@ -81,39 +80,44 @@ const SongFx = {
 
   // ---- effetti: tempo, quantità e carattere per questo brano, adesso ----
   fx(d, id, idle) {
-    const s = this.of(d); if (!s) return null; const a = s.a, bpm = d.effBpm(), v = this.voice(d) > 0.35, D = s.dense, r = { amt: 0.5, beat: 1, tip: '' };
-    if (id === 'echo') { r.beat = v ? (bpm > 105 ? 1 : 0.5) : s.style === 'trap' ? (bpm > 115 ? 1 : 0.5) : 0.75; r.amt = 0.6 - 0.3 * D; r.tip = `${beatLabel(r.beat)} beat, ${v ? 'segue la voce' : 'segue il ritmo'}`; }
-    else if (id === 'reverb') {
-      // la coda dura un numero intero di beat e lascia posto alla voce
-      const n = Math.max(1, Math.round((v ? 3 : 4.5 - 2 * D))), rt = clamp(n * a.beatLen / d.rate, 1, 3.4);
-      r.ir = { rt: +rt.toFixed(2), pre: +clamp(a.beatLen / d.rate / (v ? 8 : 16), 0.012, 0.07).toFixed(3), lp: Math.round(9500 - 4500 * s.bright) };
-      r.amt = 0.62 - 0.28 * D; r.tip = `${rt < 1.5 ? 'camera' : rt < 2.3 ? 'sala' : 'arena'}, coda di ${rt.toFixed(1).replace('.', ',')} s`;
-    } else if (id === 'flanger') { r.beat = bpm > 115 ? 2 : 1; r.amt = 0.68 - 0.3 * s.bright; r.tip = `onda da ${r.beat * 4} beat`; }
-    else if (id === 'phaser') { r.beat = bpm > 115 ? 2 : 1; r.amt = 0.45 + 0.25 * D; r.tip = `onda da ${r.beat * 4} beat`; }
-    else if (id === 'gate') { const p = idle ? (d._gatePat && d._gatePat.a === a ? d._gatePat.p : GATE_PATS[0]) : this.pattern(d, Math.floor(d.beatOf(d.pos))); r.pat = p; r.amt = v ? 0.6 : 0.75; r.tip = idle ? 'ritmo su misura' : `ritmo ${p.name}, punto migliore`; }
-    else if (id === 'wah') {
-      const pc = a.key ? a.key.pc : 0; let f = 32.703 * Math.pow(2, pc / 12) * d.rate; while (f < 190) f *= 2; r.f = f;
-      r.beat = s.style === 'trap' && bpm > 115 ? 2 : 1; r.amt = v ? 0.45 : 0.6; r.tip = `accordato in ${a.key ? a.key.name : 'Do'}`;
-    } else { r.amt = 0.52 - 0.2 * D - (v ? 0.08 : 0); r.tip = v ? 'leggero, sotto c’è la voce' : r.amt > 0.42 ? 'deciso' : 'leggero'; }
+    const s = this.of(d); if (!s) return null; const a = s.a, bpm = d.effBpm(), v = this.voice(d) > 0.35, D = s.dense, r = { amt: 0.5, beat: 1 };
+    // la coda dura un numero intero di beat e lascia posto alla voce
+    const room = (n) => { r.ir = { rt: +clamp(Math.max(1, Math.round(n)) * a.beatLen / d.rate, 1, 3.4).toFixed(2), pre: +clamp(a.beatLen / d.rate / (v ? 8 : 16), 0.012, 0.07).toFixed(3), lp: Math.round(9500 - 4500 * s.bright) }; };
+    if (id === 'echo' || id === 'hall') { r.beat = v ? (bpm > 105 ? 1 : 0.5) : s.style === 'trap' ? (bpm > 115 ? 1 : 0.5) : 0.75; r.amt = 0.6 - 0.3 * D; if (id === 'hall') room(6); }
+    else if (id === 'delay') { r.beat = bpm > 115 ? 0.5 : 0.25; r.amt = 0.65 - 0.25 * D; }
+    else if (id === 'pingpong') { r.beat = bpm > 115 ? 0.5 : 0.25; r.amt = 0.6 - 0.25 * D; }
+    else if (id === 'dub') { r.beat = 0.75; r.amt = 0.65 - 0.3 * D; }
+    else if (id === 'echoout') { r.beat = bpm > 125 ? 1 : 0.5; r.amt = 0.6; }
+    else if (id === 'reverb') { room(v ? 3 : 4.5 - 2 * D); r.amt = 0.62 - 0.28 * D; }
+    else if (id === 'rise') { room(5); r.amt = 0.6; }
+    else if (id === 'flanger') { r.beat = bpm > 115 ? 2 : 1; r.amt = 0.68 - 0.3 * s.bright; }
+    else if (id === 'phaser') { r.beat = bpm > 115 ? 2 : 1; r.amt = 0.45 + 0.25 * D; }
+    else if (id === 'gate') { r.pat = idle ? (d._gatePat && d._gatePat.a === a ? d._gatePat.p : GATE_PATS[0]) : this.pattern(d, Math.floor(d.beatOf(d.pos))); r.amt = v ? 0.6 : 0.75; }
+    else if (id === 'wah') { // il filtro scende fino alla nota del brano
+      let f = 32.703 * Math.pow(2, (a.key ? a.key.pc : 0) / 12) * d.rate; while (f < 190) f *= 2; r.f = f; r.beat = s.style === 'trap' && bpm > 115 ? 2 : 1; r.amt = v ? 0.45 : 0.6;
+    } else if (id === 'revroll') { r.beat = bpm > 115 ? 0.5 : 0.25; r.amt = 0.85; }
+    else if (id === 'break') r.amt = 0.85;
+    else if (id === 'noise') { r.beat = 4; r.amt = 0.4; }
+    else r.amt = 0.52 - 0.2 * D - (v ? 0.08 : 0);
     r.amt = Math.round(clamp(r.amt, 0.2, 0.85) * 100) / 100;
-    const o = this.own(d.track)[id]; if (o) { r.mine = true; if (o.a >= 0) r.amt = o.a; if (o.b) { r.beat = o.b; r.pat = null; } r.tip = 'come l’hai regolato tu'; }
+    const o = this.own(d.track)[id]; if (o) { r.mine = true; if (o.a >= 0) r.amt = o.a; if (o.b) { r.beat = o.b; r.pat = null; } }
     return r;
   },
   // i due effetti che adesso rendono di più
   best(d) {
     const s = this.of(d); if (!s) return []; const a = s.a, k = d.beatOf(d.pos), v = this.voice(d) > 0.35, dr = this.drop(a, k + 1, k + 16);
-    if (dr != null) return v ? ['echo', 'reverb'] : ['gate', 'reverb'];
+    if (dr != null) return v ? ['echo', 'rise'] : ['gate', 'rise'];
     if (v) return ['echo', 'reverb'];
     let lo = 0; for (let j = 0; j < 4; j++) lo += this.lowAt(a, k + j) / 4;
-    return lo < 90 ? ['gate', 'phaser'] : this.bar(d, k).hold > 0.45 ? ['gate', 'flanger'] : ['flanger', 'echo'];
+    return lo < 90 ? ['gate', 'pingpong'] : this.bar(d, k).hold > 0.45 ? ['gate', 'flanger'] : ['break', 'flanger'];
   },
   // risposta della stanza fatta per il brano: durata, ritardo iniziale e brillantezza
   ir(d, q) {
-    const key = [q.rt, q.pre, q.lp].join('|'); if (d._ir && d._ir.key === key) return d._ir.buf;
+    const key = [q.rt, q.pre, q.lp].join('|'); const M = d._ir || (d._ir = new Map()); if (M.has(key)) return M.get(key);
     const sr = ctx.sampleRate, p = Math.round(q.pre * sr), n = p + Math.round(q.rt * sr), b = ctx.createBuffer(2, n, sr);
     for (let c = 0; c < 2; c++) { const x = b.getChannelData(c); let y = 0, g = 1; const dec = Math.pow(0.001, 1 / (q.rt * sr)), k0 = 1 - Math.exp(-2 * Math.PI * q.lp / sr), k1 = 1 - Math.exp(-2 * Math.PI * 1800 / sr);
       for (let i = p; i < n; i++) { const t = (i - p) / (n - p); y += (k0 + (k1 - k0) * t) * (Math.random() * 2 - 1 - y); x[i] = y * g * Math.min(1, (i - p) / (0.004 * sr)) * Math.min(1, (n - i) / (0.03 * sr)); g *= dec; } }
-    d._ir = { key, buf: b }; return b;
+    if (M.size > 2) M.delete(M.keys().next().value); M.set(key, b); return b;
   },
 
   // ---- gate: ritmo e punto d'attacco ----

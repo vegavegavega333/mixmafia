@@ -57,6 +57,11 @@ ok(await clean(p) && (await p.textContent('.vote')).trim().endsWith('0'), 'richi
 p = await page(); st.rq = 'giù'; await p.goto(B + '/r/ABC123'); await p.waitForSelector('#oops:not(.hidden)'); ok(await p.isHidden('#main'), 'richieste: server giù, si vede un errore con Riprova');
 st.rq = 'ok'; await p.click('#again'); ok(await p.waitForSelector('#main:not(.hidden)').then(() => true, () => false) && await p.isHidden('#oops'), 'richieste: Riprova riapre la pagina');
 p = await page(); await p.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new Error('vietata'); } })); await p.goto(B + '/r/ABC123'); ok(await p.waitForSelector('#main:not(.hidden)').then(() => true, () => false), 'richieste: funziona anche con la memoria vietata');
+p = await page(); await p.goto(B + '/r/ABC123'); await p.waitForSelector('.vote'); await p.focus('.vote'); await p.evaluate(() => load()); ok(await p.evaluate(() => document.activeElement.className === 'vote'), 'richieste: aggiornandosi non toglie il fuoco dal voto');
+await p.route('**/requests', (r) => r.abort()); const NET = 'Non riesco a collegarmi. Controlla la connessione e riprova.';
+await p.click('.vote'); await W(200); ok(await p.textContent('#m') === NET && await p.isEnabled('.vote'), 'richieste: voto senza rete, lo dice in italiano e si può riprovare', await p.textContent('#m'));
+await p.fill('#title', 'Gasolina'); await p.click('#send'); await W(200); ok(await p.textContent('#m') === NET && await p.inputValue('#title') === 'Gasolina' && await p.isEnabled('#send'), 'richieste: invio senza rete, il titolo resta scritto', await p.textContent('#m'));
+p = await page(); await p.goto(B + '/collega?code=AB12-CD34'); await p.route('**/api/**', (r) => r.abort()); await p.click('#ok'); await W(200); ok(await p.textContent('#m') === NET, 'account: senza rete lo dice in italiano', await p.textContent('#m'));
 
 // regole sugli script: ogni pagina le ha, uno script infilato non parte e i dati non escono verso altri indirizzi
 const all = [...fs.readdirSync(OUT).filter((x) => x.endsWith('.html')), 'player/index.html'];

@@ -85,6 +85,7 @@ html:has(body.home){background:#050608;scroll-behavior:smooth}
 .home h3,.home dt{text-wrap:balance}
 /* sul telefono restano logo, i due link e Accedi, tutto su una riga (l'app si installa dalla pagina account) */
 @media (max-width:560px){.home .top{gap:12px}.home .top .name,.home .top [data-install]{display:none}.home .top .lnk{white-space:nowrap}}
+@media (max-width:360px){.landing .top{gap:12px}.home .top{gap:6px}}
 .skip{position:absolute;left:16px;top:-60px;z-index:20;background:#fff;color:#000;padding:10px 16px;border-radius:8px}.skip:focus{top:12px}
 .home .top{position:absolute;left:0;right:0;top:0;margin:0 auto;z-index:5}
 .home .top .lnk{color:#c3c8d4;padding:10px 0}
@@ -191,8 +192,8 @@ html:has(body.home){background:#050608;scroll-behavior:smooth}
 .seg button[aria-selected=true]{color:var(--ink)}
 .seg-ind{position:absolute;top:4px;bottom:4px;left:4px;width:calc((100% - 8px)/2);border-radius:999px;background:#2a2e38;transform:translateX(calc(var(--i)*100%));transition:transform .45s cubic-bezier(.34,1.45,.5,1)}
 .carousel{display:grid}
-.carousel img{grid-area:1/1;opacity:0;transform:scale(.985);transition:opacity .4s cubic-bezier(.16,1,.3,1),transform .5s cubic-bezier(.16,1,.3,1);touch-action:pan-y}
-.carousel img.on{opacity:1;transform:none}
+.carousel [role=tabpanel]{grid-area:1/1;opacity:0;transform:scale(.985);transition:opacity .4s cubic-bezier(.16,1,.3,1),transform .5s cubic-bezier(.16,1,.3,1);touch-action:pan-y}
+.carousel .on{opacity:1;transform:none}
 .app-shot .cap{text-align:center;color:var(--muted);font-size:14.5px;margin:12px 0 0}
 
 .try{margin-top:56px;background:#101217;border-radius:24px;box-shadow:inset 0 0 0 1px var(--line);padding:28px 30px 30px}
@@ -311,7 +312,7 @@ html:has(body.home){background:#050608;scroll-behavior:smooth}
   .rq-phone{max-width:340px;width:100%;margin:0 auto}
   .kl{grid-template-columns:40px minmax(0,1fr) auto;row-gap:14px}.kl .key{grid-column:3;grid-row:1}.kl-n{grid-column:2;grid-row:2;text-align:left}
 }
-@media (prefers-reduced-motion:reduce){.try *,.carousel img,.seg-ind{transition:none!important;animation:none!important}}
+@media (prefers-reduced-motion:reduce){.try *,.carousel [role=tabpanel],.seg-ind{transition:none!important;animation:none!important}}
 
 /* ascolta lo switch */
 .ls{display:grid;grid-template-columns:52px minmax(0,1fr);gap:16px;align-items:center;margin-top:22px;padding-top:20px;border-top:1px solid var(--line)}

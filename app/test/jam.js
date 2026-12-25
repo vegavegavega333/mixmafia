@@ -6,7 +6,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
 (async () => {
   const srv = spawn('node', [path.join(__dirname, 'fake_rt.mjs'), String(PORT)], { stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((r) => srv.stdout.once('data', r));
-  const errs = [], fails = [], ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) fails.push(m); };
+  process.on('exit', () => srv.kill()); const errs = [], fails = [], ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) fails.push(m); };
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
   const all = fs.readdirSync(DIR).filter((f) => /\.(wav|mp3)$/.test(f)).map((f) => path.join(DIR, f));
   const pc = async (name, files) => {
@@ -18,7 +18,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
   const [H, G] = await Promise.all([pc('Vega', all.slice(0, 4)), pc('Marco', all.slice(4, 8))]);
   const wf = (p, fn, ms = 6000, ...a) => p.waitForFunction(fn, { timeout: ms, polling: 50 }, ...a).then(() => true, () => false), css = (p, q, k) => p.evaluate((q, k) => getComputedStyle(document.querySelector(q))[k], q, k);
   const alt = await H.evaluate(() => document.querySelector('.console').offsetHeight);
-  for (const [p, k] of [[H, 'bHost'], [G, 'bJoin']]) { await p.click('.tabs [data-tab="connect"]'); await p.type('#bbCode', '1234'); await p.click(`[data-cn="${k}"]`); await sleep(300); }
+  for (const [p, k] of [[H, 'bHost'], [G, 'bJoin']]) { await p.click('.tabs [data-tab="connect"]'); await p.click('.cn-b2b summary'); await p.type('#bbCode', '1234'); await p.click(`[data-cn="${k}"]`); await sleep(300); }
   ok(await wf(G, () => __dj.B2B.state.link === 'direct' && __dj.decks.D, 10000) && await wf(H, () => __dj.decks.D), 'collegati, quattro deck su tutti e due');
   ok(/Marco/.test(await H.evaluate(() => document.querySelector('#jamWho').textContent)) && await H.evaluate(() => document.querySelector('#deckC .mm-av').innerHTML !== document.querySelector('#deckA .mm-av').innerHTML), 'nome del socio in alto, foto diverse sui miei deck e sui suoi');
   ok(await css(H, '#deckC .badge', 'borderColor') === 'rgb(52, 208, 138)' && await css(H, '#deckD .badge', 'borderColor') === 'rgb(255, 212, 59)', 'C verde, D giallo');

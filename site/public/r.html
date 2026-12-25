@@ -59,13 +59,16 @@ let paused = false;
 const LABEL = { new: 'In attesa', queued: 'In scaletta', played: 'Suonata!', rejected: 'Non stasera' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 async function api(action, data) {
-  const r = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, code, client, ...data }) });
+  const r = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, code, client, ...data }) })
+    .catch(() => { throw new Error('Non riesco a collegarmi. Controlla la connessione e riprova.'); });   // senza rete il browser risponde in inglese
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error || 'Errore ' + r.status), { status: r.status, closed: j.closed });
   return j;
 }
 function msg(t, err) { const m = $('#m'); m.textContent = t || ''; m.classList.toggle('err', !!err); }
 function end(t) { $('#main').classList.add('hidden'); $('#oops').classList.add('hidden'); $('#end').classList.remove('hidden'); $('#endMsg').textContent = t; clearInterval(timer); }
+// si ridisegna solo se è cambiato qualcosa: l'aggiornamento ogni 10 secondi non toglie il fuoco dal pulsante
+function draw(el, html) { if (el.shown !== html) el.innerHTML = el.shown = html; }
 function row(r, right) { return `<div class="it"><div class="t"><b>${esc(r.title)}</b><span>${esc(r.artist || '')}</span></div>${right}</div>`; }
 async function load() {
   try {
@@ -76,8 +79,8 @@ async function load() {
     if (j.paused) msg('Il DJ al momento non accetta richieste. Riprova tra poco.');
     else if ($('#m').textContent.startsWith('Il DJ al momento')) msg('');
     $('#mineBox').hidden = !j.mine.length;
-    $('#mine').innerHTML = j.mine.map((r) => row(r, `<span class="st ${Object.hasOwn(LABEL, r.status) ? r.status : ''}">${Object.hasOwn(LABEL, r.status) ? LABEL[r.status] : ''}</span>`)).join('');
-    $('#open').innerHTML = j.open.length ? j.open.map((r) => row(r, `<button class="vote${r.voted ? ' on' : ''}" data-id="${esc(r.id)}" ${r.voted ? 'disabled' : ''}>+1&ensp;${Number(r.votes) || 0}</button>`)).join('') : '<div class="empty">Ancora nessuna richiesta: sii il primo.</div>';
+    draw($('#mine'), j.mine.map((r) => row(r, `<span class="st ${Object.hasOwn(LABEL, r.status) ? r.status : ''}">${Object.hasOwn(LABEL, r.status) ? LABEL[r.status] : ''}</span>`)).join(''));
+    draw($('#open'), j.open.length ? j.open.map((r) => row(r, `<button class="vote${r.voted ? ' on' : ''}" data-id="${esc(r.id)}" ${r.voted ? 'disabled' : ''}>+1&ensp;${Number(r.votes) || 0}</button>`)).join('') : '<div class="empty">Ancora nessuna richiesta: sii il primo.</div>');
   } catch (e) {
     if (e.status === 404 || e.closed) end(e.message);
     else if ($('#main').classList.contains('hidden')) {   // mai una pagina vuota; se era già aperta resta com'è e riprova da sola
@@ -100,7 +103,7 @@ $('#f').onsubmit = async (e) => {
 $('#open').onclick = async (e) => {
   const b = e.target.closest('.vote'); if (!b || b.disabled) return;
   b.disabled = true;
-  try { await api('vote', { id: b.dataset.id }); } catch (e2) { msg(e2.message, true); }
+  try { await api('vote', { id: b.dataset.id }); } catch (e2) { msg(e2.message, true); b.disabled = false; }
   load();
 };
 const timer = setInterval(() => { if (!document.hidden) load(); }, 10000);

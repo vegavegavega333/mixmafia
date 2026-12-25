@@ -17,7 +17,7 @@ function rig(name, saved) {
     $: (s) => (s === '#xfader' ? xf : null), $$: () => [], toast: (t) => log.push('toast:' + t), escapeHtml: String, clamp: (v, a, b) => Math.max(a, Math.min(b, v)), resumeAudio() { }, updateDeckUI() { }, updateDeckLive() { },
     mixerSet: (id, k, v) => { mixerState[id][k] = v; }, setXfader: (v) => { xf.value = v; }, DB: { get: async () => saved || null, put: async (s, k, v) => { env.saved = v; } },
     navigator: { requestMIDIAccess: async () => acc }, document: { }, window: {}, addEventListener() { } };
-  env.Phones = { live: true, s: { vol: 0.7, mix: 0.3 }, cue: { A: false, B: false }, toggle(d) { this.cue[d] = !this.cue[d]; }, knob(k, v) { this.s[k] = v; } }; vm.createContext(env); vm.runInContext(R('midi-presets.js') + '\n' + R('midi.js') + '\nthis.Midi=Midi;this.MIDI_PRESETS=MIDI_PRESETS;', env);
+  env.Phones = { live: true, s: { vol: 0.7, mix: 0.3 }, cue: { A: false, B: false }, toggle(d) { this.cue[d] = !this.cue[d]; }, hw: () => false, report: () => [], knob(k, v) { this.s[k] = v; } }; vm.createContext(env); vm.runInContext(R('midi-presets.js') + '\n' + R('midi.js') + '\nthis.Midi=Midi;this.MIDI_PRESETS=MIDI_PRESETS;', env);
   return { env, decks, mixerState, xf, log, sent, acc, inp, Midi: env.Midi, send: (...b) => inp.onmidimessage({ data: new Uint8Array(b) }) };
 }
 (async () => {
@@ -108,8 +108,9 @@ function rig(name, saved) {
   }
   // --- cuffia: tasti e manopole già pronti sulle console conosciute, e da imparare sulle altre ---
   { const j = rig('DDJ-FLX4'); await j.Midi.init(true); const P = j.env.Phones; j.send(0x91, 84, 127); j.send(0x91, 84, 0); ok('cuffia: tasto del deck B (FLX4)', P.cue.B && !P.cue.A);
-    j.send(0xB6, 12, 127); await sleep(12); ok('cuffia: la manopola lontana non fa saltare il bilanciamento', P.s.mix === 0.3 && j.log.some((x) => /Bilanciamento cuffia: gira verso sinistra/.test(x)), P.s.mix);
-    for (let v = 127; v >= 0; v -= 5) j.send(0xB6, 12, v); j.send(0xB6, 12, 64); await sleep(12); ok('cuffia: agganciata, il bilanciamento segue la manopola', Math.abs(P.s.mix - 0.5) < 0.02, P.s.mix); }
+    j.send(0xB6, 12, 127); await sleep(12); ok('cuffia: il bilanciamento segue subito la manopola', P.s.mix === 1, P.s.mix); }
+  { const j = rig('Console Strana'); await j.Midi.init(true); const P = j.env.Phones; j.Midi.maps.set('L:Console Strana|176|30', { a: 'hpvol', d: null }); j.send(0xB0, 30, 127); ok('cuffia: il volume lontano non salta nelle orecchie', P.s.vol === 0.7 && j.log.some((x) => /Volume cuffia: gira verso sinistra/.test(x)), P.s.vol);
+    for (let v = 127; v >= 40; v -= 5) j.send(0xB0, 30, v); j.send(0xB0, 30, 64); ok('cuffia: agganciato, il volume segue', Math.abs(P.s.vol - 0.5) < 0.02, P.s.vol); }
   { const j = rig('Console Strana'); await j.Midi.init(true); const P = j.env.Phones; P.live = false; j.Midi.startLearn('hpvol', null, 'x'); for (const v of [10, 40, 90]) j.send(0xB0, 30, v); ok('cuffia: volume imparato', !j.Midi.learn);
     j.send(0xB0, 30, 127); ok('cuffia: volume dalla manopola', P.s.vol === 1, P.s.vol); }
   // --- scollegata ---

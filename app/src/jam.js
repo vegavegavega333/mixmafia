@@ -426,7 +426,7 @@ const Jam = (() => {
   }
   // "Scambio voce" e "Parola in loop" hanno bisogno dei due brani sullo stesso PC
   function plan(O, I, mode, sel, hold) {
-    const p = Automix.makePlan(O, I, mode, sel, hold); if (!I.remote || (p.style !== 'vocalswap' && p.style !== 'hook' && !p.hook)) return p;
+    const p = Automix.makePlan(O, I, mode, sel, hold); if (!I.remote || (!STEM_STYLES.includes(p.style) && p.style !== 'hook' && !p.hook)) return p;
     return Object.assign(Automix.makePlan(O, I, mode, 'echo', hold), { sel: p.sel });
   }
   // istante in cui il nuovo entra: gli stessi conti di rampOut, senza toccare niente

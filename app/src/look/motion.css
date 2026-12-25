@@ -2,12 +2,12 @@
 /* ---------- animazioni (motion.js): livello sopra i deck, non prende i clic. Solo transform e opacity ---------- */
 #motion{position:fixed;inset:0;z-index:40;overflow:hidden;pointer-events:none;contain:strict}
 #motion i{display:block;font-style:normal}#motion>i{position:absolute}#motion>i i,#motion .mo-badge{position:absolute;inset:0}
-.mo-fly>i,.mo-tail>i,.mo-rot{will-change:transform}
+.mo-fly>*{will-change:transform}
 .mo-disc{border-radius:50%;background:repeating-radial-gradient(circle,#15171c 0 1.5px,#0c0d11 1.5px 3px);box-shadow:0 0 0 2px var(--dc)}
 #motion .mo-disc>i{inset:7px;border-radius:50%;background:center/cover no-repeat}#motion .mo-disc.none>i{inset:30%;background:color-mix(in srgb,var(--dc) 30%,#14161b)}
-#motion .mo-rot .cov{width:auto;height:auto;margin:0;border-radius:12%;box-shadow:0 0 0 2px var(--dc),0 14px 30px -10px #000}
+#motion .mo-body .cov{width:auto;height:auto;margin:0;border-radius:12%;box-shadow:0 0 0 2px var(--dc),0 14px 30px -10px #000}
 #motion .mo-badge{inset:auto;left:50%;top:50%;width:26%;aspect-ratio:1;margin:-13% 0 0 -13%;border-radius:50%;display:grid;place-items:center;font:800 14px var(--num);color:var(--dc);background:#0d0f13;box-shadow:inset 0 0 0 2px var(--dc)}
-.mo-tail>i>i{border-radius:50%;background:radial-gradient(closest-side,var(--dc),color-mix(in srgb,var(--dc) 45%,transparent) 55%,transparent)}
+.mo-tail{border-radius:50%;background:radial-gradient(closest-side,var(--dc),color-mix(in srgb,var(--dc) 45%,transparent) 55%,transparent)}
 .mo-ring{border-radius:50%;box-shadow:inset 0 0 0 3px var(--dc)}
 .mo-ray{transform-origin:0 50%}.mo-ray>i{border-radius:3px;background:var(--dc);transform-origin:0 50%}
 /* cornice di luce durante lo switch, dentro il deck */

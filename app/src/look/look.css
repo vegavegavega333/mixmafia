@@ -219,7 +219,6 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
 /* collega e console */
 .cn-sec{padding:16px 0 0;border:0;border-top:1px solid var(--line);border-radius:0;background:none;gap:10px}
 .cn-h b{font-size:18px;font-weight:750;font-stretch:80%}.cn-h svg{width:20px;height:20px}.cn-pinfo input{font-size:18px;font-weight:700;font-stretch:84%}.cn-photo{font-size:13.5px}.cn-peer{font-size:14px}.cn-live{font-size:13px;letter-spacing:0;text-transform:none}
-#midiPanel>button:first-child{width:100%;min-height:42px;border-radius:12px;font-size:15px;font-weight:650}
 
 /* scheda del brano */
 .inum{display:flex;gap:26px;align-items:flex-end;margin:18px 0 12px}.inum div{display:flex;align-items:baseline;gap:7px}.inum b{font-size:40px;font-weight:750;font-stretch:68%;line-height:.9;font-variant-numeric:tabular-nums;color:var(--text)}.inum .keychip{font-size:22px;padding:4px 9px}.inum span{color:var(--dim)}
@@ -355,7 +354,6 @@ body.browse .deck .full .row{grid-template-columns:auto}body.browse .deck .full 
 .tidy-more{flex:none;border-top:1px solid var(--line)}.tidy-more summary{padding:12px 0;cursor:pointer;font-weight:650;color:var(--dim);list-style:none;display:flex;justify-content:space-between;align-items:center}
 .tidy-more summary::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 1.8px 1.8px 0;transform:rotate(45deg);margin:0 6px 4px;transition:transform .2s}.tidy-more[open] summary::after{transform:rotate(-135deg)}
 .tidy-more summary:hover{color:var(--text)}.ab-info .tk.big{display:none}
-.cn-midi{padding:0 14px;max-height:60%;overflow:auto}
 header #libcount{display:none}
 header #quantize{padding:0;width:38px;justify-content:center}header #quantize span{display:none}
 /* finestre strette: prima il titolo, poi il resto */

@@ -9,7 +9,7 @@ for (const s of Object.values(STICKS).flat()) {
 }
 (async () => {
   const srv = spawn('node', [path.join(__dirname, 'fake_rt.mjs'), String(PORT)], { stdio: ['ignore', 'pipe', 'inherit'] }); await new Promise((r) => srv.stdout.once('data', r));
-  const errs = [], fails = [], ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) fails.push(m); };
+  process.on('exit', () => srv.kill()); const errs = [], fails = [], ok = (c, m) => { console.log((c ? 'OK  ' : 'FAIL') + ' ' + m); if (!c) fails.push(m); };
   const b = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
   const R = (r, rel) => path.join(D, r, String(rel || ''));
   const pc = async (name) => {
@@ -28,7 +28,7 @@ for (const s of Object.values(STICKS).flat()) {
   const row = (p, name) => p.evaluate((n) => { const x = [...document.querySelectorAll('#jamLib [data-lv]')].find((x) => x.querySelector('.tnm,.nm').textContent === n); if (x) x.click(); return !!x; }, name), rows = (p) => txt(p, '#libBody tr.trk td:nth-child(2)');
   const [H, G] = await Promise.all([pc('Vega'), pc('Marco')]);
   await Promise.all([plug(H, ...STICKS.Vega), plug(G, STICKS.Marco[0])]);
-  for (const [p, k] of [[H, 'bHost'], [G, 'bJoin']]) { await p.click('.tabs [data-tab="connect"]'); await p.type('#bbCode', '4321'); await p.click(`[data-cn="${k}"]`); await new Promise((r) => setTimeout(r, 300)); }
+  for (const [p, k] of [[H, 'bHost'], [G, 'bJoin']]) { await p.click('.tabs [data-tab="connect"]'); await p.click('.cn-b2b summary'); await p.type('#bbCode', '4321'); await p.click(`[data-cn="${k}"]`); await new Promise((r) => setTimeout(r, 300)); }
   ok(await wf(G, () => /Vega/.test((document.querySelector('#jamLib') || {}).textContent) && document.querySelectorAll('#jamTree [data-lv]').length === 2), 'Marco vede le due chiavette di Vega');
   ok(await wf(H, () => document.querySelectorAll('#jamTree [data-lv]').length === 1), 'Vega vede la prima di Marco');
   await plug(G, ...STICKS.Marco); ok(await wf(H, () => document.querySelectorAll('#jamTree [data-lv]').length === 2), 'Marco inserisce la seconda durante la jam: Vega la vede');

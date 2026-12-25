@@ -7,7 +7,7 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log((c ? 'OK   ' :
   const b = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
   const errs = [];
   const open = async () => {
-    const p = await b.newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
+    const p = await (await b.createBrowserContext()).newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
     await (await p.$('#fileInput')).uploadFile(path.join(DIR, 'trap1.wav'), path.join(DIR, 'trap2.wav'));
     await p.waitForFunction(() => __dj.lib.tracks.length === 2 && __dj.lib.tracks.every(t => t.status === 'pronto'), { timeout: 90000 });
     await p.evaluate(async () => { const k = x => __dj.lib.tracks.find(t => t.name.startsWith(x)); await __dj.decks.A.load(k('trap1')); await __dj.decks.B.load(k('trap2')); });

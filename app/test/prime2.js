@@ -57,5 +57,31 @@ const DIR = process.argv[2] || '/tmp/sim', sleep = (ms) => new Promise((r) => se
   ok('rapidità: ms medi e quasi peggiori per messaggio', ['piatto', 'fader', 'pitch', 'browse'].every((k) => r[k][0] < 3) && r.luce >= 0 && r.luce < 20, r);
   r = await E(async () => { const x = M.report(); return [/Porta: PRIME 2 \| luci: PRIME 2/.test(x), /luci: MIDIOUT2/.test(x), /b2 77 .*Jog wheel, deck A/.test(x), (S(0x9F, 20, 127), /9f 20 .*non assegnato/.test(M.report()))]; }); ok('riepilogo da copiare', r.every(Boolean), r);
   r = await E(async () => { window.__busy = true; const i = { id: 'x', name: 'PRIME 2', state: 'connected', open: async () => { throw new Error('no'); } }; ACC.inputs.set('x', i); M.scan(true); await zz(100); return document.body.textContent.includes('occupata da un altro programma'); }); ok('porta occupata da un altro programma: lo dice', r);
+  // rotella effetti: girandola l'elenco si apre, premendola si conferma e si chiude subito, anche col mouse sopra
+  r = await E(async () => { const F = __dj.FxPop, fx = H.S.A.fx, s0 = fx.sel, o = []; F.over = false; S(0xB4, 33, 1); await zz(60); o.push(F.d === A && !F.el.hidden && fx.sel !== s0); await zz(1900); o.push(!F.el.hidden); const s1 = fx.sel; hit(0x94, 7); o.push(F.el.hidden && fx.sel === s1 && !fx.on);
+    hit(0x94, 7); o.push(!F.el.hidden && fx.sel === s1); F.over = true; hit(0x94, 7); o.push(F.el.hidden); S(0xB5, 33, 1); await zz(30); hit(0x94, 7); o.push(F.d === A); hit(0x94, 7); return o; });
+  ok('rotella effetti premuta: conferma e chiude', r.every(Boolean), r);
+  // cuffia nel jack della console: scheda audio finta, prima come unica uscita a 4 canali, poi a coppie, poi con Windows in stereo
+  await E(() => {
+    window.P = __dj.Phones; const C = __dj.ctx, D = C.destination; window.SINK = ''; window.CH = { p2: 4 }; window.LAB = [['pc', 'Altoparlanti (Realtek)'], ['p2', 'Altoparlanti (2- PRIME 2)']];
+    navigator.mediaDevices.enumerateDevices = async () => [{ kind: 'audiooutput', deviceId: 'default', groupId: 'g', label: 'Predefinito - ' + LAB[0][1] }, ...LAB.map(([i, l]) => ({ kind: 'audiooutput', deviceId: i, groupId: i, label: l }))];
+    Object.defineProperty(C, 'sinkId', { get: () => SINK, configurable: true }); C.setSinkId = async (i) => { SINK = i; }; Object.defineProperty(D, 'maxChannelCount', { get: () => CH[SINK] || 2, configurable: true }); HTMLMediaElement.prototype.setSinkId = async function (i) { this._s = i; };
+    window.fin = async () => { for (let i = 0; i < 60; i++) { await zz(20); if (!P._con) break; } await P._r; await zz(120); };
+    window.lev = async (node, ch) => { const an = C.createAnalyser(), sp = C.createChannelSplitter(8); an.fftSize = 8192; node.connect(sp); sp.connect(an, ch); await zz(300); const f = new Float32Array(8192); an.getFloatTimeDomainData(f); node.disconnect(sp); sp.disconnect(); return Math.sqrt(f.reduce((a, x) => a + x * x, 0) / f.length); };
+  });
+  r = await E(async () => { P.tried = false; P.cue.A = P.cue.B = false; hit(0x90, 13); await fin(); return [P.s.mode, P.live, P.cue.A, P.cue.B, SINK, P.layout, P.hw(), LED['144/13'], LED['145/13']]; });
+  ok('CUE del canale 1: casse e cuffia passano alla console da sole', r.join() === 'con,true,true,false,p2,ch34,true,127,1', r);
+  r = await E(async () => { for (const d of [A, B]) { d.pause(); d.loop = null; } await zz(100); A.play(null, 20); __dj.decks.A.ch.set('fader', 0); __dj.decks.B.ch.set('fader', 0.8); B.play(null, 20); await zz(300); const m = P.extra[2], o = {}; const q = async () => { const v = []; for (const c of [0, 1, 2, 3]) v.push(+(await lev(m, c)).toFixed(4)); return v; };
+    B.pause(); await zz(200); o.soloA = await q(); hit(0x90, 13); await zz(200); o.niente = await q(); A.pause(); B.play(null, 20); await zz(300); o.soloMaster = await q(); hit(0x91, 13); await zz(200); o.cueB = await q(); S(0xBF, 12, 127); S(0xBF, 13, 0); await zz(200); o.girate = await q(); o.mix = P.s.mix; return o; });
+  ok('canali 1-2 casse, 3-4 solo i deck col CUE, le manopole le mescola la console', r.soloA[0] < 5e-4 && r.soloA[2] > 0.01 && r.niente[2] < 5e-4 && r.soloMaster[0] > 0.01 && r.soloMaster[2] < 5e-4 && r.cueB[2] > 0.01 && Math.abs(r.girate[2] / r.cueB[2] - 1) < 0.6 && r.girate[2] > 0.01 && r.mix === 1, r);
+  r = await E(async () => { P.choose('soft'); await zz(200); const a = P.n.mas.gain.value, b = P.n.cue.gain.value; S(0xBF, 12, 0); await zz(200); const c = P.n.mas.gain.value, d = P.n.cue.gain.value; await P.choose('soft'); return [a > 0.95, b < 0.05, c < 0.05, d > 0.95, P.hw()]; });
+  ok('se serve il bilanciamento lo fa MixMafia', r.every(Boolean), r);
+  r = await E(async () => { const o = []; const L = LAB; LAB = [L[0]]; await P.find(); await P.route(); o.push(!P.live && SINK === '' && P.layout === 'st'); LAB = L; await P.find(); await P.route(); o.push(P.live && SINK === 'p2'); return o; });
+  ok('console staccata: casse sul computer, ricollegata riprende', r.every(Boolean), r);
+  r = await E(async () => { LAB = [LAB[0], ['h', 'PRIME 2 3|4 (PRIME 2)'], ['m', 'PRIME 2 1|2 (PRIME 2)']]; CH = {}; await P.find(); await P.route(); return [P.live, SINK, P.el && P.el._s, P.layout]; });
+  ok('uscite a coppie: casse su 1-2, cuffia su 3-4', r.join() === 'true,m,h,st', r);
+  r = await E(async () => { await P.choose('off'); Object.assign(P.s, { seen: false, card: '' }); P.tried = false; LAB = [LAB[0], ['p2', 'Altoparlanti (PRIME 2)']]; CH = { p2: 2 }; P.cue.A = P.cue.B = false; hit(0x90, 13); await fin(); const t = document.body.innerText; return [!P.live, P.s.mode === 'off', SINK === '', /Quadrifonico/.test(t), !!document.querySelector('.am-menu')]; });
+  ok('Windows in stereo: spiega cosa fare e lascia tutto com\'era', r.every(Boolean), r);
+  ok('la segnalazione dice le uscite', await E(() => /Uscita: Altoparlanti \(PRIME 2\)/.test(M.report())));
   ok('nessun errore', !errs.length, errs); await b.close(); console.log(bad.length ? bad.length + ' prove fallite' : 'tutte a posto'); process.exit(bad.length ? 1 : 0);
 })();

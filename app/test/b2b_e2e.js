@@ -19,7 +19,7 @@ const DIR = process.argv[2] || '/tmp/sim', PORT = 8900 + Math.floor(Math.random(
     await p.goto(`http://127.0.0.1:${PORT}/app`);
     await (await p.$('#fileInput')).uploadFile(...files);
     await p.waitForFunction((n) => __dj.lib.tracks.length === n && __dj.lib.tracks.every((t) => t.status === 'pronto'), { timeout: 150000, polling: 500 }, n = files.length);
-    await p.click('.tabs [data-tab="connect"]');
+    await p.click('.tabs [data-tab="connect"]');  await p.click('.cn-b2b summary');
     return p;
   }
   var n;
