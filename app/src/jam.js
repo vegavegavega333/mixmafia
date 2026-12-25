@@ -118,7 +118,7 @@ const Jam = (() => {
   }
   const list = () => (up ? [decks.A, decks.B, decks.C, decks.D] : [decks.A, decks.B]);
   function who() {
-    const c = core(), p = c.partner || pal, st = !c.partner ? 'Aspetto che torni…' : c.link === 'direct' ? 'Diretto' : c.link === 'relay' ? 'Via internet' : 'Riconnessione…', k = [p.name, st, (p.photo || '').length, (p.photo || '').slice(-20), c.me().name, (c.me().photo || '').slice(-20)].join(); if (k === whoK) return; whoK = k; document.body.classList.toggle('b2b-away', !c.partner);
+    const c = core(), p = c.partner || pal, st = !c.partner ? (c.away ? 'Aspetto che torni…' : 'Finisce lo switch…') : c.link === 'direct' ? 'Diretto' : c.link === 'relay' ? 'Via internet' : 'Riconnessione…', k = [p.name, st, (p.photo || '').length, (p.photo || '').slice(-20), c.me().name, (c.me().photo || '').slice(-20)].join(); if (k === whoK) return; whoK = k; document.body.classList.toggle('b2b-away', !c.partner);
     $('#jamWho').innerHTML = `${Profile.avatar(p, 'sm')}<b>${escapeHtml(p.name)}</b><span><i class="cn-dot ${!c.partner ? 'wait' : c.link === 'direct' ? 'ok' : c.link === 'relay' ? 'ok2' : 'wait'}"></i>${st}</span>`;
     for (const id of ['A', 'B', ...IDS]) { const m = IDS.includes(id), a = $('#deck' + id + ' .jd-av'); a.innerHTML = Profile.avatar(m ? p : c.me(), 'sm'); a.title = m ? 'Deck di ' + p.name : 'Il tuo deck'; }
     side();
@@ -536,7 +536,10 @@ const Jam = (() => {
   function hold(O) {
     const now = performance.now(), A = Automix;
     if (!linked()) { A.status(`Il collegamento è caduto: aspetto che ${escapeHtml(mate())} torni.`); offAt = now; return; }
-    if (am && !am.on) { if (!offAt) offAt = now; if (now - offAt > 1500) { offAt = 0; A.stop(); toast(`${mate()} ha spento l'Automix`); } return; } offAt = 0;
+    if (am && !am.on) { if (!offAt) offAt = now; if (now - offAt > 1500) {
+      offAt = 0; A.stop(); if (IDS.some((id) => decks[id].playing)) { toast(`${mate()} ha spento l'Automix`); return; }
+      toast(`${mate()} non suona più: riparto io`); A.lead = null; A.start(); // ha ricaricato la pagina: senza di noi resterebbe il silenzio
+    } return; } offAt = 0;
     if (am && am.lead && !am.tr) {
       const m = decks[SIDE[am.lead]];
       if (m.remote) { if (m !== O && m.track) A.lead = m; tension = 0; }
@@ -549,7 +552,8 @@ const Jam = (() => {
     if (sent && !(A.on && A.plan === sent.p && O === sent.O && O.playing)) { if (!A.trans) send('amStop', { n: sent.n }); sent = null; }
     if (!A.on || A.oneShot || !O) return;
     // il socio ha spento l'Automix dopo che ci eravamo accordati: il mio brano non deve sfumare nel vuoto
-    if (A.trans && A.trans.I.remote && linked() && am && !am.on && ctx.currentTime < A.trans.tStart) { const d = A.trans.O; A.trans = null; d.ch.resetAuto(d.playing); d.rateNow = d.rate; d.setRate(d.rate); A.prepareNext(); return; }
+    // (o ha ricaricato la pagina a switch in corso: il suo deck è vuoto)
+    if (A.trans && A.trans.I.remote && linked() && am && !am.on && (ctx.currentTime < A.trans.tStart || A.trans.I.empty)) { const d = A.trans.O; A.trans = null; d.ch.resetAuto(d.playing); d.rateNow = d.rate; d.setRate(d.rate); A.prepareNext(); return; }
     if (airO !== O) { airO = O; airT = now; } if (!O.remote && O.playing && O.track._jid && !A.trans && now - airT > 3000) mark(O);
     // partiti tutti e due insieme: resta in onda chi ha aperto la jam
     if (!O.remote && !A.trans && both() && !am.tr && (am.lead === 'A' || am.lead === 'B') && decks[SIDE[am.lead]].playing) { if (!tension) tension = now; if (now - tension > 1200) { tension = 0; if (core().role === 'guest') { bow(decks[SIDE[am.lead]]); toast(`In onda c'è ${mate()}: il prossimo tocca a te`); A.status(); } } }
@@ -576,19 +580,23 @@ const Jam = (() => {
     if (asked && asked.n === p.n) { if (ev === 'amNo') asked.no = true; if (ev === 'amReady' && (p.d === 'A' || p.d === 'B')) { asked.k = str(p.k, 400); asked.d = p.d; } }
   }
   // dal giro di b2b.js, 10 volte al secondo
-  let beat = 0;
+  let beat = 0, endT = 0;
+  const crossing = () => { const t = Automix.trans; return !!t && !!t.O.remote !== !!t.I.remote; };
   function tick(remote) {
     // il socio è caduto un attimo: i suoi deck restano dove sono finché ha il posto tenuto
     const on = linked(); if (on) { pal = core().partner; lostAt = 0; } else if (up && !lostAt) lostAt = performance.now();
-    show(on || (up && core().away && performance.now() - lostAt < 60000)); if (!up) return; who(); if (!on) return watch();
+    // jam chiusa a metà di uno switch in due: ognuno lo porta in fondo, poi continua solo chi è in onda. Chi ha chiuso non ha più il giro di b2b.js
+    const last = up && !on && !core().away && crossing();
+    show(on || last || (up && core().away && performance.now() - lostAt < 60000)); clearTimeout(endT); if (up || grip) onTempo(); if (!up) return;
+    if (last) endT = setTimeout(() => tick(remote), 150); who(); if (!on) return watch();
     if (remote.am && remote.at !== amAt) { amAt = remote.at; const a = remote.am; am = { on: !!a.on, lead: SIDE[a.lead] ? a.lead : null, tr: !!a.tr, ctl: a.ctl !== false }; seeMix(a.mx); }
-    for (const id of IDS) if (remote.at) decks[id].apply(remote[SIDE[id]]);
+    for (const id of IDS) if (remote.at) { const d = decks[id], r = remote[SIDE[id]], t = Automix.trans; d.empty = !r; if (r || !t || (t.O !== d && t.I !== d)) d.apply(r); }
     if (++beat % 5 === 0) ahead();
     for (const d of [decks.A, decks.B]) {
       mirror(d); const t = d.track; if (!t || !d.a || d.loading) continue; const s = sentA[d.id] || (sentA[d.id] = {}), k = t.key;
       if (s.w !== d.a.wave && d.a.wave) { s.w = d.a.wave; s.a = null; sendWave(k, d.a.wave); sendCover(t, k); } if (s.a !== d.a) { s.a = d.a; send('ana', { k, a: pack(d.a) }); }
     }
-    sendLib(); clock(); onTempo(); watch();
+    sendLib(); clock(); watch();
   }
   function draw() { if (up) for (const id of IDS) decks[id].draw(); }
   const set = (k, v) => { opt[k] = v; localStorage.mmJam = JSON.stringify(opt); if (k === 'share') { libSig = ''; libT = 0; } };

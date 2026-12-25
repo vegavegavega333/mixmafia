@@ -128,5 +128,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
   ok('brano scelto a mano mentre l\'Automix carica: vale quello', r.su === 500 && r.plan, r);
 
+  // Automix spento appena finito uno switch: il brano uscito, muto nella sua coda di eco, non torna fuori a tutto volume
+  r = await p.evaluate(async () => {
+    const { Automix: M, lib, decks } = __dj, w = (ms) => new Promise((r) => setTimeout(r, ms)); document.querySelector('#amLen').value = '16'; decks.A.stop(); decks.B.stop(); await decks.A.load(lib.tracks[0]); decks.A.play(); M.add(lib.tracks[1]); await M.start(); for (let i = 0; i < 100 && !M.plan; i++) await w(100);
+    M.mixNow(); for (let i = 0; i < 300 && !M.trans; i++) await w(100); if (!M.trans) return { mix: false };
+    const { O, I } = M.trans, g = O.ch.autoGain.gain; const next = M.prepareNext; M.prepareNext = () => { }; M.trans.tail = 3; for (let i = 0; i < 900 && M.trans; i++) await w(50); await w(200); const muto = O.playing && g.value < 0.01; M.stop(); await w(200); const res = { mix: true, muto, fuori: O.playing && g.value > 0.01, su: I.playing }; M.prepareNext = next; decks.A.stop(); decks.B.stop(); return res;
+  });
+  ok('Automix spento subito dopo uno switch: il brano uscito non torna fuori', r.mix && r.muto && !r.fuori && r.su, r);
+
   ok('nessun errore', !errs.length, errs); await b.close(); console.log(bad ? bad + ' errori' : 'TUTTO OK'); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

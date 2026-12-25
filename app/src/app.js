@@ -2247,6 +2247,8 @@ const Automix = {
   stop() {
     this.on = false; this.oneShot = false; clearInterval(this.timer); this.timer = null; Jam.stopped();
     this.ui(false); this._wait = false;
+    // il brano appena uscito gira ancora muto finché finisce la sua coda di eco: riaprendo i canali tornerebbe fuori a tutto volume
+    const tl = this._tail; this._tail = null; if (tl && tl.O.playing && tl.O.src === tl.src && this.lead !== tl.O && !(this.trans && this.trans.I === tl.O)) tl.O.stop();
     for (const d of [decks.A, decks.B]) { d.ch.resetAuto(d.playing); if (d.playing && d.segs.length > 1) { d.rateNow = d.rate; d.setRate(d.rate); } }
     // a metà transizione resta in onda il deck che si sente: il vecchio se il nuovo non è ancora entrato
     if (this.trans) { const tr = this.trans, out = ctx.currentTime < tr.tStart && tr.O.playing ? tr.I : tr.O; out.stop(); out.rateNow = 1; out.setRate(1); this.trans = null; }
@@ -3136,7 +3138,7 @@ const Automix = {
       if (!this.on && O.track === outTrack && O.playing && O.src !== outSrc) { O.ch.resetAuto(true); return; }
       if (this.lead !== O && O.track === outTrack && !(this.trans && this.trans.I === O)) { O.stop(); O.ch.resetAuto(); O.rateNow = 1; O.setRate(1); updateDeckUI(O); }
     };
-    if (tr.tail) { O.ch.autoGain.gain.setValueAtTime(0, ctx.currentTime); setTimeout(restore, tr.tail * 1000); } else restore();
+    if (tr.tail) { this._tail = { O, src: outSrc }; O.ch.autoGain.gain.setValueAtTime(0, ctx.currentTime); setTimeout(restore, tr.tail * 1000); } else restore();
     for (const p of [I.ch.autoGain.gain, I.ch.autoLow.gain, I.ch.autoHP.frequency, I.ch.autoLP.frequency]) p.cancelScheduledValues(ctx.currentTime);
     I.ch.resetAuto();
     this.lead = I; this.played.add(I.track.id); this.firstMix = false; this.cross = null; if (!I.remote) setFocusDeck(I); Jam.passed(O, I);
