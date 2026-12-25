@@ -259,10 +259,10 @@ const Jam = (() => {
   const shelf = { m: new Map(), list: [], n: 0, devs: [], at: new Map() }, inn = new Map(), asks = new Map(), enc = new TextEncoder(), dec = new TextDecoder(); let libSig = '', libN = -1, libT = 0, libAna = 0, xid = 0; const giving = new Set();
   const MAXF = 400e6, PIECE = 32768;
   async function ship(kind, meta, u) {
-    const ch = core().bulk; if (!ch) return false; const id = ++xid; ch.bufferedAmountLowThreshold = 262144;
+    const ch = core().bulk; if (!ch) return false; const id = ++xid; ch.bufferedAmountLowThreshold = 65536; // poco alla volta: con 1 MB in coda, su un PC carico, si perdevano pacchetti e l'invio restava fermo per secondi
     ch.send(JSON.stringify(Object.assign({ x: 'head', id, kind, size: u.length }, meta)));
     for (let o = 0; o < u.length; o += PIECE) {
-      if (ch.bufferedAmount > 1048576) await new Promise((r) => { const f = () => { ch.removeEventListener('bufferedamountlow', f); ch.removeEventListener('close', f); r(); }; ch.addEventListener('bufferedamountlow', f); ch.addEventListener('close', f); });
+      if (ch.bufferedAmount > 131072) await new Promise((r) => { const f = () => { ch.removeEventListener('bufferedamountlow', f); ch.removeEventListener('close', f); r(); }; ch.addEventListener('bufferedamountlow', f); ch.addEventListener('close', f); });
       if (ch.readyState !== 'open') return false;
       const p = u.subarray(o, o + PIECE), b = new Uint8Array(p.length + 4); new DataView(b.buffer).setUint32(0, id); b.set(p, 4); ch.send(b);
     }
