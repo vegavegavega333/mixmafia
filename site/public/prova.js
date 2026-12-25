@@ -130,7 +130,7 @@
     if (!info || !info.tracks || info.start == null) return;
     const au = $('[data-audio]', ls), bar = $('[data-bar]', ls), head = $('[data-head]', ls), now = $('[data-lnow]', ls), btn = $('[data-play]', ls);
     const nm = (t) => t.t.replace(/\.[a-z0-9]+$/i, '');
-    const [A, B] = info.tracks, NAMES = { bassswap: 'Bass swap', xfilter: 'Filtri incrociati', eqblend: 'EQ a tre bande', vocalswap: 'Scambio voce', breakdown: 'Blend nel break', looproll: 'Loop out', hook: 'Parola in loop', roll: 'Beat roll', echo: 'Echo out', brake: 'Vinyl brake', tapestop: 'Tape stop', backspin: 'Backspin', scratch: 'Scratch', filter: 'Filter sweep', reverb: 'Reverb wash', slam: 'Taglio sul drop', silence: 'Pausa e drop' };
+    const [A, B] = info.tracks, NAMES = { bassswap: 'Bass swap', xfilter: 'Filtri incrociati', eqblend: 'EQ a tre bande', vocalswap: 'Scambio voce', weave: 'Incastro', breakdown: 'Blend nel break', looproll: 'Loop out', hook: 'Parola in loop', roll: 'Beat roll', echo: 'Echo out', brake: 'Vinyl brake', tapestop: 'Tape stop', backspin: 'Backspin', scratch: 'Scratch', filter: 'Filter sweep', reverb: 'Reverb wash', slam: 'Taglio sul drop', silence: 'Pausa e drop' };
     $('[data-lt]', ls).textContent = `${nm(A)} → ${nm(B)}, ${NAMES[info.style] || info.style}${info.beats ? ', ' + info.beats + ' beat insieme' : ''}.`;
     au.src = '/audio/switch.m4a';
     let dur = 0;
