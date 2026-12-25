@@ -18,7 +18,11 @@ const DIR = process.argv[2] || '/tmp/sim', OUT = process.argv[3] || '';
   await p.click('[data-lv=all]'); await p.click('th[data-sort=genre]'); await zz(100);
   const g = await p.$$eval('#libBody tr.trk td:nth-child(6)', (x) => x.map((e) => [e.textContent, !!e.querySelector('.est')])); ok('genere: dal file, se manca dal ritmo; in ordine A-Z', g.length === 3 && g[0][0] === 'Deep House' && !g[0][1] && g[1][1] && g[2][1] && g[1][0] < g[2][0], g);
   ok('i tasti della riga non coprono BPM e tonalità', await E(() => { const tr = document.querySelector('#libBody tr.trk'); return tr.querySelector('.rowact').getBoundingClientRect().right <= tr.children[3].getBoundingClientRect().left + 1; }));
-  for (const w of [1100, 1280, 1536]) { await p.setViewportSize({ width: w, height: 730 }); await zz(60); ok('Abbinati: la scritta non finisce sotto A e B a ' + w, await E(() => document.querySelector('#lvMatch span').getBoundingClientRect().right <= document.querySelector('.lvd').getBoundingClientRect().left)); }
+  for (const f of ['', 'DejaVu Sans']) {
+    const st = f && await p.addStyleTag({ content: `.side button{font-family:"${f}",Verdana!important}` });
+    for (const w of [1100, 1280, 1536]) { await p.setViewportSize({ width: w, height: 730 }); await zz(60); ok(`Abbinati: la scritta non finisce sotto A e B a ${w} ${f}`, await E(() => document.querySelector('#lvMatch span').getBoundingClientRect().right <= document.querySelector('.lvd').getBoundingClientRect().left)); }
+    if (st) await st.evaluate((e) => e.remove());
+  }
   // Automix
   await p.click('[data-tab=automix]'); ok('regolazioni raccolte e di partenza', !await p.isVisible('.am-opts') && (await p.textContent('#amSum')) === 'Automatico');
   await E(() => { document.querySelector('#amPace').value = 'club'; document.querySelector('#amAuto').click(); }); ok('la riga dice cosa è cambiato, anche se lo cambia il codice', (await p.textContent('#amSum')) === 'Parziale, Ritmo club', await p.textContent('#amSum'));

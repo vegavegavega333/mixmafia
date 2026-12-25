@@ -262,14 +262,14 @@ const Jam = (() => {
   const MAXF = 400e6, PIECE = 32768, WIN = 196608;
   // from = da dove riprendere; job = un brano: quelli chiesti in anticipo (bg) si fermano finché passa quello che serve a un deck
   async function ship(kind, meta, u, from = 0, job = null) {
-    const ch = core().bulk; if (!ch) return false; const id = ++xid; ch.bufferedAmountLowThreshold = 262144; let told = 0;
+    const ch = core().bulk; if (!ch) return false; const id = ++xid; ch.bufferedAmountLowThreshold = 65536; let told = 0;
     ch.send(JSON.stringify(Object.assign({ x: 'head', id, kind, size: u.length, from }, meta)));
     for (let o = from; o < u.length; o += PIECE) {
       while (job && job.bg && !job.dead && [...out.values()].some((j) => !j.bg && !j.prep)) { const t = performance.now(); if (t - told > 2000) { told = t; send('soon', { k: meta.k }); } await new Promise((r) => setTimeout(r, 80)); }
       // mai più di 192 KB in viaggio: chi riceve conferma man mano. Spinto a raffica il canale perde pacchetti e si ferma per secondi
       while (job && job.w && !job.dead && o - job.ak > WIN && ch.readyState === 'open') await new Promise((r) => { const t = setTimeout(r, 500); job.wake = () => { clearTimeout(t); r(); }; });
       if (job && job.dead) return false;
-      if (ch.bufferedAmount > 1048576) await new Promise((r) => { const f = () => { ch.removeEventListener('bufferedamountlow', f); ch.removeEventListener('close', f); r(); }; ch.addEventListener('bufferedamountlow', f); ch.addEventListener('close', f); });
+      if (ch.bufferedAmount > 131072) await new Promise((r) => { const f = () => { ch.removeEventListener('bufferedamountlow', f); ch.removeEventListener('close', f); r(); }; ch.addEventListener('bufferedamountlow', f); ch.addEventListener('close', f); });
       if (ch.readyState !== 'open') return false;
       const p = u.subarray(o, o + PIECE), b = new Uint8Array(p.length + 4); new DataView(b.buffer).setUint32(0, id); b.set(p, 4); ch.send(b);
     }
@@ -473,7 +473,7 @@ const Jam = (() => {
     const r0 = O.rate; if (p.far || p.R <= 0 || Math.abs(p.rO - r0) < 1e-4) return O.timeAtPos(O.posOfBeat(p.m));
     let t = tPrep; for (let k = 1; k <= p.R; k++) t += O.a.beatLen / (r0 + (p.rO - r0) * k / p.R); return t;
   }
-  const NUMS = ['m', 'L', 'R', 'inBeat', 'land', 'rO', 'mult', 'oBpm', 'iBpm', 'diff', 'drop'], FLAGS = ['cont', 'ib', 'liked'];
+  const NUMS = ['m', 'L', 'R', 'inBeat', 'land', 'rO', 'mult', 'oBpm', 'iBpm', 'diff', 'drop', 'keyS'], FLAGS = ['cont', 'ib', 'liked', 'share'];
   // true = il socio è pronto a partire allo stesso istante, si può eseguire
   function ready(O, p, tPrep, now) {
     const left = tPrep - now; if (!both()) { lost(); return false; }

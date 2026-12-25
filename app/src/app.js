@@ -277,6 +277,11 @@ class Channel {
     this.autoHi = c.createBiquadFilter(); this.autoHi.type = 'highshelf'; this.autoHi.frequency.value = 3200;
     this.autoHP = c.createBiquadFilter(); this.autoHP.type = 'highpass'; this.autoHP.frequency.value = 10;
     this.autoLP = c.createBiquadFilter(); this.autoLP.type = 'lowpass'; this.autoLP.frequency.value = 22000;
+    // tre fasce che i due brani si dividono durante uno switch (Automix.share): corpo, presenza, brillantezza. A riposo sono trasparenti
+    this.shBody = c.createBiquadFilter(); this.shBody.type = 'peaking'; this.shBody.frequency.value = 330; this.shBody.Q.value = 0.8;
+    this.shMid = c.createBiquadFilter(); this.shMid.type = 'peaking'; this.shMid.frequency.value = 1500; this.shMid.Q.value = 0.6;
+    this.shHi = c.createBiquadFilter(); this.shHi.type = 'highshelf'; this.shHi.frequency.value = 4500;
+    this.shares = [this.shBody.gain, this.shMid.gain, this.shHi.gain];
     this.autoGain = c.createGain();
     // echo a tempo (usato dall'automix e dal pulsante ECHO): la coda resta anche quando il canale si spegne
     this.echoSend = c.createGain(); this.echoSend.gain.value = 0;
@@ -291,7 +296,7 @@ class Channel {
     this.fader = c.createGain(); this.xf = c.createGain();
     this.an = c.createAnalyser(); this.an.fftSize = 1024;
     this.input.connect(this.low); this.low.connect(this.mid); this.mid.connect(this.hi); this.hi.connect(this.lp); this.lp.connect(this.hp);
-    this.hp.connect(this.autoLow); this.autoLow.connect(this.autoMid); this.autoMid.connect(this.autoHi); this.autoHi.connect(this.autoHP); this.autoHP.connect(this.autoLP); this.autoLP.connect(this.autoGain);
+    this.hp.connect(this.autoLow); this.autoLow.connect(this.autoMid); this.autoMid.connect(this.autoHi); this.autoHi.connect(this.shBody); this.shBody.connect(this.shMid); this.shMid.connect(this.shHi); this.shHi.connect(this.autoHP); this.autoHP.connect(this.autoLP); this.autoLP.connect(this.autoGain);
     this.autoLP.connect(this.echoSend); this.echoSend.connect(this.echoDelay); this.echoDelay.connect(this.echoTone); this.echoTone.connect(this.echoFb); this.echoFb.connect(this.echoDelay); this.echoTone.connect(this.fader);
     this.autoLP.connect(this.revSend); this.revSend.connect(this.rev); this.rev.connect(this.revWet); this.revWet.connect(this.fader);
     this.fxIn.connect(this.fxHP); this.fxHP.connect(this.fader);
@@ -333,6 +338,7 @@ class Channel {
     for (const p of [this.autoGain.gain, this.autoLow.gain, this.autoMid.gain, this.autoHi.gain, this.autoHP.frequency, this.autoLP.frequency, this.echoSend.gain, this.revSend.gain, this.gate.gain, this.autoHP.Q, this.echoFb.gain]) p.cancelScheduledValues(now);
     this.gate.gain.setValueAtTime(1, now); this.autoHP.Q.setValueAtTime(1, now); this.echoFb.gain.setValueAtTime(this.manualEcho ? 0.45 : 0.5, now);
     this.autoMid.gain.setValueAtTime(0, now); this.autoHi.gain.setValueAtTime(0, now);
+    for (const p of this.shares) { const v = p.value; p.cancelScheduledValues(now); p.setValueAtTime(live ? v : 0, now); if (live) p.linearRampToValueAtTime(0, now + 0.25); }
     this.revSend.gain.setValueAtTime(0, now); this.fxIn.gain.cancelScheduledValues(now); this.fxIn.gain.setValueAtTime(1, now); this.fxHP.frequency.cancelScheduledValues(now); this.fxHP.frequency.setValueAtTime(10, now);
     this.autoGain.gain.setValueAtTime(1, now); this.autoLow.gain.setValueAtTime(0, now); this.autoHP.frequency.setValueAtTime(10, now); this.autoLP.frequency.setValueAtTime(22000, now);
     if (!this.manualEcho) this.echoSend.gain.setValueAtTime(0, now);
@@ -348,6 +354,8 @@ class Channel {
     if (when == null) { this.stemV = v; this.stemI = i; for (const [p] of ps) p.cancelScheduledValues(now); }
     for (const [p, x] of ps) p.setTargetAtTime(x, Math.max(now, when || 0), 0.015);
   }
+  // la voce sale o scende piano da t0 a t1, senza scalini udibili
+  fadeVoice(from, to, t0, t1) { const n = 12; for (let k = 1; k <= n; k++) this.setStems(from + (to - from) * k / n, 1, t0 + (t1 - t0) * (k - 1) / n); }
   setEcho(on, beatSec) {
     const now = ctx.currentTime; this.manualEcho = on;
     this.echoDelay.delayTime.setValueAtTime(clamp(beatSec * 0.75, 0.05, 3.9), now); this.echoFb.gain.setValueAtTime(0.45, now);
@@ -2004,7 +2012,8 @@ const Automix = {
   autoLen(o) {
     const short = o.bl && o.bl * 16 < 8.5 ? 24 : 16; // sopra i 113 BPM 16 beat passano in un attimo: 24, circa 10 secondi
     if (o.diff > 0.1) return short;
-    let K = SetMemory.len() || (o.pace === 'club' && o.keyS >= 0.8 ? 64 : 32);
+    const mine = SetMemory.len(); // 64 beat insieme solo in house e techno: con rap e reggaeton diventa confusione
+    let K = mine ? Math.min(mine, o.pace === 'club' ? 64 : 32) : o.pace === 'club' && o.keyS >= 0.8 ? 64 : 32;
     if (o.keyS < 0.4) K = Math.min(K, short);
     // intro corta: da 8 beat in su si ripete in loop fino ad arrivare a 32, più corta di così ci si ferma a 16
     if (o.intro < K) K = o.intro >= 32 ? Math.floor(o.intro / 16) * 16 : o.intro >= 8 ? Math.min(K, 32) : Math.min(K, short);
@@ -2485,7 +2494,7 @@ const Automix = {
       else {
         const len = [32, 16, 8, 4].find(x => x <= D && L % x === 0);
         if (len) { inBeat = drop - len; loopIn = { from: inBeat, len, wraps: L / len - 1 }; }
-        else { inBeat = drop; L = Math.max(4, Math.round(L / 4) * 4); loopIn = { from: drop, len: 4, wraps: L / 4 }; }
+        else { inBeat = drop; L = Math.max(4, Math.round(L / 4) * 4); const n = L >= 16 && L % 8 === 0 ? 8 : 4; loopIn = { from: drop, len: n, wraps: L / n }; } // un giro di 8 beat stanca meno di quattro da 4
       }
     }
     const oBeats = (n) => n * b.beatLen * rO / a.beatLen; // beat del vecchio che passano in n beat del nuovo
@@ -2587,7 +2596,7 @@ const Automix = {
       if (ent === 'intro') where += ' · intro fusa';
     }
     return { m, L, R, E: 0, genre, hook, inBeat, land, loopIn, far, cont: !!cont,
-      rO, mult: t.mult, oBpm, iBpm: b.bpm, diff, style, kind: f.kind, where, keyLabel: kr.label, mode, sel, liked: !!again, wait: !!wait, ib: ent === 'intro' && !loopIn, pace, drop };
+      rO, mult: t.mult, oBpm, iBpm: b.bpm, diff, style, kind: f.kind, where, keyLabel: kr.label, mode, sel, keyS: kr.s, share: !again || !!again.share, liked: !!again, wait: !!wait, ib: ent === 'intro' && !loopIn, pace, drop };
   },
   mixNow() {
     if (!this.on) { toast('Avvia prima l\'Automix'); return; }
@@ -2664,6 +2673,7 @@ const Automix = {
     let loopExit = 0;
     I.loop = null;
     const weave = p.style === 'weave' ? this.weaveSide(O, I, p) : null; if (p.style === 'weave' && !weave) p.style = 'bassswap';
+    if (p.style === 'vocalswap' && !p.far && Stems.ready(O) && !this.sings(O, O.posAt(tB(Math.floor(L / 8) * 4)), O.posAt(tB(L)))) p.style = 'bassswap';
     if (p.style === 'vocalswap' || weave === 'old') this.swapBed(I, p);
     if (p.loopIn) { const q = p.loopIn; I.loop = I.loopAt(I.posOfBeat(q.from), q.len); loopExit = tB(q.wraps * q.len) + 0.03; }
     { const pos = I.posOfBeat(p.inBeat); I.play(tS + Math.max(0, -pos), Math.max(0, pos)); }
@@ -2683,20 +2693,21 @@ const Automix = {
     ci.autoLow.gain.setValueAtTime(-40, Math.max(now, tB(swapK) - 0.012)); ci.autoLow.gain.linearRampToValueAtTime(0, tB(swapK) + 0.015);
     // il vecchio è sempre fuori un attimo prima del drop: i due brani pieni non si sovrappongono mai
     // con 16 beat o più è già muto due beat prima, così il drop resta tutto del nuovo
-    const kEnd = L >= 16 ? L - 2 : L - 1, g = co.autoGain.gain, out = (k0, k1, shape) => { const a = tB(k0), z = Math.min(tB(k1), tB(Math.max(kEnd, k0 + 1)), tD - 0.008); g.setValueAtTime(1, a); g.setValueCurveAtTime(curve(1, 0, shape || 'cos'), a + 0.001, z - a - 0.002); };
+    const kEnd = L >= 16 ? L - 2 : L - 1, g = co.autoGain.gain, out = (k0, k1, shape) => { const a = tB(k0), z = Math.min(tB(k1), tB(Math.max(kEnd, k0 + 1)), tD - 0.008); g.setValueAtTime(1, a); g.setValueCurveAtTime(curve(1, 0, shape || 'cos').map(y => Math.pow(Math.max(0, y), 1.5)), a + 0.001, z - a - 0.002); }; // l'ultimo pezzo della sfumata è dolce: non si sente il punto in cui finisce
     const lowOut = (k, w) => lin(co.autoLow.gain, 0, tB(k) - 0.03, -40, tB(k) + (w || 0.008));
     if (p.kind === 'blend' && !p.far) lowOut(swapK >= L ? L - 0.05 : swapK);
     let style = p.style;
-    const base = { clash: guard, lift, hand, O, I, p, tPrep, tS, tB, tD, L, u, bO, now, curve, lin, exp, g, out, lowOut, swapK, co, ci, tail: 0 };
+    const base = { half: this.breath(O, I, p, tB, L), clash: guard, lift, hand, O, I, p, tPrep, tS, tB, tD, L, u, bO, now, curve, lin, exp, g, out, lowOut, swapK, co, ci, tail: 0 };
     if (style === 'vocalswap' && !this.vocalSwap(base)) { style = p.style = 'bassswap'; }
     if (weave) this.weaveOut(base, weave);
     if (style === 'hook' && !this.hookOut(base)) style = p.style = 'echo';
     if (p.far) this.farExit(base, style);
     else if (style !== 'vocalswap' && style !== 'hook' && !weave) { this.voiceGuard(base, guard); this.exitWith(base, style); }
+    if (p.share && !weave) this.share(base, p.style);
     this.lastStyle = p.style; I._amFrom = p.land;
     // brani dal vivo: il vecchio segue il tempo del nuovo, ma non mentre frena
     const lockEnd = ['brake', 'tapestop'].includes(style) ? tB(L - 4) - 0.1 : tD;
-    this.trans = { O, I, hook: base.hook, tPrep, tStart: tS, tEnd: tD + 0.03, L, ib: !!p.ib, bd: u, style: p.style, kind: p.kind, oBpm: p.oBpm, iBpm: p.iBpm, tail: base.tail, mult: p.mult, loopExit, lockEnd, lock: !p.far && !!(O.a.beatTimes || I.a.beatTimes) };
+    this.trans = { O, I, shared: base.shared, hook: base.hook, tPrep, tStart: tS, tEnd: tD + 0.03, L, ib: !!p.ib, bd: u, style: p.style, kind: p.kind, oBpm: p.oBpm, iBpm: p.iBpm, tail: base.tail, mult: p.mult, loopExit, lockEnd, lock: !p.far && !!(O.a.beatTimes || I.a.beatTimes) };
     this.trans.sw = I._sw = { a: { key: O.track.key, title: O.track.title, id: O.track.id, deck: O.id }, b: { key: I.track.key, title: I.track.title, id: I.track.id, deck: I.id }, how: Votes.how(O, I, p) };
     this.plan = null;
   },
@@ -2768,14 +2779,67 @@ const Automix = {
     const vI1 = Stems.voiceIn(I, i0, p.loopIn ? i1 : im), vI2 = Stems.voiceIn(I, im, i1);
     return vO1 == null || vI1 == null ? null : { c1: vO1 > 0.25 && vI1 > 0.25, c2: vO2 > 0.25 && vI2 > 0.25 };
   },
+  // il beat, attorno a metà passaggio, dove il vecchio prende fiato (o canta meno): lì le voci e le fasce si danno il cambio
+  breath(O, I, p, tB, L) {
+    const h = L / 2; if (L < 8 || O.remote || I.remote) return h;
+    const sung = (k) => Stems.voiceIn(O, O.posAt(tB(k)) + 0.01, O.posAt(tB(k + 1)) - 0.01) || 0, r = Math.min(4, L / 4); let best = h, bc = Infinity;
+    for (let k = h - r; k <= h + r; k++) { const c = Math.min(sung(k - 1), sung(k)) + sung(k) * 0.5 + Math.abs(k - h) * 0.04 + (k % 4 ? 0.05 : 0); if (c < bc - 1e-6) { bc = c; best = k; } }
+    return best;
+  },
+  // energia di un brano nelle tre fasce di Channel.shares tra due punti (secondi). voice: false = senza la voce, 'only' = solo la voce
+  bands(d, p0, p1, voice) {
+    const B = d.buffer, sr = B.sampleRate, l = B.getChannelData(0), r = B.getChannelData(1), v = B._voice && voice !== undefined ? B.getChannelData(2) : null, v2 = v && B.getChannelData(3);
+    const a = Math.max(0, Math.floor(p0 * sr)), z = Math.min(B.length, Math.floor(p1 * sr)), c = (f) => 1 - Math.exp(-2 * Math.PI * f / sr), k1 = c(180), k2 = c(650), k3 = c(4000), E = [0, 0, 0], N = 4096; let n = 0;
+    // un blocco ogni quattro: basta per un livello medio e non si vede sulla grafica
+    for (let s = a; s < z; s += N * 4) { let x1 = 0, x2 = 0, x3 = 0; for (let i = s, e = Math.min(z, s + N); i < e; i++) {
+      const w = v ? (v[i] + v2[i]) / 2 : 0, y = voice === 'only' ? w : (l[i] + r[i]) / 2 - w; x1 += k1 * (y - x1); x2 += k2 * (y - x2); x3 += k3 * (y - x3);
+      const b = x2 - x1, m = x3 - x2, h = y - x3; E[0] += b * b; E[1] += m * m; E[2] += h * h; n++;
+    } }
+    return E.map(e => Math.sqrt(e / (n || 1)));
+  },
+  // la voce tra p0 e p1 si sente davvero? Se restasse sola una voce quasi muta, il vecchio sparirebbe di colpo
+  sings(d, p0, p1) { const v = this.bands(d, p0, p1, 'only'), a = this.bands(d, p0, p1); return Math.hypot(v[0], v[1]) > 0.18 * Math.hypot(a[0], a[1]); },
+  // Chi tiene quale fascia, e quanto si ritira l'altro (dB, da 0 in giù), dati i livelli dei due brani. lead = chi guida: 'O' il vecchio, 'I' il nuovo.
+  // La presenza va a chi canta; chi non guida tiene comunque la fascia dove è più forte, così si sentono tutti e due e nessuno copre l'altro
+  split(eO, eI, lead, singer, keyS) {
+    const db = eO.map((o, b) => 20 * Math.log10((eI[b] + 1e-6) / (o + 1e-6))), s = lead === 'O' ? 1 : -1, other = lead === 'O' ? 'I' : 'O', own = [lead, lead, lead]; // db * s = quanto l'altro sta sopra chi guida
+    if (singer) own[1] = singer;
+    if (!singer || singer === lead) { const b = (singer ? [0, 2] : [0, 1, 2]).reduce((x, k) => db[k] * s > db[x] * s ? k : x); if (db[b] * s > (lead === 'O' ? -8 : -3)) own[b] = other; } // troppo debole: non vale svuotare chi guida
+    const O = [0, 0, 0], I = [0, 0, 0], stona = keyS < 0.4 ? 1.35 : 1;
+    // più l'altro è forte lì dove non è a casa sua, più si ritira; se è già molto sotto non serve toccarlo
+    [10, 7, 8].forEach((max, b) => { const over = own[b] === 'O' ? db[b] : -db[b], g = -max * (b < 2 ? stona : 1) * clamp(1 + over / 8, 0, 1); if (own[b] === 'O') I[b] = g; else O[b] = g; });
+    if (lead === 'O') own.forEach((w, b) => { if (w === 'I') I[b] = 2; }); // il nuovo si fa notare dove il posto è suo
+    return { own, O, I };
+  },
+  // I due brani sovrapposti si dividono le frequenze: prima metà guida il vecchio, poi il nuovo. Tutto si muove in qualche beat, mai di colpo,
+  // e prima del drop il nuovo è di nuovo intero. I bassi non passano di qui: hanno già un padrone solo
+  share(x, style) {
+    const { O, I, p, tB, L, co, ci, lin, now, half, clash } = x; if (L < 8 || !O.buffer || !I.buffer) return;
+    const at = (d, a, b) => [d.posAt(tB(a)), d.posAt(tB(b))], li = p.loopIn, iPos = (a, b) => li ? [I.posOfBeat(li.from), I.posOfBeat(li.from + li.len)] : [I.posOfBeat(p.inBeat + a), I.posOfBeat(p.inBeat + b)];
+    // a BPM lontani il vecchio gira sulle ultime battute sentite
+    const oPos = (a, b) => p.far && !p.cont ? [O.posOfBeat(p.m - 8), O.posOfBeat(p.m)] : at(O, a, b), swap = style === 'vocalswap', sung = (d, q) => (Stems.voiceIn(d, q[0], q[1]) || 0) > 0.25;
+    const parts = [[0, half], [half, L - 1]].map(([a, b], i) => {
+      // uno dei due suona sul PC del socio: il suo audio qui non c'è, i due PC usano la stessa divisione fissa
+      if (O.remote || I.remote) return i ? this.split([0.7, 1, 0.7], [1, 1, 1], 'I', null, p.keyS) : this.split([1, 1, 1], [0.7, 0.7, 1], 'O', null, p.keyS);
+      const qo = oPos(a, b), qi = iPos(a, b), noI = swap || (i === 0 && clash && clash.c1), noO = i === 1 && clash && clash.c2;
+      const vO = !noO && sung(O, qo) || (i === 1 && (swap || style === 'hook')), vI = !noI && sung(I, qi), lead = i ? 'I' : 'O';
+      const eO = this.bands(O, qo[0], qo[1], swap && i ? 'only' : noO ? false : undefined), eI = this.bands(I, qi[0], qi[1], noI ? false : undefined).map(e => e * x.lift);
+      return this.split(eO, eI, lead, vO && vI ? lead : vO ? 'O' : vI ? 'I' : null, p.keyS == null ? 1 : p.keyS);
+    });
+    const w = Math.min(2, L / 16), [a, b] = parts;
+    co.shares.forEach((g, k) => { lin(g, 0, tB(0), a.O[k], tB(w * 2)); lin(g, a.O[k], tB(half - w), b.O[k], tB(half + w)); });
+    ci.shares.forEach((g, k) => { g.setValueAtTime(a.I[k], now); lin(g, a.I[k], tB(half - w), b.I[k], tB(half + w)); lin(g, b.I[k], tB(L - 1.5 - w / 2), 0, tB(L - 1)); });
+    x.shared = parts.map(q => q.own.join('')).join(' ');
+  },
   // le due voci non si coprono: finché canta il vecchio, quella del nuovo sta sotto; da metà passaggio il contrario
   voiceGuard(x, clash) {
-    const { tB, L, co, ci, lin, now } = x; if (L < 8) return;
-    const h = L / 2;
+    const { tB, L, co, ci, lin, now, half } = x; if (L < 8) return;
+    const h = L / 2, w = Math.min(2, L / 8);
     if (clash) {
       if (!clash.c1 && !clash.c2) return;
-      if (clash.c1) { ci.setStems(0.15, 1); ci.setStems(1, 1, tB(h) - 0.03); }
-      if (clash.c2) co.setStems(0.1, 1, tB(h) - 0.03);
+      // il passaggio di voce cade dove il vecchio prende fiato, e una sfuma mentre l'altra sale: nessuna parola tagliata
+      if (clash.c1) { ci.setStems(0.15, 1); ci.fadeVoice(0.15, 1, tB(half - w / 2), tB(half + w)); }
+      if (clash.c2) co.fadeVoice(1, 0.1, tB(half - w), tB(half + w / 2));
       this._stemsRestore = [co, ci]; return;
     }
     // voci non ancora separate: si abbassano i medi, dove sta la voce
@@ -2789,7 +2853,8 @@ const Automix = {
     const h = Math.floor(L / 8) * 4, v = Stems.voiceIn(O, O.posAt(tB(h)), O.posAt(tB(L)));
     if (v == null || v < 0.2) return false;
     ci.setStems(0, 1); ci.setStems(1, 1, tB(L) - 0.03);
-    co.setStems(1, 0, tB(h) - 0.02); // resta solo la voce del vecchio
+    // resta solo la voce del vecchio: la sua musica si ritira nella battuta prima, i bassi si scambiano sull'1
+    for (let k = 1; k <= 8; k++) co.setStems(1, 1 - k / 8, tB(h - 2 + k / 4) - 0.02);
     // la base passa al nuovo: con la base del vecchio spenta i bassi del nuovo entrano qui
     ci.autoLow.gain.cancelScheduledValues(x.now); ci.autoLow.gain.setValueAtTime(-40, x.now); lin(ci.autoLow.gain, -40, tB(h) - 0.012, 0, tB(h) + 0.015);
     co.autoLow.gain.cancelScheduledValues(x.now); co.autoLow.gain.setValueAtTime(0, x.now); x.p.swapK = h;
@@ -2807,7 +2872,7 @@ const Automix = {
     // sotto la voce del nuovo il vecchio deve avere davvero dei bassi
     const lb = O.a.lowBeats; let low = 0, n = 0; if (lb) for (let k = Math.max(0, Math.round(p.m)); k < Math.min(lb.length, p.m + L); k++) { low += lb[k] >= 120 ? 1 : 0; n++; }
     if (vI >= 0.3 && n && low / n >= 0.6 && vI >= vO * 0.7) return 'new';
-    return vO >= 0.3 ? 'old' : null;
+    return vO >= 0.3 && this.sings(O, o0 + h * bl, o0 + (L - 2) * bl) ? 'old' : null;
   },
   // da solo parte circa una volta su quattro, dove le tonalità vanno d'accordo e qualcuno canta
   weaveFits(O, I, q) {
@@ -2900,7 +2965,7 @@ const Automix = {
         // gli ultimi giri si sciolgono in un'eco a tempo invece di spegnersi di colpo
         this.loops(x, fs, seq, last(fs)); const w = Math.min(4, F / 2);
         delay(); co.echoFb.gain.setValueAtTime(0.5, now); send(co.echoSend.gain, L - w - 1, L - 2, 0.6, L - 1); x.tail = 3;
-        lowOut(fs + F / 2); exp(co.autoHP.frequency, 10, tB(fs), 1100, tD); out(L - w, L); break;
+        lowOut(fs + F / 2); exp(co.autoHP.frequency, 10, tB(fs), 1100, tD); out(L - F / 2, L); break;
       }
       case 'roll': {
         const R = Math.min(8, L / 2), seq = R >= 8 ? [[1, 4], [0.5, 4], [0.25, 8]] : [[1, 1], [0.5, 2], [0.25, 4]], k0 = L - R;
@@ -2921,7 +2986,8 @@ const Automix = {
       case 'backspin': {
         const E = 2, t0 = tB(L - E); lowOut(L - E); exp(co.autoHP.frequency, 10, tB(h), 160, t0);
         lin(co.gate.gain, 1, t0 - 0.004, 0, t0 + 0.002);
-        const s = this.piece(co, this.reversed(O, O.posAt(t0), 3.5), t0, 0, 3, tD - 0.01); s.playbackRate.setValueAtTime(3, t0); s.playbackRate.exponentialRampToValueAtTime(0.25, tD); cut(); break;
+        const s = this.piece(co, this.reversed(O, O.posAt(t0), 3.5), t0, 0, 3, tD - 0.01); s.playbackRate.setValueAtTime(3, t0); s.playbackRate.exponentialRampToValueAtTime(0.25, tD);
+        if (p.share) { delay(); send(co.echoSend.gain, L - 2, L - 1, 0.3, L - 0.6); x.tail = 3; } cut(); break;
       }
       case 'scratch': {
         // 8 beat di scratch a tempo: prima alternati al brano, poi fitti, sempre col nuovo sotto
@@ -2934,7 +3000,9 @@ const Automix = {
             const t = a + q * dur, s = q % 2 ? this.piece(co, rb, t, 0, 0.01, t + dur) : this.piece(co, O.buffer, t, P, 0.01, t + dur);
             const c = new Float32Array(32), top = 2.2 * seg / dur / 1.27; for (let k = 0; k < 32; k++) c[k] = 0.05 + Math.min(3, top * 0.8) * Math.sin(Math.PI * k / 31); s.playbackRate.setValueCurveAtTime(c, t, dur * 0.98);
           }
-        }); cut(); break;
+        });
+        // gli ultimi due beat calano e cadono in un'eco, invece di sparire di colpo
+        delay(); send(co.echoSend.gain, L - 3, L - 1, 0.35, L - 0.6); x.tail = 3; lin(g, 1, tB(L - 2), 0.4, tB(L - 0.3)); g.linearRampToValueAtTime(0, tD - 0.006); break;
       }
       case 'slam': {
         // il vecchio perde i bassi nelle ultime 1-2 battute, si svuota piano e il nuovo entra pieno sul drop
