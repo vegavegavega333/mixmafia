@@ -6,10 +6,11 @@ const MIDI_ACTIONS = [
   ['fader', 'Volume canale'], ['trim', 'Gain'], ['hi', 'EQ alti'], ['mid', 'EQ medi'], ['low', 'EQ bassi'], ['filter', 'Filtro'],
   ['hot1', 'Hot cue 1'], ['hot2', 'Hot cue 2'], ['hot3', 'Hot cue 3'], ['hot4', 'Hot cue 4'], ['loop', 'Loop acceso/spento'], ['loopsel', 'Rotella: lunghezza del loop'], ['load', 'Carica brano selezionato'],
   ['touch', 'Piatto: tocco (scratch)'], ['fxsel', 'Rotella: scegli effetto'], ['fxok', 'Rotella premuta: conferma effetto'], ['fxon', 'Effetto on/off'], ['fxamt', 'Quantità effetto'],
-  ['rollsel', 'Rotella: scegli roll'], ['roll', 'Roll (tieni premuto)'], ['loopoff', 'Esci dal loop'], ['brake', 'Stop vinile (tasto o manopola)'], ['bpmback', 'BPM originale piano piano'], ['keylock', 'Blocca la tonalità'],
-  ['jumpb', 'Salta indietro di 4 beat'], ['jumpf', 'Salta avanti di 4 beat'], ['bendm', 'Rallenta finché tieni premuto'], ['bendp', 'Accelera finché tieni premuto'], ['vinyl', 'Vinile: il tocco fa lo scratch'], ['fxbeat', 'Rotella: tempo dell\'effetto']
+  ['rollsel', 'Rotella: scegli roll'], ['roll', 'Roll (tieni premuto)'], ['loopoff', 'Esci dal loop, o chiudilo (LOOP OUT)'], ['brake', 'Stop vinile (tasto o manopola)'], ['bpmback', 'BPM originale piano piano'], ['keylock', 'Blocca la tonalità'],
+  ['jumpb', 'Salta indietro di 4 beat'], ['jumpf', 'Salta avanti di 4 beat'], ['bendm', 'Rallenta finché tieni premuto'], ['bendp', 'Accelera finché tieni premuto'], ['vinyl', 'Vinile: il tocco fa lo scratch'], ['fxbeat', 'Rotella: tempo dell\'effetto'],
+  ['loopin', 'Inizio del loop (LOOP IN)'], ['censor', 'Al contrario finché tieni premuto (CENSOR)'], ['skipb', 'Torna all\'inizio del brano'], ['skipf', 'Carica il brano dopo in elenco'], ['shift', 'Shift: col pad cancella l\'hot cue']
 ];
-const MIDI_GLOBAL = [['xf', 'Crossfader'], ['automix', 'Avvia/ferma Automix'], ['mixnow', 'Mixa ora'], ['fxswitch', 'Switch con effetto'], ['browse', 'Rotella: scorri i brani'], ['loadfree', 'Carica sul deck libero'], ['listprev', 'Playlist precedente'], ['listnext', 'Playlist successiva']];
+const MIDI_GLOBAL = [['xf', 'Crossfader'], ['automix', 'Avvia/ferma Automix'], ['mixnow', 'Mixa ora'], ['fxswitch', 'Switch con effetto'], ['browse', 'Rotella: scorri i brani'], ['loadfree', 'Carica sul deck libero'], ['listprev', 'Playlist precedente'], ['listnext', 'Playlist successiva'], ['view', 'Ingrandisci la libreria']];
 const MIDI_ENC = new Set(['fxsel', 'rollsel', 'loopsel', 'fxbeat', 'browse']); // rotelle senza fine corsa
 // la cuffia sta insieme: i tasti dei due deck e le due manopole (sulle console CUE/MIX e PHONES LEVEL)
 const MIDI_PHONES = [['pfl', 'Ascolta deck A', 'A'], ['pfl', 'Ascolta deck B', 'B'], ['hpvol', 'Volume cuffia'], ['hpmix', 'Bilanciamento deck / master']];
@@ -30,10 +31,10 @@ const MIDI_PADS = { cue: 56, loop: 12, roll: 35 };
 // di Prime 4 e Prime GO coincidono con le mappature provate su quelle console. Da confermare sulla Prime 2 vera.
 // Quinto elemento: hi = numero del primo byte (qui il secondo non è +32), on/off = valori delle luci (1 = fioca).
 const MIDI_PRIME2 = (() => {
-  const dim = { off: 1 }, m = [[0x9F, 1, 'load', 'A', dim], [0x9F, 2, 'load', 'B', dim], [0x9F, 3, 'listprev'], [0x9F, 4, 'listnext'], [0xBF, 5, 'browse'], [0x9F, 6, 'loadfree'], [0xBF, 12, 'hpmix'], [0xBF, 13, 'hpvol'], [0xBF, 14, 'xf']];
+  const dim = { off: 1 }, m = [[0x9F, 1, 'load', 'A', dim], [0x9F, 2, 'load', 'B', dim], [0x9F, 3, 'listprev'], [0x9F, 4, 'listnext'], [0xBF, 5, 'browse'], [0x9F, 6, 'loadfree'], [0x9F, 7, 'view'], [0xBF, 12, 'hpmix'], [0xBF, 13, 'hpvol'], [0xBF, 14, 'xf']];
   ['A', 'B'].forEach((d, i) => {
     const n = 0x92 + i, c = 0xB2 + i, xn = 0x90 + i, xc = 0xB0 + i, fn = 0x94 + i, fc = 0xB4 + i;
-    m.push([n, 8, 'sync', d, dim], [n, 9, 'cue', d, dim], [n, 10, 'play', d, dim], [n, 6, 'jumpb', d], [n, 7, 'jumpf', d], [n, 29, 'bendm', d], [n, 30, 'bendp', d],
+    m.push([n, 8, 'sync', d, dim], [n, 9, 'cue', d, dim], [n, 10, 'play', d, dim], [n, 6, 'jumpb', d], [n, 7, 'jumpf', d], [n, 1, 'censor', d], [n, 4, 'skipb', d], [n, 5, 'skipf', d], [n, 28, 'shift', d, dim], [n, 37, 'loopin', d, dim], [n, 29, 'bendm', d], [n, 30, 'bendp', d],
       [n, 34, 'keylock', d, dim], [n, 35, 'vinyl', d, dim], [n, 38, 'loopoff', d], [n, 39, 'loop', d, dim], [c, 32, 'loopsel', d], [c, 37, 'brake', d],
       [n, 33, 'touch', d], [c, 0x4D, 'jog', d, { seq: 1000 }], [c, 0x1F, 'rate', d, { fine: true }], [c, 0x4B, 'rateLsb', d, { hi: 0x1F }],
       [xc, 3, 'trim', d], [xc, 4, 'hi', d], [xc, 6, 'mid', d], [xc, 8, 'low', d], [xc, 11, 'filter', d], [xc, 14, 'fader', d], [xn, 13, 'pfl', d, dim],
@@ -41,13 +42,15 @@ const MIDI_PRIME2 = (() => {
     ['cue', 'loop', 'roll'].forEach((k, j) => m.push([n, 11 + j, 'pads', d, { mode: k, on: MIDI_PADS[k], off: 21 }]));
     for (let k = 0; k < 8; k++) m.push([n, 15 + k, 'pad', d, { i: k }]);
   });
-  return { name: 'Denon DJ Prime 2', audio: { name: 'Prime 2', re: /prime[\s_-]*2(?![\d.])|jc16/i, mix: true }, match: [], re: /(^|[^a-z0-9])prime[\s_-]*2(?![\d.])|jc16/i, map: m };
+  // livelli dei canali: CC 10 sui canali del mixer, undici gradini con le soglie in dB scritte nelle assegnazioni della console
+  const vu = { A: 0xB0, B: 0xB1, cc: 10, db: [-34, -31, -27, -22, -21, -19, -15, -9.5, -4.9, 0, 15], v: [14, 27, 40, 53, 66, 79, 92, 105, 117, 127, 127] };
+  return { name: 'Denon DJ Prime 2', vu, audio: { name: 'Prime 2', re: /prime[\s_-]*2(?![\d.])|jc16/i, mix: true }, match: [], re: /(^|[^a-z0-9])prime[\s_-]*2(?![\d.])|jc16/i, map: m };
 })();
 MIDI_PRESETS.push(MIDI_PRIME2);
 const Midi = {
   guide: null, cap: null,
   soft: true, lights: true, ctl: new Map(), rels: new Map(), ledT: null,
-  access: null, turn: {}, calib: null, inputs: new Map(), maps: new Map(), seen: new Map(), pad: { A: 'cue', B: 'cue' }, vinyl: { A: true, B: true }, learn: null, msb: new Map(), invertPitch: false, last: '',
+  access: null, turn: {}, calib: null, inputs: new Map(), maps: new Map(), seen: new Map(), pad: { A: 'cue', B: 'cue' }, vinyl: { A: true, B: true }, shift: { A: false, B: false }, learn: null, msb: new Map(), invertPitch: false, last: '',
   supported() { return !!navigator.requestMIDIAccess; },
   // la pagina è dentro un riquadro che non permette il MIDI (es. anteprima/link condiviso)?
   blockedHere() {
@@ -121,7 +124,7 @@ const Midi = {
     // uscita con lo stesso nome: serve per le luci
     const outs = [...(this.access.outputs ? this.access.outputs.values() : [])].filter(o => o.state !== 'disconnected');
     for (const i of this.inputs.values()) { i.noteMap = null; const o = outs.find(x => x.name === i.name) || outs.find(x => this.port(x.name) === this.port(i.name)) || null; if (o !== i.out) { i.out = o; i.led.clear(); } }
-    clearInterval(this.ledT); this.ledT = [...this.inputs.values()].some(i => i.out) ? setInterval(() => this.leds(), 60) : null;
+    clearInterval(this.ledT); this.ledT = [...this.inputs.values()].some(i => i.out) ? setInterval(() => { this.leds(); this.meters(); }, 60) : null;
     this.renderPanel();
   },
   // Windows chiama le porte in più "MIDIIN2 (nome)" in entrata e "MIDIOUT2 (nome)" in uscita: sono la stessa
@@ -146,6 +149,8 @@ const Midi = {
       case 'sync': return !!d.syncOn;
       case 'keylock': return Keylock.on[d.id];
       case 'loop': return !!d.loop;
+      case 'loopin': return !!d._in && d._in.a === d.a && !d.loop;
+      case 'shift': return this.shift[d.id];
       case 'pfl': return Phones.cue[d.id];
       case 'hot1': case 'hot2': case 'hot3': case 'hot4': return d.hot[+a.slice(3) - 1] != null;
       case 'automix': return !!Automix.on;
@@ -163,6 +168,16 @@ const Midi = {
         const x = !this.lights || off ? 0 : typeof v === 'number' ? v : v ? m.on || 127 : m.off || 0; if ((i.led.get(k) || 0) === x) continue;
         i.led.set(k, x); i.echo.set(k, { v: x, t: performance.now() });
         try { i.out.send([k >> 8, k & 255, x]); } catch (e) { }
+      }
+    }
+  },
+  // la barra dei livelli sulla console segue quella a schermo
+  meters() {
+    for (const i of this.inputs.values()) {
+      const u = i.preset && i.preset.vu; if (!u || !i.out || !i.heard) continue; i.vu = i.vu || {};
+      for (const id of ['A', 'B']) {
+        const x = Levels.S[id].db, n = !this.lights || !decks[id].playing || x == null ? 0 : u.db.filter((t) => x >= t).length, v = n ? u.v[n - 1] : 0; if ((i.vu[id] || 0) === v) continue;
+        i.vu[id] = v; try { i.out.send([u[id], u.cc, v]); } catch (e) { }
       }
     }
   },
@@ -188,7 +203,7 @@ const Midi = {
   letGo(info) { for (const [k, m] of info.held) { info.held.delete(k); try { this.release(m.a, m.d); } catch (e) { console.warn('Console, rilascio:', e); } } },
   release(a, d) {
     if (a === 'touch') Hands.scratchEnd(d); else if (a === 'roll') Hands.roll(d, false); else if (a === 'fxon') Hands.fxUp(d);
-    else if (a === 'bendm' || a === 'bendp') this.bend(d, 0); else if (a === 'pad') this.padOff(d);
+    else if (a === 'censor') Hands.censor(d, false); else if (a === 'shift') this.shift[d.id] = false; else if (a === 'bendm' || a === 'bendp') this.bend(d, 0); else if (a === 'pad') this.padOff(d);
     else if (a === 'cue' && d._midiCueHeld) { d._midiCueHeld = false; if (d.playing) d.pause(); d.pausedPos = d.cue; updateDeckUI(d); }
   },
   onMsg(info, data) {
@@ -238,10 +253,12 @@ const Midi = {
     if (m.seq) return this.jogSeq(info, m, d, v, st, no);
     if (a === 'jog') return this.jog(d, this.rel(v, info.name + '|' + st + '|' + no), info);
     // comandi da tenere premuti: serve anche il rilascio
-    if (a === 'touch' || a === 'roll' || a === 'fxon' || a === 'cue' || a === 'bendm' || a === 'bendp' || a === 'pad') { const k = st * 256 + no; if (v > 0) info.held.set(k, { a, d }); else info.held.delete(k); }
+    if (a === 'touch' || a === 'roll' || a === 'fxon' || a === 'cue' || a === 'bendm' || a === 'bendp' || a === 'pad' || a === 'censor' || a === 'shift') { const k = st * 256 + no; if (v > 0) info.held.set(k, { a, d }); else info.held.delete(k); }
     if (a === 'touch') { if (v > 0 && !this.vinyl[d.id]) return; if (v > 0) Hands.scratchStart(d); else Hands.scratchEnd(d); return; }
     if (a === 'roll') return Hands.roll(d, v > 0);
     if (a === 'fxon') return v > 0 ? Hands.fxDown(d) : Hands.fxUp(d);
+    if (a === 'censor') return Hands.censor(d, v > 0);
+    if (a === 'shift') { this.shift[d.id] = v > 0; return; }
     if (a === 'bendm' || a === 'bendp') return this.bend(d, v > 0 ? (a === 'bendp' ? 1 : -1) : 0);
     if (a === 'pad') return this.padHit(d, m.i, v > 0);
     if (a === 'browse' || a === 'fxbeat') {
@@ -264,7 +281,7 @@ const Midi = {
         if (d.buffer && !d.playing && Math.abs(d.pausedPos - d.cue) < 0.02) { d.play(null, d.cue); d._midiCueHeld = true; } else d.cueBtn();
         break;
       case 'sync': d.syncBtn(); break;
-      case 'hot1': case 'hot2': case 'hot3': case 'hot4': d.hotCue(+a.slice(3) - 1, false); break;
+      case 'hot1': case 'hot2': case 'hot3': case 'hot4': { const i = +a.slice(3) - 1; if (!this.shift[d.id] || d.hot[i] != null) d.hotCue(i, this.shift[d.id]); break; }
       case 'loop': Hands.loopBtn(d); updateDeckUI(d); break;
       case 'pfl': Phones.toggle(d.id, null, null, true); break;
       case 'fxok': FxPop.confirm(d); break;
@@ -279,7 +296,11 @@ const Midi = {
       case 'automix': Automix.toggle(); break;
       case 'mixnow': Automix.mixNow(); break;
       case 'fxswitch': Automix.fxSwitch(Automix.fxChoice); break;
-      case 'loopoff': if (v > 0) Hands.loopOff(d); break;
+      case 'loopoff': Hands.loopOut(d); break;
+      case 'loopin': Hands.loopIn(d); break;
+      case 'skipb': this.toStart(d); break;
+      case 'skipf': this.loadNext(d); break;
+      case 'view': { const b = $('#viewSeg button:not(.on)'); if (b) b.click(); break; }
       case 'bpmback': if (v > 0) Hands.bpmBack(d); break;
       case 'keylock': Keylock.toggle(d); break;
       case 'brake': Hands.brakeStep(d); break;
@@ -296,7 +317,7 @@ const Midi = {
   padHit(d, i, on) {
     const k = this.pad[d.id];
     if (!on) { if (d._midiPad === i) this.padOff(d); return; }
-    if (k === 'cue') { if (i < 4) d.hotCue(i, false); return; }
+    if (k === 'cue') { if (i < 4 && (!this.shift[d.id] || d.hot[i] != null)) d.hotCue(i, this.shift[d.id]); return; }
     if (k === 'roll') { if (!HAND_ROLLS[i]) return; d._midiPad = i; Hands.setRoll(d, i); return Hands.roll(d, true); }
     if (!HAND_LOOPS[i] || (d.loop && d.loop.beats === HAND_LOOPS[i][0])) return Hands.loopOff(d);
     const was = !!d.loop; Hands.setLoopLen(d, i); if (!was) Hands.loopBtn(d);
@@ -305,11 +326,24 @@ const Midi = {
   browse(n) {
     const L = LibRows.arr; if (!L.length) return;
     const i = L.indexOf(lib.sel), j = i < 0 ? 0 : clamp(i + n, 0, L.length - 1), t = L[j], box = $('#lib'); if (i === j) return;
-    lib.sel = t; let tr = $(`#libBody tr[data-id="${t.id}"]`);
-    if (!tr) { box.scrollTop = Math.max(0, j * LibRows.h - box.clientHeight / 2); LibRows.scroll(); tr = $(`#libBody tr[data-id="${t.id}"]`); }
+    const long = !!LibRows.up && LibRows.hh > 0, top = box.scrollTop, find = () => $(`#libBody tr[data-id="${t.id}"]`); // si legge prima di toccare la pagina
+    lib.sel = t; let tr = find();
+    if (!tr) { box.scrollTop = Math.max(0, j * LibRows.h - LibRows.view() / 2); LibRows.scroll(); tr = find(); }
+    else if (long) { // righe tutte alte uguali: la posizione si calcola, senza rimisurare la tabella a ogni scatto
+      const y = j * LibRows.h, room = LibRows.view() - LibRows.hh - LibRows.h; if (y < top) box.scrollTop = y; else if (y > top + room) box.scrollTop = y - room;
+    }
     for (const x of $$('#libBody tr.sel')) markRow(x);
-    if (tr) { markRow(tr); const r = tr.getBoundingClientRect(), b = box.getBoundingClientRect(), hd = 34; if (r.top < b.top + hd) box.scrollTop -= b.top + hd - r.top; else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom; }
+    if (tr) { markRow(tr); if (!long) { const r = tr.getBoundingClientRect(), b = box.getBoundingClientRect(), hd = 34; if (r.top < b.top + hd) box.scrollTop -= b.top + hd - r.top; else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom; } }
     clearTimeout(this._selT); this._selT = setTimeout(() => { if (lib.sel === t) selectTrack(t); }, 140);
+  },
+  // TRACK SKIP: indietro torna all'inizio, avanti carica il brano dopo nell'elenco aperto. Mai mentre il pubblico sente quel deck
+  toStart(d) {
+    if (!d.buffer) return; if (Guard.on && Guard.onAir(d)) return toast(`Il deck ${d.id} è in onda: mettilo in pausa per tornare all'inizio`);
+    if (d.playing) d.seek(0); else { d.pausedPos = 0; updateDeckUI(d); }
+  },
+  loadNext(d) {
+    const L = LibRows.arr, i = L.indexOf(d.track), t = i < 0 ? lib.sel : L[i + 1]; if (!t) return toast(i < 0 ? 'Seleziona un brano in libreria' : 'Era l\'ultimo brano dell\'elenco');
+    d.load(t);
   },
   loadFree() {
     const { A, B } = decks, t = lib.sel; if (!t) return toast('Seleziona un brano in libreria');
@@ -318,7 +352,7 @@ const Midi = {
   },
   list(k) {
     const V = $$('#sideNav [data-lv]').filter(b => b.offsetParent), i = V.findIndex(b => b.dataset.lv === (lib.view || 'all')), b = V[clamp(i + k, 0, V.length - 1)];
-    if (b && b.dataset.lv !== lib.view) { setLibView(b.dataset.lv); b.scrollIntoView({ block: 'nearest' }); $('#lib').scrollTop = 0; }
+    if (b && b.dataset.lv !== lib.view) { $('#lib').scrollTop = 0; setLibView(b.dataset.lv); requestAnimationFrame(() => { const x = $('#sideNav [data-lv].on'); if (x) x.scrollIntoView({ block: 'nearest' }); }); }
   },
   // Secondo byte (14 bit) di un controllo senza preset o imparato: numero = primo byte + 32. Vale solo se arriva sempre
   // attaccato al primo, così una manopola qualunque con quel numero non viene scambiata per lui.
