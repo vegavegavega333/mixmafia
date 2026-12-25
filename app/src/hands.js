@@ -480,28 +480,40 @@ const Hands = {
   setBrake(d, v) { const h = this.S[d.id]; h.brake = Math.round(clamp(v, 0, 6) * 10) / 10; if (h.brake < 0.2) h.brake = 0; this.uiDeck(d); this.save(); },
   brakeStep(d) { const v = this.S[d.id].brake; const n = BRAKE_STEPS.find(x => x > v + 0.05); this.setBrake(d, n == null ? 0 : n); },
 
-  // ---- ritorno al BPM originale: arriva a velocità normale un beat prima del prossimo drop ----
-  nextDrop(d) {
-    const a = d.a, cur = d.beatOf(d.pos), k = SongFx.drop(a, cur + 8, cur + 96); if (k != null) return { beat: k, drop: true };
-    const o = a.phraseOffset || 0; return { beat: o + Math.ceil((cur + 16 - o) / 32) * 32, drop: false };
+  // ---- ritorno al BPM originale: pochi secondi, sempre finito prima del drop e mai dentro ----
+  // quanto dura: 2 beat per ogni 1% di differenza, da 4 a 16. Più svelto si sentirebbe la tonalità che scivola
+  backLen(r) { return clamp(Math.ceil(Math.abs(r - 1) * 50 - 0.01) * 4, 4, 16); },
+  // parte subito se c'è posto prima del prossimo drop, anche stringendo fino alla metà; se no aspetta che il drop sia passato
+  backPlan(d) {
+    const a = d.a, cur = d.beatOf(d.pos), len = this.backLen(d.rate); if (d.loop) return { len };
+    // il drop dura finché reggono i bassi, 32 beat al massimo
+    const end = (k) => { const hi = SongFx.lowAt(a, k) || 1; let e = k + 8; while (e < k + 32 && e < a.nBeats && [0, 1, 2, 3].reduce((s, j) => s + SongFx.lowAt(a, e + j) / 4, 0) > hi * 0.5) e += 4; return e; };
+    for (let k = SongFx.drop(a, cur - 32, cur); k != null; k = SongFx.drop(a, k + 4, cur)) if (cur < end(k) - 0.1) return { len, wait: end(k) };
+    const k = SongFx.drop(a, cur, cur + len + 2); if (k == null) return { len };
+    const room = k - 1 - cur; return room >= len ? { len } : room >= Math.max(2, len / 2) ? { len: room } : { len, wait: end(k) };
   },
   bpmBack(d) {
     if (!d.a) return; if (d._back) { this.backStop(d); return; } if (this.busy(d)) return;
     if (Math.abs(d.rate - 1) < 0.0005) { toast('È già al suo BPM originale'); return; }
     if (!d.playing) { d.syncOn = false; d.rateNow = 1; d.setRate(1); updateDeckUI(d); return; }
     if (d.other._back) this.backStop(d.other);
-    const n = this.nextDrop(d), o = d.other, b0 = d.beatOf(d.pos), mult = o.playing && o.a ? bestTempoRatio(d.effBpm(), o.a.bpm) : null;
+    const p = this.backPlan(d); d.syncOn = false; d._back = { last: d.rateNow, timer: setInterval(() => this.backTick(d), 40) };
+    if (p.wait != null) d._back.wait = p.wait; else this.backGo(d, p.len);
+    toast(`BPM originale (${d.a.bpm.toFixed(1)}) ${p.wait != null ? 'subito dopo il drop' : 'tra ' + Math.max(1, Math.round(p.len * d.a.beatLen / d.rate)) + ' s'}`); updateDeckUI(d);
+  },
+  backGo(d, len) {
+    const b = d._back, o = d.other, mult = o.playing && o.a ? bestTempoRatio(d.effBpm(), o.a.bpm) : null;
     // se l'altro deck sta suonando a tempo, lo accompagna: i due restano insieme
     const pair = mult && Math.abs(mult.r / o.rate - 1) < 0.004;
-    d.syncOn = false;
-    d._back = { b0, b1: Math.max(b0 + 4, n.beat - 1), r0: d.rate, last: d.rateNow, o: pair ? { d: o, r0: o.rate } : null, drop: n.drop, timer: setInterval(() => this.backTick(d), 40) };
-    toast(`BPM originale (${d.a.bpm.toFixed(1)}) entro ${n.drop ? 'il prossimo drop' : 'la fine della frase'}`); updateDeckUI(d);
+    Object.assign(b, { wait: null, len, n: 0, t: ctx.currentTime, r0: d.rate, o: pair ? { d: o, r0: o.rate } : null });
   },
   backSet(d, r) { if (d._jogBase) d._jogBase = r; else if (d._nudgeBase) d._nudgeBase = r; else { d.rateNow = r; d.setRate(r, ctx.currentTime + 0.01); } },
   backTick(d) {
     const b = d._back; if (!b) return; if (d.scr || d._brk) return;
     const tr = Automix.trans; if (!d.playing || !d.a || (tr && (tr.O === d || tr.I === d)) || (!d._jogBase && !d._nudgeBase && Math.abs(d.rateNow - b.last) > 1e-6)) return this.backStop(d);
-    const x = clamp((d.beatOf(d.pos) - b.b0) / (b.b1 - b.b0), 0, 1), k = 0.5 - 0.5 * Math.cos(Math.PI * x), r = x >= 1 ? 1 : b.r0 + (1 - b.r0) * k;
+    if (b.wait != null) { const p = d.loop || d.beatOf(d.pos) >= b.wait - 0.05 || d.beatOf(d.pos) < b.wait - 80 ? this.backPlan(d) : null; if (p && p.wait == null) this.backGo(d, p.len); else if (p) b.wait = p.wait; return; }
+    const now = ctx.currentTime; b.n += (now - b.t) * d.rate / d.a.beatLen; b.t = now; // beat suonati davvero: vale anche dentro un loop
+    const x = clamp(b.n / b.len, 0, 1), k = 0.5 - 0.5 * Math.cos(Math.PI * x), r = x >= 1 ? 1 : b.r0 + (1 - b.r0) * k;
     this.backSet(d, r); b.last = d._jogBase || d._nudgeBase ? b.last : r; if (d._jogBase || d._nudgeBase) d.rateNow = b.last;
     if (b.o && b.o.d.playing) this.backSet(b.o.d, b.o.r0 * r / b.r0);
     b.x = x; if (x >= 1) { this.backStop(d); updateDeckUI(d); }

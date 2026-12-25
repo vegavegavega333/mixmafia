@@ -47,14 +47,17 @@ const { chromium } = require('playwright'), path = require('path');
   // --- frenata ---
   const br = await p.evaluate(async () => { A.setRate(1.03); A.rateNow = 1.03; H.setBrake(A, 1); const q = A.pos, t = performance.now(); A.toggle(); await wait(500); const mid = A.rate, still = A.playing; while (A.playing) await wait(5); const el = performance.now() - t; const d = A.pos - q; A.toggle(); await wait(60); const back = A.rate; A.toggle(); await wait(200); A.toggle(); await wait(50); const res = A.rate, pl = A.playing; H.setBrake(A, 0); A.toggle(); const inst = !A.playing; return { el, d, mid, still, back, res, pl, inst }; });
   ok('frenata di 1 s, poi pausa; velocità ripristinata', br.still && br.mid < 0.7 && br.el > 950 && br.el < 1200 && Math.abs(br.d - 0.5) < 0.05 && Math.abs(br.back - 1.03) < 1e-6, br); ok('play durante la frenata = riparte; a 0 pausa immediata', br.pl && Math.abs(br.res - 1.03) < 1e-6 && br.inst);
-  // --- BPM originale, con l'altro deck in sync ---
+  // --- BPM originale: pochi secondi, finito prima del drop, mai dentro; l'altro deck in sync lo segue ---
   const bk = await p.evaluate(async () => {
-    A.setRate(1.04); A.rateNow = 1.04; A.play(null, A.posOfBeat(A.a.introEnd - 14)); A.play(null, A.posOfBeat(H.nextDrop(A).beat - 14)); /* 14 beat prima del drop trovato, dovunque sia */ B.play(null, 20); B.sync(); await wait(200);
-    const ph = () => { const t = __dj.ctx.currentTime, x = A.beatOf(A.posAt(t)) - B.beatOf(B.posAt(t)) * __dj.bestTempoRatio(A.a.bpm, B.a.bpm).mult; return x - Math.round(x); };
-    const f0 = ph(), n = H.nextDrop(A); H.bpmBack(A); let mx = 0, last = A.rate; const t0 = performance.now(); while (A._back && performance.now() - t0 < 15000) { await wait(50); mx = Math.max(mx, Math.abs(A.rate - last)); last = A.rate; }
-    await wait(60); return { drop: n, intro: A.a.introEnd, beat: A.beatOf(A.pos), rate: A.rate, step: mx, f0, f1: ph() };
+    const S = __dj.SongFx, dr = S.drop(A.a, 16, 400), ph = () => { const t = __dj.ctx.currentTime, x = A.beatOf(A.posAt(t)) - B.beatOf(B.posAt(t)) * __dj.bestTempoRatio(A.a.bpm, B.a.bpm).mult; return x - Math.round(x); };
+    const at = (k, r = 1.04) => { H.backStop(A); A.exitLoop(); A.setRate(r); A.rateNow = r; A.play(null, A.posOfBeat(k)); }, go = async () => { const t0 = performance.now(); let mx = 0, last = A.rate; H.bpmBack(A); while (A._back && performance.now() - t0 < 12000) { await wait(20); mx = Math.max(mx, Math.abs(A.rate - last)); last = A.rate; } const el = performance.now() - t0; await wait(40); return { s: +(el / 1000).toFixed(1), left: +(dr - A.beatOf(A.pos)).toFixed(2), rate: A.rate, step: +mx.toFixed(5) }; };
+    at(dr - 14); B.play(null, 20); B.sync(); await wait(200); const f0 = ph(), far = await go(); await wait(60); const f1 = ph(); B.pause();
+    at(dr - 6.5); await wait(60); const near = await go();
+    at(dr - 2); await wait(60); H.bpmBack(A); const w = A._back.wait; await wait(2200); const inDrop = { rate: A.rate, beat: A.beatOf(A.pos) - dr }; A.play(null, A.posOfBeat(dr + 5)); await wait(150); const still = A.rate; A.play(null, A.posOfBeat(w - 0.5)); const t0 = performance.now(); while (A._back && performance.now() - t0 < 9000) await wait(20); await wait(40); const after = { w: w - dr, end: A.beatOf(A.pos) - w, rate: A.rate };
+    at(dr - 14); A.setLoop(2); await wait(60); const loop = await go(); A.exitLoop(); return { far, near, inDrop, still, after, loop, f0, f1 };
   });
-  ok('BPM originale raggiunto prima del drop', bk.drop.drop && bk.rate === 1 && bk.beat < bk.drop.beat && bk.beat > bk.drop.beat - 2, bk); ok('salita graduale e altro deck ancora a tempo', bk.step < 0.003 && Math.abs(bk.f1 - bk.f0) < 0.01);
+  ok('BPM originale: in pochi secondi, finito prima del drop', bk.far.rate === 1 && bk.far.s < 5 && bk.far.left > 1 && bk.near.rate === 1 && bk.near.left > 0.5, bk); ok('BPM originale: se il drop è addosso aspetta che passi', bk.inDrop.rate === 1.04 && bk.inDrop.beat > 0 && bk.still === 1.04 && bk.after.w >= 8 && bk.after.rate === 1 && bk.after.end < 10); ok('BPM originale: anche dentro un loop', bk.loop.rate === 1 && bk.loop.s < 5);
+  ok('salita graduale e altro deck ancora a tempo', bk.far.step < 0.003 && bk.near.step < 0.004 && Math.abs(bk.f1 - bk.f0) < 0.01);
   // --- effetti ---
   const fx = await p.evaluate(async () => { B.pause(); A.buffer = sine; A.play(null, 30); const f = H.S.A.fx, out = []; for (let i = 0; i < 16; i++) { H.setFx(A, i); f.amt = 0.8; f.start(); await wait(250); recStart(); await wait(350); const x = recEnd(); f.stop(); out.push([f.sel, x.max, x.jump]); await wait(60); } await wait(300); recStart(); await wait(150); return { out }; });
   ok('ogni effetto suona senza saturare', fx.out.every(x => x[1] > 0.08 && x[1] < 1.6), fx.out);
