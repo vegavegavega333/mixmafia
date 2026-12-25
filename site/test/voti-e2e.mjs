@@ -70,7 +70,7 @@ ok('con la situazione di ogni voto', rows(U1).every((x) => Object.values(x.vote.
 asked = []; await cast(p, 'a1|1|9', 'b1|1|9', 'echo', 0); ok('un voto tolto sparisce dal server, e si manda solo quello', await until(() => rows(U1).length === 13) && asked.length === 1 && asked[0].votes.length === 1, asked);
 down = true; await cast(p, 'n1|1|9', 'n2|1|9', 'reverb', 1); await sleep(4600); down = false; ok('senza rete il voto resta sul PC', rows(U1).length === 13 && await p.evaluate(() => __dj.Votes.of('n1|1|9', 'n2|1|9', 'reverb')) === 1);
 await p.reload(); await p.waitForFunction(() => window.__dj); ok('alla riapertura si recupera, senza richiedere', await until(() => rows(U1).length === 14) && !await p.$('.vs-note'));
-await p.click('#settingsBtn'); await p.click('.st-nav button[data-sec=account]'); await sleep(500); if (SHOT) { await p.locator('#stVoteOn').evaluate((e) => e.closest('.st-row').scrollIntoView({ block: 'end' })); await p.screenshot({ path: SHOT + '/impostazioni.png' }); }
+await p.click('#settingsBtn'); await p.click('.st-nav button[data-sec=fx]'); await sleep(500); if (SHOT) { await p.locator('#stVoteOn').evaluate((e) => e.closest('.st-row').scrollIntoView({ block: 'end' })); await p.screenshot({ path: SHOT + '/impostazioni.png' }); }
 const t1 = await p.evaluate(() => [document.querySelector('#stVotes').textContent, document.querySelector('#stLearn').closest('.st-row').textContent]); ok('Impostazioni: quanti voti e cosa piace', t1[0] === '14 voti' && /14 voti/.test(t1[1]) && /Ti piacciono: Echo out, EQ a tre bande/.test(t1[1]), t1);
 
 // ---------- altro computer, altra persona ----------
