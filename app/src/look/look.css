@@ -456,5 +456,7 @@ header #quantize{padding:0;width:38px;justify-content:center}header #quantize sp
 /* Abbinati, Già suonati: il titolo sta dove sta quello delle playlist */
 .panel .bar #libViewLabel{order:0;flex:none;font-family:var(--num);font-stretch:80%;font-size:18px;font-weight:750;color:var(--text);white-space:nowrap}
 .panel .bar input[type=search]{order:2}
-@container lato (max-width:200px){#lvMatch{padding-right:2px;gap:7px}}
-#lvMatch i{font-style:normal}.phone #lvMatch>svg,.phone #lvMatch i{display:none}
+#lvMatch i{font-style:normal}
+/* colonna stretta: "Abbinati" e i tasti A e B, così la scritta ci sta con qualsiasi carattere di sistema */
+@container lato (max-width:200px){#lvMatch{padding-right:2px;gap:7px}#lvMatch i{display:none}}
+.phone .lv-match{gap:2px}.phone .side .lv-match .lvd+.lvd{margin:0 0 0 2px}.phone .side #lvMatch{padding:6px 0 6px 7px;font-size:13px}.phone #lvMatch>svg,.phone #lvMatch i{display:none}

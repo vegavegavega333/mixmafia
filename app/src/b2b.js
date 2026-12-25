@@ -159,12 +159,21 @@ const B2B = (() => {
     if (!C) return;
     keepSync();
     if (!partner) return;
+    tell();
+    if (S.role === 'host') autoPlayed();
+  }
+  function tell(now) {
     const direct = C.direct(partner.id), T = Date.now();
     const st = { A: deckInfo(decks.A), B: deckInfo(decks.B), am: Jam.amInfo() }, q = (x) => x && [x.k, x.play, x.air, x.rate, x.cue, x.hot, x.loop, x.sync, x.range, x.kl, x.st > 0];
     const s2 = JSON.stringify([q(st.A), q(st.B), st.am]);
     // diretto: 5 volte al secondo; dal server: quando cambia qualcosa e ogni 2 s (il socio fa scorrere il tempo da solo)
-    if ((direct && T - lastSent >= 190) || s2 !== sig || T - lastSent > 2000) { sig = s2; lastSent = T; st.n = ++deckN; C.send('decks', st, partner.id); }
-    if (S.role === 'host') autoPlayed();
+    if (now || (direct && T - lastSent >= 190) || s2 !== sig || T - lastSent > 2000) { sig = s2; lastSent = T; st.n = ++deckN; C.send('decks', st, partner.id); }
+  }
+  // un tasto premuto si vede subito dal socio, senza aspettare il giro (solo da PC a PC: il server ha un limite di messaggi)
+  let pushT = 0, pushed = 0;
+  function push() {
+    if (pushT || !ctx || !C || !partner || !C.direct(partner.id)) return;
+    pushT = setTimeout(() => { pushT = 0; pushed = performance.now(); if (C && partner && C.direct(partner.id)) { Jam.mirrors(); tell(true); } }, Math.max(8, 45 - (performance.now() - pushed)));
   }
 
   // ---------- il socio in tempo reale: posizione e beat stimati adesso ----------
@@ -183,7 +192,7 @@ const B2B = (() => {
     const R = rAir(); if (!R) return false;
     const t = bestTempoRatio(R.eff, d.a.bpm);
     if (Math.abs(t.r - 1) > d.range) { d.range = Math.abs(t.r - 1) > 0.16 ? 0.5 : 0.16; d.el.querySelector('.range').value = String(d.range); }
-    d.syncOn = true; d._b2b = { id: R.id, mult: t.mult };
+    d.syncOn = true; d._b2b = { id: R.id, mult: t.mult, at: now(), e: [] };
     d.rateNow = t.r;
     if (d.playing) { const when = ctx.currentTime + 0.05, p = alignTo(d, R, d.posAt(when), when); d.killSrc(); d.playing = false; d.play(when, p); }
     else d.setRate(t.r);
@@ -211,11 +220,13 @@ const B2B = (() => {
       const target = bestTempoRatio(R.eff, d.a.bpm).r;
       if (now() - lockT < 240) continue;
       lockT = now();
-      const e = phaseErr(d, R);
-      d._b2bErr = e;
-      // correzione dolce: al massimo ±0,4% per un quarto di secondo se fuori di più di 2 ms (non si sente), salto se oltre 120 ms
+      const e1 = phaseErr(d, R), E = d._b2b.e || (d._b2b.e = []); E.push(e1); if (E.length > 3) E.shift();
+      const e = Math.abs(e1) > 120 ? e1 : E.slice().sort((a, b) => a - b)[E.length >> 1]; d._b2bErr = e; // quella di mezzo: una misura storta non sposta niente
+      // correzione dolce: al massimo ±0,4% per un quarto di secondo se fuori di più di 2 ms (non si sente), salto se oltre 120 ms.
+      // Appena agganciato, se è partito storto, si spinge fino al 2% come farebbe la mano sul piatto: a tempo in un secondo invece che in dieci
+      const top = Math.abs(e) > 6 && now() - (d._b2b.at || 0) < 6000 ? 0.02 : 0.004;
       if (Math.abs(e) > 120) { const when = ctx.currentTime + 0.05; d.rateNow = target; const p = alignTo(d, R, d.posAt(when), when); d.killSrc(); d.playing = false; d.play(when, p); continue; }
-      const corr = Math.abs(e) > 2 ? clamp(-e * 0.0008, -0.004, 0.004) : 0;
+      const corr = Math.abs(e) > 2 ? clamp(-e * 0.0008, -top, top) : 0;
       d.setRate(target * (1 + corr)); d.rateNow = target;
     }
   }
@@ -223,7 +234,7 @@ const B2B = (() => {
   Deck.prototype.sync = function () { if (wantsRemote(this)) { if (syncRemote(this)) return; } this._b2b = null; return origSync.call(this); };
 
   // ---------- coda jam (chi ospita la tiene, l'altro manda le modifiche) ----------
-  function jamItem(t) { const v = linkTrack(t); return { j: S.role[0] + (jamSeq++) + '_' + Math.random().toString(36).slice(2, 6), k: t.key, title: v.title, artist: v.artist, bpm: v.bpm, key: v.key, kc: v.kc, dur: v.dur, by: me().name, byMe: null, played: false }; }
+  function jamItem(t) { const v = linkTrack(t), q = !t.a && t.pv; if (q) Object.assign(v, { bpm: +q.bpm.toFixed(1), key: q.key.camelot, kc: camColor(q.key.camelotNum), dur: q.duration }); return { j: S.role[0] + (jamSeq++) + '_' + Math.random().toString(36).slice(2, 6), k: t.key, title: v.title, artist: v.artist, bpm: v.bpm, key: v.key, kc: v.kc, dur: v.dur, by: me().name, byMe: null, played: false }; }
   function jamOp(op, who) {
     const i = jam.findIndex((x) => x.j === op.j);
     if (op.op === 'add' && op.item) {
@@ -300,56 +311,65 @@ const B2B = (() => {
 
   // ---------- interfaccia: sezione nella scheda Collega ----------
   function html() {
-    const avs = (list) => `<span class="bb-avs">${list.map((p) => Profile.avatar(p, 'sm')).join('')}</span>`;
     if (!C) return `<div class="cn-sec bb-sec">
-      <div class="hint">Suonate in due, ognuno dal suo PC: quattro deck, una coda sola e la libreria di tutti e due.</div>
-      <input id="bbCode" class="bb-code-in" placeholder="Codice della jam, es. 1234" aria-label="Codice della jam" maxlength="12" autocomplete="off" spellcheck="false" value="${escapeHtml(lastTry)}">
+      <div class="hint">Quattro deck, una coda sola e la libreria di tutti e due. Scegliete un codice: uno crea la jam, l'altro entra.</div>
+      <input id="bbCode" class="bb-code-in" placeholder="Codice, es. 1234" aria-label="Codice della jam" maxlength="12" autocomplete="off" spellcheck="false" value="${escapeHtml(lastTry)}">
       <div class="bb-row"><button class="primary" data-cn="bHost">Crea la jam</button><button data-cn="bJoin">Entra</button></div>
-      <div class="hint">Chi crea la jam inventa un codice, il socio scrive lo stesso codice e preme Entra.</div>
       ${status ? `<div class="hint warn">${escapeHtml(status)}</div>` : ''}</div>`;
     const lk = { direct: ['ok', 'Diretto'], relay: ['ok2', 'Via internet'], connecting: ['wait', 'Mi collego…'], offline: ['bad', 'Senza rete'] }[link] || ['wait', ''];
-    let h = `<div class="cn-sec bb-sec">`;
-    if (S.role === 'host') h += `<div class="bb-code"><span>Codice della jam</span><b data-cn="bCopy" role="button" tabindex="0" title="Copia">${escapeHtml(fmtCode(S.code))}</b></div>`;
-    if (!partner) {
-      h += S.role === 'host' ? `<div class="hint">Di' il codice al socio: lo scrive in <i>Collega → B2B</i> sul suo PC, preme Entra ed è dentro.</div>` : `<div class="cn-peer muted"><span class="cn-dot wait"></span><span class="grow">${escapeHtml(status || 'In attesa…')}</span></div>`;
-    } else {
-      h += `<div class="cn-peer">${avs([me(), partner])}<span class="grow">Con <b>${escapeHtml(partner.name)}</b> · <i class="cn-dot ${lk[0]}"></i> ${lk[1]}</span>${S.role === 'guest' ? '<span class="hint">tiene il tempo lui</span>' : '<span class="hint">tieni tu il tempo</span>'}</div>`;
-    }
-    const sw = (k, t) => `<label class="toggle bb-opt"><input type="checkbox" data-cn="bOpt" data-k="${k}"${Jam.opt[k] ? ' checked' : ''}><span class="sw"></span>${t}</label>`;
-    h += sw('ctl', 'Il socio può usare i miei deck') + sw('share', 'Condividi la mia libreria');
-    h += `<div class="rq-btns"><button data-cn="bLeave">Chiudi la jam</button></div></div>`;
+    // i due DJ: il posto del socio resta vuoto finché non entra, poi le foto si vengono incontro
+    if (partner && met !== partner.id) { met = partner.id; metAt = now(); } else if (!partner) met = '';
+    const el = now() - metAt, fresh = partner && el < 1200, dj = (p, c) => `<div class="bb-dj ${c}">${p ? Profile.avatar(p, 'lg') : '<i class="bb-free"></i>'}<b>${p ? escapeHtml(p.name) : 'Il socio'}</b></div>`;
+    let h = `<div class="cn-sec bb-sec"><div class="bb-duo${partner ? ' on' : ''}${fresh ? ' meet' : ''}"${fresh ? ` style="--t:${-Math.round(el)}ms"` : ''}>${dj(me(), 'me')}<div class="bb-link"><i></i><span>${partner ? `<i class="cn-dot ${lk[0]}"></i>${lk[1]}` : S.role === 'host' ? 'In attesa' : escapeHtml(status || 'In attesa…')}</span></div>${dj(partner, 'mate')}</div>`;
+    if (S.role === 'host' && !partner) h += `<button class="bb-code" data-cn="bCopy" title="Copia il codice"><b>${escapeHtml(fmtCode(S.code))}</b></button><div class="hint">Dillo al socio: lo scrive qui sul suo PC e preme Entra.</div>`;
+    const sw = (k, t) => `<label class="toggle bb-opt">${t}<input type="checkbox" data-cn="bOpt" data-k="${k}"${Jam.opt[k] ? ' checked' : ''}><span class="sw"></span></label>`;
+    h += `<div class="bb-opts">${sw('ctl', 'Il socio può usare i miei deck')}${sw('share', 'Condividi la mia libreria')}</div>`;
+    h += `<div class="bb-end">${partner && S.role === 'host' ? `<span data-cn="bCopy" role="button" tabindex="0" title="Copia il codice">Codice ${escapeHtml(fmtCode(S.code))}</span>` : ''}<button data-cn="bLeave">Chiudi la jam</button></div></div>`;
     if (partner) h += jamHtml(' id="bbJam"');
     return h;
   }
+  let met = '', metAt = -1e9;
   function jamHtml(id = '') {
     const L = jam.filter((x) => !x.played), P = jam.filter((x) => x.played);
     sugg = suggest();
     const avatarOf = (it) => Profile.avatar({ name: it.by, photo: it.by === me().name ? me().photo : partner && it.by === partner.name ? partner.photo : '' }, 'sm');
     const row = (it, i) => {
-      const t = (it.k && Jam.byKey(it.k)) || mine(it), sg = sugg && sugg.it.j === it.j, bpm = Number(it.bpm);
-      return `<div class="bb-ji${it.played ? ' done' : ''}" data-j="${escapeHtml(it.j)}">${avatarOf(it)}<div class="bb-jt"><b>${escapeHtml(it.title)}</b><span>${escapeHtml(it.artist || '')}</span></div>
+      const t = (it.k && Jam.byKey(it.k)) || mine(it), sg = sugg && sugg.it.j === it.j, bpm = Number(it.bpm), kc = safeColor(it.kc), my = it.j[0] === S.role[0];
+      return `<div class="bb-ji${it.played ? ' done' : ''} ${my ? 'me' : 'mate'}" data-j="${escapeHtml(it.j)}"><span class="bb-cv"${t ? ` data-cov="${t.id}"` : ''} title="Suona dal PC di ${escapeHtml(it.by)}">${t ? covHtml(t) : '<i class="cov none"></i>'}${avatarOf(it)}</span><div class="bb-jt"><b title="${escapeHtml(it.title)}">${escapeHtml(it.title)}</b>${t && t._pull && !it.played ? `<span class="bb-get" data-id="${t.id}">In arrivo…</span>` : `<span>${escapeHtml(it.artist || it.by)}</span>`}</div>
         ${sg ? `<button class="bb-sg" data-cn="bSug" title="Starebbe meglio ${sugg.after ? 'dopo «' + escapeHtml(sugg.after.title) + '»' : 'in cima'}: BPM e tonalità più vicini. Tocca per spostarlo."><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${sugg.to < i ? 'M12 19V5M6 11l6-6 6 6' : 'M12 5v14M6 13l6 6 6-6'}"/></svg></button>` : ''}
-        <span class="bb-jm">${Number.isFinite(bpm) && bpm > 0 ? bpm.toFixed(0) : '--'}${it.key ? ` <span class="keychip" style="background:${safeColor(it.kc)}">${escapeHtml(it.key)}</span>` : ''}</span>
-        ${it.played ? '' : t ? `<span class="bb-ja"><button data-cn="bLoad" data-d="A" data-id="${t.id}" title="Carica sul deck A">A</button><button data-cn="bLoad" data-d="B" data-id="${t.id}" title="Carica sul deck B">B</button></span>` : `<span class="bb-no" title="Lo suona ${escapeHtml(it.by)}">—</span>`}
-        ${it.played ? '' : `<button class="ghost bb-x" data-cn="bRm" title="Togli">×</button><span class="bb-h" title="Trascina per spostare"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 9h14M5 15h14"/></svg></span>`}</div>`;
+        <span class="bb-jr"><span class="bb-jm">${Number.isFinite(bpm) && bpm > 0 ? bpm.toFixed(0) : ''}${it.key ? ` <span class="keychip" style="--k:${kc}">${escapeHtml(it.key)}</span>` : ''}</span>
+        ${it.played || !t ? '' : `<span class="bb-ja"><button data-cn="bLoad" data-d="A" data-id="${t.id}" title="Carica sul deck A">A</button><button data-cn="bLoad" data-d="B" data-id="${t.id}" title="Carica sul deck B">B</button></span>`}</span>
+        ${it.played ? '' : `<button class="ghost bb-x" data-cn="bRm" title="Togli" aria-label="Togli">×</button><span class="bb-h" title="Trascina per spostare"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 9h14M5 15h14"/></svg></span>`}</div>`;
     };
-    return `<div class="cn-sec bb-jam"><div class="cn-h"><b>Coda della jam</b><span class="hint">${L.length === 1 ? '1 brano' : L.length + ' brani'}</span></div>
-      <div class="bb-jl"${id}>${L.length ? L.map(row).join('') : '<div class="hint bb-drop">Trascina qui un brano, anche dalla libreria del socio. Suona sul PC di chi lo aggiunge.</div>'}</div>
-      <div class="rq-btns"><button data-cn="bAddSel" title="Aggiunge il brano selezionato in libreria">+ Brano selezionato</button></div>
+    return `<div class="cn-sec bb-jam"><div class="cn-h"><b>Coda della jam</b><span class="hint">${!L.length ? '' : L.length === 1 ? '1 brano' : L.length + ' brani'}</span></div>
+      <div class="bb-jl"${id}>${L.length ? L.map(row).join('') : '<div class="hint bb-drop">Trascina qui un brano, anche dalla libreria del socio.</div>'}</div>
+      <div class="rq-btns"><button data-cn="bAddSel" title="Mette in coda il brano selezionato in libreria">Aggiungi il brano selezionato</button></div>
       ${P.length ? `<details class="bb-pl"><summary>Suonati (${P.length})</summary>${P.slice(-30).reverse().map(row).join('')}</details>` : ''}</div>`;
   }
   function paintJam() {
     Jam.queued();
     if (!Connect.visible()) return;
     const el = $('#tab-connect .bb-jam'); if (!el || dragging) { if (!dragging) Connect.render(); return; }
-    const tmp = document.createElement('div'); tmp.innerHTML = jamHtml(' id="bbJam"'); el.replaceWith(tmp.firstElementChild);
+    fillJam(el, ' id="bbJam"');
   }
-  function paint() { Connect.render(); }
+  // riscrive la coda: chi c'era scivola al posto nuovo, chi arriva entra. Uguale a prima = non si tocca niente
+  function fillJam(el, id = '') {
+    const h = jamHtml(id); if (el._h === h && el.isConnected) return el; const at = new Map(), vis = !!el.offsetParent && !matchMedia('(prefers-reduced-motion:reduce)').matches, open = !!el.querySelector('.bb-pl[open]');
+    if (vis) for (const r of el.querySelectorAll('.bb-jl .bb-ji')) at.set(r.dataset.j, r.offsetTop - r.parentNode.offsetTop);
+    const box = document.createElement('div'); box.innerHTML = h; const n = box.firstElementChild; n._h = h; if (open && n.querySelector('.bb-pl')) n.querySelector('.bb-pl').open = true; el.replaceWith(n); AutomixUI.covers(n);
+    if (vis) for (const r of [...n.querySelectorAll('.bb-jl .bb-ji')].slice(0, 40)) {
+      const y0 = at.get(r.dataset.j), y1 = r.offsetTop - r.parentNode.offsetTop; if (y0 === y1) continue;
+      if (y0 == null) r.animate([{ opacity: 0, transform: `translateX(${r.classList.contains('me') ? -26 : 26}px)` }, { opacity: 1, transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.16,1,.3,1)' });
+      else r.animate([{ transform: `translateY(${y0 - y1}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.34,1.45,.5,1)' });
+    }
+    return n;
+  }
+  function paint() { Connect.render(); const q = Connect.visible() && $('#tab-connect .bb-jam'); if (q) AutomixUI.covers(q); }
   // una riga per la scheda Collega
   const summary = () => (partner ? `Con ${partner.name}, ${link === 'direct' ? 'diretto' : 'via internet'}` : C ? 'In attesa del socio' : '');
   // quello che serve a jam.js
   const core = {
-    get partner() { return partner; }, get away() { return !!(C && S && !partner && (S.role === 'host' ? lastPartner && S.ptok : S.tok)); }, get role() { return S ? S.role : ''; }, get jam() { return jam; }, get link() { return link; }, me, mine, jamDo, epochOf, paintJam, jamHtml, bindDrag, get dragging() { return dragging; }, okPhoto: (s) => okPhoto(s),
+    get partner() { return partner; }, get away() { return !!(C && S && !partner && (S.role === 'host' ? lastPartner && S.ptok : S.tok)); }, get role() { return S ? S.role : ''; }, get jam() { return jam; }, get link() { return link; }, me, mine, jamDo, epochOf, push, paintJam, fillJam, bindDrag, get dragging() { return dragging; }, okPhoto: (s) => okPhoto(s),
     get direct() { return !!(C && partner && C.direct(partner.id)); }, get bulk() { return C && partner ? C.bulk(partner.id) : null; },
     send(ev, p) { if (C && partner) C.send(ev, p, partner.id); }, local: (t) => { const o = C && partner && C.clk.get(partner.id); return t - (o ? o.off : 0); },
   };
