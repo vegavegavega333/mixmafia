@@ -4,10 +4,11 @@
 // riavvio la registrazione c'è ancora. Formati: WAV 16 bit (piena qualità) oppure compatto (AAC, o Opus dove manca).
 const Rec = {
   WORKLET: `registerProcessor('mm-rec', class extends AudioWorkletProcessor {
-    constructor() { super(); this.N = Math.round(sampleRate / 2); this.b = new Int16Array(this.N * 2); this.i = 0; this.stop = false; this.port.onmessage = () => { this.stop = true; }; }
+    constructor() { super(); this.N = Math.round(sampleRate / 2); this.b = new Int16Array(this.N * 2); this.i = 0; this.stop = false; this.t0 = true; this.port.onmessage = (e) => { if (e.data === 'cut') { this.flush(); this.port.postMessage('cut'); } else this.stop = true; }; }
     flush() { const x = this.b.slice(0, this.i * 2); this.i = 0; this.port.postMessage(x.buffer, [x.buffer]); }
     process(inp) {
       if (this.stop) { this.flush(); this.port.postMessage('fine'); return false; }
+      if (this.t0) { this.t0 = false; this.port.postMessage({ t0: currentTime }); } // istante del primo campione
       const L = inp[0][0], R = inp[0][1] || L, n = L ? L.length : 128;
       for (let k = 0; k < n; k++) {
         const d = (Math.random() - Math.random()) / 32768, l = (L ? L[k] : 0) + d, r = (R ? R[k] : 0) + d;
@@ -55,7 +56,13 @@ const Rec = {
     if (!this.armed || performance.now() - this.armed > 3000) { this.armed = performance.now(); this.paint(); return; }
     return this.stop();
   },
-  async start(part) {
+  // carica l'ascoltatore una volta sola (lo usa anche Replay)
+  worklet() {
+    if (!this._wk) { this._wk = (async () => { try { await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([this.WORKLET], { type: 'text/javascript' }))); } catch (e) { await ctx.audioWorklet.addModule('data:text/javascript,' + encodeURIComponent(this.WORKLET)); } })(); this._wk.catch(() => { this._wk = null; }); }
+    return this._wk;
+  },
+  // back: la registrazione comincia dagli ultimi minuti già in memoria (Replay)
+  async start(part, back) {
     if (!requirePro('record')) return;
     audio(); resumeAudio(); this.busy = true;
     const small = this.small(), m = { id: Date.now(), start: Date.now(), at: Date.now(), part: part || 1, n: 0, bytes: 0, sr: ctx.sampleRate, wav: !small, ext: 'wav', type: 'audio/wav', saved: false };
@@ -68,17 +75,19 @@ const Rec = {
         mr.ondataavailable = (e) => e.data.size && this.push(R, e.data, e.data.size);
         R.end = () => new Promise((ok) => { mr.onstop = ok; mr.stop(); }).then(() => outBus.disconnect(dest)); mr.start(1000);
       } else {
-        if (!this._wk) this._wk = (async () => { try { await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([this.WORKLET], { type: 'text/javascript' }))); } catch (e) { await ctx.audioWorklet.addModule('data:text/javascript,' + encodeURIComponent(this.WORKLET)); } })();
-        await this._wk;
+        const f = back ? await Replay.feed((d, n) => this.push(R, d, n)) : null;
+        if (f) { m.start = Math.round(Date.now() - f.secs * 1000); R.end = f.end; } else {
+        await this.worklet();
         const n = new AudioWorkletNode(ctx, 'mm-rec', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit' });
         let fin; const done = new Promise((ok) => { fin = ok; });
         n.port.onmessage = (e) => { if (e.data === 'fine') { fin(); return; } if (e.data.byteLength) this.push(R, e.data, e.data.byteLength); };
         // se il motore audio è fermo il worklet non risponde: dopo 1,5 s si chiude con quello che c'è
         R.end = () => { n.port.postMessage(0); return Promise.race([done, new Promise((ok) => setTimeout(ok, 1500))]).then(() => { outBus.disconnect(n); n.port.onmessage = null; }); };
         outBus.connect(n);
+        }
       }
     } catch (e) { console.error(e); this._wk = null; this.busy = false; toast('Registrazione non disponibile in questo browser'); return; }
-    this.cur = R; this.busy = false; SetHistory.recStart();
+    this.cur = R; this.busy = false; SetHistory.recStart(m.start);
     this.ui = setInterval(() => this.paint(), 500); this.paint(); this.space(m);
   },
   // avvisa prima, non a metà serata
