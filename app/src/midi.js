@@ -6,7 +6,7 @@ const MIDI_ACTIONS = [
   ['fader', 'Volume canale'], ['trim', 'Gain'], ['hi', 'EQ alti'], ['mid', 'EQ medi'], ['low', 'EQ bassi'], ['filter', 'Filtro'],
   ['hot1', 'Hot cue 1'], ['hot2', 'Hot cue 2'], ['hot3', 'Hot cue 3'], ['hot4', 'Hot cue 4'], ['loop', 'Loop acceso/spento'], ['loopsel', 'Rotella: lunghezza del loop'], ['load', 'Carica brano selezionato'],
   ['touch', 'Piatto: tocco (scratch)'], ['fxsel', 'Rotella: scegli effetto'], ['fxok', 'Rotella premuta: conferma effetto'], ['fxon', 'Effetto on/off'], ['fxamt', 'Quantità effetto'],
-  ['rollsel', 'Rotella: scegli roll'], ['roll', 'Roll (tieni premuto)'], ['loopoff', 'Esci dal loop, o chiudilo (LOOP OUT)'], ['brake', 'Stop vinile (tasto o manopola)'], ['bpmback', 'BPM originale piano piano'], ['keylock', 'Blocca la tonalità'],
+  ['rollsel', 'Rotella: scegli roll'], ['roll', 'Roll (tieni premuto)'], ['loopoff', 'Esci dal loop, o chiudilo (LOOP OUT)'], ['brake', 'Stop vinile (tasto o manopola)'], ['bpmback', 'BPM originale'], ['keylock', 'Blocca la tonalità'],
   ['jumpb', 'Salta indietro di 4 beat'], ['jumpf', 'Salta avanti di 4 beat'], ['bendm', 'Rallenta finché tieni premuto'], ['bendp', 'Accelera finché tieni premuto'], ['vinyl', 'Vinile: il tocco fa lo scratch'], ['fxbeat', 'Rotella: tempo dell\'effetto'],
   ['loopin', 'Inizio del loop (LOOP IN)'], ['censor', 'Al contrario finché tieni premuto (CENSOR)'], ['skipb', 'Torna all\'inizio del brano'], ['skipf', 'Carica il brano dopo in elenco'], ['shift', 'Shift: col pad cancella l\'hot cue']
 ];

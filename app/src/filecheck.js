@@ -73,7 +73,7 @@ const FileCheck = {
     const [best, ...rest] = l; let n = 0;
     for (const t of rest) {
       if (t.usb || decks.A.track === t || decks.B.track === t) continue;
-      for (const p of Playlists.list) if (!p.dev && !p.smart && p.keys.includes(t.key)) p.keys = p.keys.includes(best.key) ? p.keys.filter((k) => k !== t.key) : p.keys.map((k) => (k === t.key ? best.key : k));
+      for (const p of Playlists.list) if (!p.dev && !p.smart && Playlists.has(p, t)) { const f = finder(); p.keys = Playlists.has(p, best) ? p.keys.filter((k) => f(k) !== t) : p.keys.map((k) => (f(k) === t ? best.key : k)); }
       if (!best.hot || !best.hot.some((h) => h != null)) if (t.hot && t.hot.some((h) => h != null) && Math.abs(gPosOfBeat(t.a, 0) - gPosOfBeat(best.a, 0)) < 0.02 && Math.abs(t.a.bpm - best.a.bpm) < 0.02) { best.hot = t.hot.slice(); saveTrackMeta(best); }
       removeTrack(t); n++;
     }

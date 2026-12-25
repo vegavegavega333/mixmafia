@@ -14,6 +14,8 @@ def wav(p,hz,secs):
         w.writeframes(b''.join(struct.pack('<h',int(20000*math.exp(-((i%int(sr*60/hz))/sr)*18)*math.sin(i*.05))) for i in range(sr*secs)))
 wav(D+'/DUE/Musica/Trap/a.wav',138,14); wav(D+'/DUE/Musica/Trap/ITA/b.wav',139,15); wav(D+'/DUE/Musica/Reggaeton/a.wav',97,16); wav(D+'/DUE/Fuori/solo due.wav',126,12)
 shutil.copy2(D+'/UNO/Musica/Reggaeton/c.wav',D+'/DUE/Musica/Reggaeton/c.wav'); shutil.copy2(D+'/UNO/Fuori/solo cartella.wav',D+'/DUE/Fuori/solo cartella.wav')
+# copiato in un altro momento: su una chiavetta la data del file cambia quasi sempre, il brano è lo stesso
+import os; s=os.stat(D+'/DUE/Musica/Reggaeton/c.wav'); os.utime(D+'/DUE/Musica/Reggaeton/c.wav',(s.st_atime,s.st_mtime+2))
 `, D]);
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] }), p = await (await b.newContext({ viewport: { width: 1440, height: 900 } })).newPage(), errs = [];
@@ -36,6 +38,8 @@ shutil.copy2(D+'/UNO/Musica/Reggaeton/c.wav',D+'/DUE/Musica/Reggaeton/c.wav'); s
   // ogni playlist trova i brani della sua chiavetta, anche con file dallo stesso nome
   const pls = (dev) => E((dev) => __dj.Playlists.list.filter(x => x.dev === dev).map(x => [x.src, x.name, __dj.Playlists.tracks(x).every(t => t.srcs.some(s => s.dev === dev)) && x.keys.every(k => !k.startsWith('rb-missing'))]), dev);
   const a = await pls('DENON'), z = await pls('DENON E'); assert(a.length > 6); assert.deepEqual(a.map(x => x[1]).sort(), z.map(x => x[1]).sort()); assert([...a, ...z].every(x => x[2]), JSON.stringify([a, z]));
+  // una mia playlist salvata con la copia di un'altra data trova il brano, e i cue restano salvati per tutte e due le copie
+  assert.deepEqual(await E(async () => { const P = __dj.Playlists, t = __dj.lib.tracks.find(t => t.name === 'c.wav'), K = t.srcs.map(s => s.key), p = P.create('Mia', [K.find(k => k !== t.key)]); return [new Set(K).size, P.tracks(p)[0] === t, P.missing(p), P.has(p, t)]; }), [2, true, 0, true]);
   console.log('ok due alberi');
   // separate: vale la chiavetta su cui si sta
   const row = (n) => p.locator(`#usbTree [data-lv="usb:${n}"]`), all = () => p.click('[data-lv=all]');

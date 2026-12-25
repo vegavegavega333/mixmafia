@@ -118,7 +118,7 @@ const Jam = (() => {
   }
   const list = () => (up ? [decks.A, decks.B, decks.C, decks.D] : [decks.A, decks.B]);
   function who() {
-    const c = core(), p = c.partner || pal, st = !c.partner ? 'Aspetto che torni…' : c.link === 'direct' ? 'Diretto' : c.link === 'relay' ? 'Via internet' : 'Riconnessione…', k = [p.name, st, (p.photo || '').length, (p.photo || '').slice(-20), c.me().name, (c.me().photo || '').slice(-20)].join(); if (k === whoK) return; whoK = k; document.body.classList.toggle('b2b-away', !c.partner);
+    const c = core(), p = c.partner || pal, st = !c.partner ? (c.away ? 'Aspetto che torni…' : 'Finisce lo switch…') : c.link === 'direct' ? 'Diretto' : c.link === 'relay' ? 'Via internet' : 'Riconnessione…', k = [p.name, st, (p.photo || '').length, (p.photo || '').slice(-20), c.me().name, (c.me().photo || '').slice(-20)].join(); if (k === whoK) return; whoK = k; document.body.classList.toggle('b2b-away', !c.partner);
     $('#jamWho').innerHTML = `${Profile.avatar(p, 'sm')}<b>${escapeHtml(p.name)}</b><span><i class="cn-dot ${!c.partner ? 'wait' : c.link === 'direct' ? 'ok' : c.link === 'relay' ? 'ok2' : 'wait'}"></i>${st}</span>`;
     for (const id of ['A', 'B', ...IDS]) { const m = IDS.includes(id), a = $('#deck' + id + ' .jd-av'); a.innerHTML = Profile.avatar(m ? p : c.me(), 'sm'); a.title = m ? 'Deck di ' + p.name : 'Il tuo deck'; }
     side();
@@ -360,8 +360,8 @@ const Jam = (() => {
     const N = opt.share ? Playlists.nodes() : []; for (const n of N) pk += n.name.length + (n.keys ? n.keys.length : 0);
     const sg = [L.length, L[0] ? L[0].id : '', at, N.length, pk, Usb.jobs, ...devs].join('|'); if (sg === libSig && (ana === libN || now < libAna)) return;
     libSig = sg; libN = ana; libT = now + 4000; libAna = now + 4000 + L.length * 3; // mentre analizza, le librerie grandi si rimandano più di rado
-    const at0 = new Map(L.map((t, i) => [t.key, i])), dv = new Map(devs.map((d, i) => [d, i + 1])); let left = 400000;
-    const tree = (n, g) => { const keys = n.smart ? Smart.keys(n) : n.keys || [], ix = []; for (const k of keys) { const i = at0.get(k); if (i != null && left-- > 0) ix.push(i); } return [n.name, ix, g < 20 ? Playlists.kids(n).map((k) => tree(k, g + 1)) : []]; };
+    const at0 = new Map(L.map((t, i) => [t, i])), find = finder(), dv = new Map(devs.map((d, i) => [d, i + 1])); let left = 400000;
+    const tree = (n, g) => { const keys = n.smart ? Smart.keys(n) : n.keys || [], ix = []; for (const k of keys) { const i = at0.get(find(k)); if (i != null && left-- > 0) ix.push(i); } return [n.name, ix, g < 20 ? Playlists.kids(n).map((k) => tree(k, g + 1)) : []]; };
     const P = []; for (const g of [...new Set(N.map((n) => Playlists.group(n)))]) { const [src, dev] = g ? g.split('|') : ['', '']; if (dev && !dv.has(dev)) continue; P.push([dv.get(dev) || 0, Playlists.SRC[src] || '', Playlists.roots(g).map((n) => tree(n, 0))]); }
     ship('lib', {}, enc.encode(JSON.stringify({ d: devs, p: P, t: L.map((t) => { const a = t.a, w = srcsOf(t).map((x) => (x.dev ? dv.get(x.dev) : 0)).filter((x) => x != null), r = [t.key, t.title, t.artist, w]; if (a) r.push(+trackBpm(t).toFixed(2), a.key.camelotNum, a.key.camelotLetter, a.key.name, a.energy, Math.round(a.duration)); return r; }) })));
   }
@@ -390,10 +390,10 @@ const Jam = (() => {
   // brani di una vista del socio; le playlist restano nel loro ordine finché non si clicca una colonna
   function tracks(v) { const n = shelf.at.get(v), L = (n ? n.items : shelf.list).slice(); if (n && lib.sort.k === 'idx') lib.pos = new Map(L.map((t, i) => [t.id, i + 1])); return L; }
   // "Tutti i brani" con ∞ acceso: i miei e i suoi, senza ripetere quelli che abbiamo tutti e due
-  const others = () => { const have = new Set(lib.tracks.map((t) => t.key)); return shelf.list.filter((t) => !have.has(t.key)); };
+  const others = () => { const f = finder(); return shelf.list.filter((t) => !f(t.key)); };
   function join(L) { const all = [...L, ...others()]; if (lib.order !== 'compat' && lib.sort.k !== 'idx') sortTracks(all, lib.sort.k, lib.sort.dir); lib.pos = new Map(all.map((t, i) => [t.id, i + 1])); return all; }
   function fuse(on) { set('join', on); side(); renderLibrary(); updateLibHeader(); toast(on ? `Librerie unite: Tutti i brani e ricerca mostrano anche i brani di ${mate()}` : 'Librerie separate: Tutti i brani e ricerca mostrano solo i tuoi'); }
-  const byKey = (k) => lib.tracks.find((t) => t.key === k) || shelf.m.get(k) || null;
+  const byKey = (k) => finder()(k) || shelf.m.get(k) || null;
   // libreria del socio di lato: il suo PC e le sue chiavette, ognuna con le sue playlist
   const PC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5h14v10H5zM2.5 19h19"/></svg>';
   function side() {
@@ -473,6 +473,24 @@ const Jam = (() => {
     const r0 = O.rate; if (p.far || p.R <= 0 || Math.abs(p.rO - r0) < 1e-4) return O.timeAtPos(O.posOfBeat(p.m));
     let t = tPrep; for (let k = 1; k <= p.R; k++) t += O.a.beatLen / (r0 + (p.rO - r0) * k / p.R); return t;
   }
+  // Orologio comune senza singhiozzi: una lettura sola può sbagliare di qualche ms, vale quella di mezzo delle ultime 7 (0,7 s)
+  let offs = [];
+  function clock() { offs.push(core().epochOf(0)); if (offs.length > 7) offs.shift(); }
+  const steady = (ct) => { const now = core().epochOf(0), L = offs.slice().sort((a, b) => a - b), m = L[L.length >> 1]; return (L.length > 2 && Math.abs(now - m) < 40 ? m : now) + ct * 1000; };
+  // Lo switch è un accordo su un istante (tr.pact), ma su un PC carico l'audio può incepparsi e da lì in poi restare indietro di 10-30 ms: le due casse
+  // si sentirebbero doppie fino alla fine. Ognuno guarda di quanto il suo deck è fuori dall'accordo e lo recupera con una spinta che non si sente (2% al massimo).
+  // Con un PC sovraccarico si arriva anche a 200 ms: lì le casse sono già un pasticcio, si recupera al 4% finché ne mancano 60. Oltre 600 è l'orologio che sbaglia
+  let grip = null;
+  function onTempo() {
+    const tr = Automix.trans, d = tr && tr.pact && !tr.far ? (tr.O.remote ? tr.I : tr.O) : null, now = ctx.currentTime;
+    if (grip && (grip.tr !== tr || !d || now > tr.lockEnd)) { const g = grip; grip = null; if (g.d.playing && g.d.rateNow === g.set) g.d.setRate(g.base); }
+    if (!d || d.remote || !d.playing || now < tr.tStart + 0.05 || now > tr.lockEnd || (tr.lock && d === tr.O)) return; // i brani dal vivo in uscita li tiene phaseLock
+    if (!grip) grip = { tr, d, base: d.rateNow, set: d.rateNow, done: 0, t: now, e: [] };
+    const g = grip; if (g.off) return; if (d.rateNow !== g.set) { g.off = true; return; } // il DJ lo sta spingendo a mano: comanda lui
+    g.done += (now - g.t) * (g.set / g.base - 1) * 1000; g.t = now;
+    const e = steady(tr.tStart) - tr.pact - g.done, off = Math.abs(e), top = off > 60 ? 0.04 : 0.02, push = off > 2 && off < 600 ? clamp(e / 800, -top, top) : 0, to = g.base * (1 + push); tr.err = e;
+    if (Math.abs(to - g.set) > 1e-5) { d.setRate(to); g.set = d.rateNow; }
+  }
   const NUMS = ['m', 'L', 'R', 'inBeat', 'land', 'rO', 'mult', 'oBpm', 'iBpm', 'diff', 'drop', 'keyS'], FLAGS = ['cont', 'ib', 'liked', 'share'];
   // true = il socio è pronto a partire allo stesso istante, si può eseguire
   function ready(O, p, tPrep, now) {
@@ -483,7 +501,7 @@ const Jam = (() => {
     if (!p.sent) {
       const o = { far: p.far ? 1 : 0, style: p.style, kind: p.kind, genre: p.genre, pace: p.pace }; for (const k of NUMS) o[k] = p[k]; for (const k of FLAGS) o[k] = p[k] ? 1 : 0; if (p.loopIn) o.loopIn = [p.loopIn.from, p.loopIn.len, p.loopIn.wraps];
       p.hand = p.far ? null : SetMemory.hand(); if (p.hand) o.hand = [p.hand.inn, p.hand.out, p.hand.bass, p.hand.n];
-      p.tsAt = tS; p.t0 = p.t0 || now; p.sent = ++mixN; sent = { p, O, n: p.sent }; send('amMix', { n: p.sent, d: SIDE[Automix.cross.id], k: Automix.cross.k, at: core().epochOf(tS), p: o, lv: Automix.heard(O, p.m - 32, p.m + 16) }); return false;
+      p.tsAt = tS; p.t0 = p.t0 || now; p.sent = ++mixN; sent = { p, O, n: p.sent }; send('amMix', { n: p.sent, d: SIDE[Automix.cross.id], k: Automix.cross.k, at: (p.pact = steady(tS)), p: o, lv: Automix.heard(O, p.m - 32, p.m + 16) }); return false;
     }
     if (!p.ok) { if (now - p.t0 > 3 || left < 0.12) lost(); return false; }
     if (left < 2.5) { sent = null; return true; } return false;
@@ -496,8 +514,8 @@ const Jam = (() => {
     if (!(p.L >= 1 && p.L <= 128 && p.rO > 0.2 && p.rO < 5)) return;
     if (Array.isArray(x.loopIn)) p.loopIn = { from: num(x.loopIn[0], 0, 20000, 0), len: num(x.loopIn[1], 1, 64, 8), wraps: num(x.loopIn[2], 1, 64, 1) };
     p.hand = Array.isArray(x.hand) ? { inn: num(x.hand[0], 0, 1, null), out: num(x.hand[1], 0, 1, null), bass: num(x.hand[2], 0, 1, null), n: num(x.hand[3], 0, 1000, 0) } : null; p.oLv = num(q.lv, 0, 1, 0);
-    const now = ctx.currentTime, tS = p.tS = now + (core().local(num(q.at, 0, 1e14, 0)) - core().epochOf(now)) / 1000; if (tS < now + 0.06 || tS > now + 60) return;
-    A.plan = p; A.commit(O, I, p, Math.max(now, tS - 0.1)); A.trans.mx = q.n; send('amOk', { n: q.n }); A.status();
+    const now = ctx.currentTime, tS = p.tS = now + (core().local(num(q.at, 0, 1e14, 0)) - steady(now)) / 1000; if (tS < now + 0.06 || tS > now + 60) return;
+    A.plan = p; A.commit(O, I, p, Math.max(now, tS - 0.1)); A.trans.mx = q.n; A.trans.pact = steady(tS); send('amOk', { n: q.n }); A.status();
   }
   function undo() { const tr = Automix.trans; if (!tr || !tr.mx || ctx.currentTime > tr.tStart) return; Automix.trans = null; tr.I.stop(); tr.I.loop = null; tr.I.ch.resetAuto(); tr.I.ch.autoGain.gain.setValueAtTime(0, ctx.currentTime); tr.I.pausedPos = tr.I.a ? Math.max(0, tr.I.posOfBeat(tr.I.a.mixIn)) : 0; }
   // il socio non risponde: il prossimo lo metto io
@@ -519,7 +537,10 @@ const Jam = (() => {
   function hold(O) {
     const now = performance.now(), A = Automix;
     if (!linked()) { A.status(`Il collegamento è caduto: aspetto che ${escapeHtml(mate())} torni.`); offAt = now; return; }
-    if (am && !am.on) { if (!offAt) offAt = now; if (now - offAt > 1500) { offAt = 0; A.stop(); toast(`${mate()} ha spento l'Automix`); } return; } offAt = 0;
+    if (am && !am.on) { if (!offAt) offAt = now; if (now - offAt > 1500) {
+      offAt = 0; A.stop(); if (IDS.some((id) => decks[id].playing)) { toast(`${mate()} ha spento l'Automix`); return; }
+      toast(`${mate()} non suona più: riparto io`); A.lead = null; A.start(); // ha ricaricato la pagina: senza di noi resterebbe il silenzio
+    } return; } offAt = 0;
     if (am && am.lead && !am.tr) {
       const m = decks[SIDE[am.lead]];
       if (m.remote) { if (m !== O && m.track) A.lead = m; tension = 0; }
@@ -532,7 +553,8 @@ const Jam = (() => {
     if (sent && !(A.on && A.plan === sent.p && O === sent.O && O.playing)) { if (!A.trans) send('amStop', { n: sent.n }); sent = null; }
     if (!A.on || A.oneShot || !O) return;
     // il socio ha spento l'Automix dopo che ci eravamo accordati: il mio brano non deve sfumare nel vuoto
-    if (A.trans && A.trans.I.remote && linked() && am && !am.on && ctx.currentTime < A.trans.tStart) { const d = A.trans.O; A.trans = null; d.ch.resetAuto(d.playing); d.rateNow = d.rate; d.setRate(d.rate); A.prepareNext(); return; }
+    // (o ha ricaricato la pagina a switch in corso: il suo deck è vuoto)
+    if (A.trans && A.trans.I.remote && linked() && am && !am.on && (ctx.currentTime < A.trans.tStart || A.trans.I.empty)) { const d = A.trans.O; A.trans = null; d.ch.resetAuto(d.playing); d.rateNow = d.rate; d.setRate(d.rate); A.prepareNext(); return; }
     if (airO !== O) { airO = O; airT = now; } if (!O.remote && O.playing && O.track._jid && !A.trans && now - airT > 3000) mark(O);
     // partiti tutti e due insieme: resta in onda chi ha aperto la jam
     if (!O.remote && !A.trans && both() && !am.tr && (am.lead === 'A' || am.lead === 'B') && decks[SIDE[am.lead]].playing) { if (!tension) tension = now; if (now - tension > 1200) { tension = 0; if (core().role === 'guest') { bow(decks[SIDE[am.lead]]); toast(`In onda c'è ${mate()}: il prossimo tocca a te`); A.status(); } } }
@@ -559,19 +581,23 @@ const Jam = (() => {
     if (asked && asked.n === p.n) { if (ev === 'amNo') asked.no = true; if (ev === 'amReady' && (p.d === 'A' || p.d === 'B')) { asked.k = str(p.k, 400); asked.d = p.d; } }
   }
   // dal giro di b2b.js, 10 volte al secondo
-  let beat = 0;
+  let beat = 0, endT = 0;
+  const crossing = () => { const t = Automix.trans; return !!t && !!t.O.remote !== !!t.I.remote; };
   function tick(remote) {
     // il socio è caduto un attimo: i suoi deck restano dove sono finché ha il posto tenuto
     const on = linked(); if (on) { pal = core().partner; lostAt = 0; } else if (up && !lostAt) lostAt = performance.now();
-    show(on || (up && core().away && performance.now() - lostAt < 60000)); if (!up) return; who(); if (!on) return watch();
+    // jam chiusa a metà di uno switch in due: ognuno lo porta in fondo, poi continua solo chi è in onda. Chi ha chiuso non ha più il giro di b2b.js
+    const last = up && !on && !core().away && crossing();
+    show(on || last || (up && core().away && performance.now() - lostAt < 60000)); clearTimeout(endT); if (up || grip) onTempo(); if (!up) return;
+    if (last) endT = setTimeout(() => tick(remote), 150); who(); if (!on) return watch();
     if (remote.am && remote.at !== amAt) { amAt = remote.at; const a = remote.am; am = { on: !!a.on, lead: SIDE[a.lead] ? a.lead : null, tr: !!a.tr, ctl: a.ctl !== false }; seeMix(a.mx); }
-    for (const id of IDS) if (remote.at) decks[id].apply(remote[SIDE[id]]);
+    for (const id of IDS) if (remote.at) { const d = decks[id], r = remote[SIDE[id]], t = Automix.trans; d.empty = !r; if (r || !t || (t.O !== d && t.I !== d)) d.apply(r); }
     if (++beat % 5 === 0) ahead();
     for (const d of [decks.A, decks.B]) {
       mirror(d); const t = d.track; if (!t || !d.a || d.loading) continue; const s = sentA[d.id] || (sentA[d.id] = {}), k = t.key;
       if (s.w !== d.a.wave && d.a.wave) { s.w = d.a.wave; s.a = null; sendWave(k, d.a.wave); sendCover(t, k); } if (s.a !== d.a) { s.a = d.a; send('ana', { k, a: pack(d.a) }); }
     }
-    sendLib(); watch();
+    sendLib(); clock(); watch();
   }
   function draw() { if (up) for (const id of IDS) decks[id].draw(); }
   const set = (k, v) => { opt[k] = v; localStorage.mmJam = JSON.stringify(opt); if (k === 'share') { libSig = ''; libT = 0; } };

@@ -1,135 +1,119 @@
 // ======================= Keylock: cambi il tempo, la tonalità resta =======================
 // Il deck suona come sempre (d.src con playbackRate): tempo, loop e posizione li decide ancora lui, al campione.
-// Accanto parte una copia dello stesso brano, LOOK secondi più avanti, che entra in un processore audio. Lui la rilegge alla
-// velocità originale e ogni tanto si sposta di qualche millesimo, dove l'onda combacia, per restare al passo del deck.
-// Vedendo in anticipo quello che arriva, sa dove sono i colpi: subito prima di ogni cassa o rullante si rimette in pari,
-// quindi i colpi escono a tempo e interi, e tutti gli spostamenti cadono in mezzo, dove non si sentono.
-// Spento, o con il brano al suo BPM, non c'è nessuna copia e nessun conto: il suono è quello di sempre.
+// Con il lucchetto chiuso il suo suono tace e al suo posto suona un processore audio, che riceve il brano a pezzi, com'è nel file, un paio
+// di secondi in anticipo. Lui lo rilegge a finestre (tools/keylock-dsp.c): le note proseguono senza salti, ruotate quanto basta per combaciare;
+// i colpi, trovati prima di suonarli, escono a velocità originale, identici al file e a tempo col deck.
+// Spento, o con il brano al suo BPM, non lavora nessuno: il suono è quello di sempre.
 const KEYLOCK_SRC = `
 class KeylockCore {
-  constructor(sr) {
-    this.sr = sr; this.N = 1 << 15; this.M = this.N - 1; this.b = [0, 1, 2, 3].map(() => new Float32Array(this.N)); this.m = new Float32Array(this.N);
-    this.nc = 2; this.lp = 0; this.hp = 0; this.on = false; this.r = 0; this.r2 = 0; this.f = 0; this.F = 1; this.up = 0; this.rho = 1; this.hold = 0;
-    this.ins = []; this.outs = []; this.ev = []; this.hits = []; this.eLo = new Float32Array(16); this.eHi = new Float32Array(16); this.q = 0; this.last = -1e9;
-    this.gA = new Float32Array(1024); this.gB = new Float32Array(1024); this.jumps = 0; this.table();
+  // dsp: file WebAssembly. Senza un brano da suonare il processore resta da parte e si riusa
+  constructor(sr, dsp) {
+    this.sr = sr; this.N = sr > 70000 ? 8192 : 4096; this.bits = sr > 70000 ? 19 : 18; this.M = (1 << this.bits) - 1;
+    this.X = new WebAssembly.Instance(new WebAssembly.Module(dsp), {}).exports; this.X.init(this.N, sr, this.bits); const m = this.X.memory.buffer;
+    this.ring = [0, 1, 2, 3].map(c => new Float32Array(m, this.X.ringp(c), this.M + 1)); this.blk = [0, 1, 2, 3].map(c => new Float32Array(m, this.X.outp(c), 1024));
+    this.ramp = Math.round(0.0015 * sr); this.B = [0, 1].map(q => ({ q, N: this.N >> q, h: this.N >> (q + 1), H: this.N >> (q + 2) })); this.clean = true; this.clear();
   }
-  // lettura fra un campione e l'altro: 16 punti, con gli alti rialzati di quanto li attenua il ricampionamento del browser
-  table() {
-    const P = 256, T = 16, t = this.tab = new Float32Array((P + 1) * T), K = 64, W = 0.92;
-    for (let p = 0; p <= P; p++) { let s = 0;
-      for (let k = 0; k < T; k++) { const x = k - 7 - p / P; let v = 0;
-        for (let j = 0; j < K; j++) { const f = (j + 0.5) / K / 2 * W, sc = Math.sin(Math.PI * f) / (Math.PI * f); v += Math.cos(2 * Math.PI * f * x) / Math.min(1, Math.max(0.6, sc * sc)); }
-        const w = Math.abs(x) < 8 ? 0.5 + 0.5 * Math.cos(Math.PI * x / 8) : 0; s += t[p * T + k] = v * w; }
-      for (let k = 0; k < T; k++) t[p * T + k] /= s; }
+  clear() { if (!this.clean) this.X.reset(); this.clean = true; this.id = 0; this.at = null; this.ev = []; this.hits = []; this.end = -1e9; this.v = 0; this.homed = this.asked = this.on1 = false; for (const b of this.B) { b.o = null; b.z = null; b.a = 0; b.last = -1e9; b.calm = 0; } }
+  // on: { id, f, from, rate } dal campione f in uscita si legge dal punto from (campioni di brano, i giri dei loop si contano di seguito)
+  on(e) { this.clear(); this.clean = false; this.id = e.id; this.at = Math.round(e.f); this.ev = [{ f: e.f, u: e.from, rate: e.rate }]; }
+  // out: { f, u, rate } dal campione f il deck va a questa velocità
+  out(e) { while (this.ev.length && this.ev[this.ev.length - 1].f >= e.f) this.ev.pop(); this.ev.push(e); if (this.ev.length > 64) this.ev.splice(0, 32); }
+  // un pezzo di brano: { u: da dove, x: canali, hits: colpi { t, s: [bassi, medi, alti] }, cut: butta quello che c'era dopo u }
+  data(e) {
+    const n = e.x[0].length, M = this.M, p = e.u & M, k = Math.min(n, M + 1 - p); for (let c = 0; c < 4; c++) { const r = this.ring[c], x = e.x[c]; if (x) { r.set(k < n ? x.subarray(0, k) : x, p); if (k < n) r.set(x.subarray(k), 0); } else if (this.v) { r.fill(0, p, p + k); if (k < n) r.fill(0, 0, n - k); } }
+    if (e.x.length > 2) this.v = 1; if (e.cut) this.hits = this.hits.filter(h => h.t < e.u); else while (this.hits.length && this.hits[0].t < e.u - 4 * this.sr) this.hits.shift();
+    for (const h of e.hits) if (!this.hits.length || h.t > this.hits[this.hits.length - 1].t) this.hits.push(h); this.end = e.cut || !this.asked ? e.u + n : Math.max(this.end, e.u + n); this.asked = false;
   }
-  // 'in' = velocità della copia, 'out' = velocità del deck: { f: campione, pos: secondi di brano, rate }. 'on' accende la lettura,
-  // dal punto in cui è arrivato il pezzo che la precede (pre: { f, pos }, suonato a velocità originale) o da quello del deck
-  post(e) { if (e.k === 'in') { this.ins.push(e); if (this.ins.length > 400) this.ins.splice(0, 200); } else { this.ev.push(e); this.ev.sort((a, b) => a.f - b.f); } }
-  // punto della memoria dove si trova il secondo "p" del brano
-  find(p) { let s = this.ins[0]; for (let i = this.ins.length - 1; i >= 0; i--) if (this.ins[i].pos <= p) { s = this.ins[i]; break; } return s.f + (p - s.pos) / s.rate * this.sr; }
-  rateAt(i) { let s = this.ins[0]; for (let j = this.ins.length - 1; j >= 0; j--) if (this.ins[j].f <= i) { s = this.ins[j]; break; } return s.rate; }
-  // punto che il deck suonerebbe al campione f
-  want(f) { const o = this.out; return this.find(o.pos + (f - o.f) / this.sr * o.rate); }
-  sim(a, c, step, lo, hi) {
-    const m = this.m, M = this.M; let xy = 0, xx = 1e-9, yy = 1e-9;
-    for (let k = lo; k < hi; k += step) { const x = m[(a + k) & M], y = m[(c + k) & M]; xy += x * y; xx += x * x; yy += y * y; }
-    return xy / Math.sqrt(xx * yy);
-  }
-  // colpi in arrivo: salto di energia, nei bassi/medi (cassa, rullante) o negli alti (piatti), su blocchi di 128 campioni
-  hear(at, n, f0) {
-    const m = this.m, L = this.b[0], R = this.b[1]; let lo = 0, hi = 0, h = this.hp;
-    for (let i = at; i < at + n; i++) { const x = L[i] + R[i], d = x - h; h = x; lo += m[i] * m[i]; hi += d * d; } this.hp = h;
-    const q = this.q++ & 15, A = this.eLo, B = this.eHi; let ma = 0, mb = 0, pa = 0, pb = 0;
-    for (let k = 1; k < 16; k++) { const a = A[(q - k) & 15], b = B[(q - k) & 15]; pa = Math.max(pa, a); pb = Math.max(pb, b); if (k < 9) { ma += a / 8; mb += b / 8; } }
-    A[q] = lo; B[q] = hi; const fl = n * 2e-5;
-    const big = lo > fl && lo > 5 * ma && lo > 1.6 * pa || hi > fl && hi > 12 * mb && hi > 3 * pb, small = hi > fl && hi > 4 * mb && hi > 1.5 * pb;
-    if (!big && !small) return; const s = this.sr;
-    if (f0 - this.last < 0.045 * s) { const z = this.hits[this.hits.length - 1]; if (z && big) z.big = true; return; }
-    this.last = f0; this.hits.push({ i: f0 - 32, big }); // il colpo può essere cominciato in fondo al blocco di prima
-    while (this.hits.length && this.hits[0].i < f0 - 0.4 * s) this.hits.shift();
-  }
-  // si può passare da "a" a "c" in F campioni senza tagliare, saltare o ripetere un colpo?
-  clear(a, c, F) { const s = this.sr, lo = Math.min(a, c) - 0.012 * s, hi = Math.max(a, c) + F; for (const h of this.hits) if (h.i > lo && h.i < hi) return false; return true; }
-  // sceglie dove spostarsi: scarto finale tra "lo" e "hi" campioni, dove l'onda somiglia di più; "pen" = quanto costa restare fuori tempo
-  best(T, lo, hi, F, now, pen, hit, mid = 0) {
-    const a = Math.floor(this.r), w0 = -Math.round(0.004 * this.sr), w1 = Math.round(0.022 * this.sr); let v = -9, bc = null, bs = 0;
-    const cap = now - w1 - 2; for (let c = Math.ceil(T + lo); c <= T + hi && c <= cap; c += 4) { if (Math.abs(c - a) < 24 || (hit == null && !this.clear(a, c, F))) continue; const s = this.sim(a, c, 8, w0, hit == null ? w1 : F), x = s - pen * Math.abs(c - T - mid) / this.sr; if (x > v) { v = x; bc = c; bs = s; } }
-    if (bc == null) return null; let f = -9, fc = bc; for (let c = bc - 4; c <= bc + 4; c++) { const s = this.sim(a, c, 3, w0, hit == null ? w1 : F); if (s > f) { f = s; fc = c; } }
-    return { c: fc + (this.r - a), s: f };
-  }
-  jump(c, s, F) { this.r2 = this.r; this.r = c; this.f = this.F = F; this.up = Math.min(1, Math.max(0, s)); this.jumps++; }
-  steer(f, now, n) {
-    const s = this.sr, ms = s / 1000, T = this.want(f), e = this.r - T; if (Math.abs(e) > 60 * ms) { this.r = Math.round(T); return; } // fuori strada (salto non previsto)
-    // brano tornato al suo BPM: ci si rimette in pari al campione, così la copia si può togliere senza che si senta
-    if (this.rho === 1 && this.rin === 1) {
-      const c = Math.round(T); if (c === this.r) { if (!this.home) { this.home = true; if (this.onhome) this.onhome(); } return; }
-      let h = null; for (const x of this.hits) if (x.big && x.i > this.r + 1.5 * ms && x.i > T) { h = x; break; }
-      const v = this.sim(this.r, c, 4, -176, 970), left = h ? h.i - Math.max(this.r, T) : 1e9; if (v > 0.95) this.jump(c, v, Math.round(12 * ms)); else if (left < 8 * ms + n) this.jump(c, v, Math.max(96, Math.min(6 * ms, left - ms)) | 0); return; // dove l'onda combacia, o nascosto sotto un colpo
+  now(f) { let e = this.ev[0]; for (const x of this.ev) if (x.f <= f) e = x; return e; }
+  deck(f) { const e = this.now(f); return e.u + (f - e.f) * e.rate; }
+  // quanto conta un colpo in una fascia
+  force(h, q) { const s = h.s, m = q ? s[2] : Math.max(s[0], s[1]), t = Math.max(s[0], s[1], q ? s[2] : 0), v = m + 0.35 * t; return Math.max(m, q ? s[1] : 0) < 4 && v < 5 ? 0 : v; }
+  // fra due colpi c'è lo spazio per rimettersi in pari col deck?
+  room(gap, r, N) { const fo = gap / r - N, fs = gap - N; return fo > N * 0.12 && fs / fo > 0.35 && fs / fo < 2.6; }
+  // prossimo colpo attorno a cui leggere a velocità originale: raggiungibile da qui, e non troppo vicino a uno più forte
+  pick(b, T, o, r) {
+    const H = this.hits, n = H.length; for (let i = 0; i < n; i++) {
+      const c = H[i]; if (c.t <= b.last || c.t < T) continue; const v = this.force(c, b.q); if (!v) continue; const oh = o + (c.t - T) / r, dx = oh - b.h - (o - b.H); if (dx > b.N * 4) return null; if (dx <= 0) continue;
+      const st = (c.t - b.h - b.a) / dx; if (dx < b.H * 8 && (st < 0.35 || st > 2.6)) continue;
+      let beat = false; for (let j = i + 1; j < n && H[j].t < c.t + 2.2 * b.N * Math.max(1, r); j++) if (this.force(H[j], b.q) > v && !this.room(H[j].t - c.t, r, b.N)) { beat = true; break; } if (beat) continue;
+      return { t: c.t, o: Math.round(oh) };
     }
-    this.home = false;
-    // prossimo colpo forte ancora da suonare
-    let h = null; for (const x of this.hits) if (x.big && x.i > this.r + 1.5 * ms && x.i > T) { h = x; break; }
-    const F = Math.round(6 * ms);
-    if (h) { // quanti campioni mancano al momento in cui la lettura di adesso ci arriva
-      const left = Math.min((h.i - this.r) / this.rho, (h.i - T) / this.rin), el = e + left * (this.rho - this.rin); // scarto che ci sarebbe sul colpo
-      if (h.i !== this.did && Math.abs(el) > 1.2 * ms && left < F + n * 1.5 + 1.5 * ms) { const g = Math.min(F, Math.max(96, left - ms) | 0), p = this.best(T, -1.6 * ms, Math.min(1.6 * ms, h.i - g * this.rho - ms - T), g, now, 60, h); this.did = h.i; if (p) return this.jump(p.c, p.s, g); }
-      if (left < 0.03 * s && Math.abs(e) < 16 * ms) return; // colpo vicino: si aspetta lui
-    }
-    const ae = Math.abs(e); if (ae < 7 * ms || (ae < 15 * ms && e * (this.rho - this.rin) <= 0)) return; // se sta già rientrando da solo, si lascia fare
-    const p = this.best(T, e > 0 ? -13 * ms : -2 * ms, e > 0 ? 2 * ms : 13 * ms, Math.round(12 * ms), now, 6, null, (e > 0 ? -6 : 6) * ms); const late = Math.min(1, (ae / ms - 7) / 8);
-    if (p && p.s >= 0.97 - 1.2 * late * late) return this.jump(p.c, p.s, Math.round((p.s > 0.8 ? 12 : 8) * ms));
-    if (ae > 17 * ms) { const z = this.best(T, -6 * ms, 6 * ms, F, now, 6, 1); if (z) this.jump(z.c, z.s, F); }
+    return null;
   }
-  read(b, p, o, i0, n, g) {
-    const M = this.M, rho = this.rho, tab = this.tab; let q = p; const i1 = i0 + n;
-    if (rho === 1 && this.rin === 1 && q === Math.floor(q)) { for (let i = i0; i < i1; i++) { const v = b[q++ & M]; o[i] = g ? o[i] + v * g[i] : v; } return; }
-    for (let i = i0; i < i1; i++) {
-      const j = Math.floor(q), t = (q - j) * 256, k = t | 0, u = t - k, a = k * 16, j0 = j - 7; let v = 0;
-      for (let x = 0; x < 16; x++) v += b[(j0 + x) & M] * (tab[a + x] + u * (tab[a + x + 16] - tab[a + x]));
-      o[i] = g ? o[i] + v * g[i] : v; q += rho;
+  frame(b) {
+    const o = b.o, h = b.h, H = b.H, ev = this.now(o), r = ev.rate, T = this.deck(o); let a, mode = 0, t = 0, ce = 1, se = 0;
+    if (b.z && o >= b.z.o + h) b.z = null;
+    if (b.z) { a = b.z.t + o - b.z.o; mode = b.z.raw ? 1 : 3; t = b.z.t; }
+    else {
+      const go = b.a + H * r, c = this.homed ? null : this.pick(b, T, o, r);
+      if (c && o >= c.o - h) { b.z = c; b.last = c.t; a = c.t + o - c.o; mode = 2; t = c.t; }
+      else if (Math.abs(b.a + H * r - T) > 0.06 * this.sr) a = T;
+      else if (c) { const dx = c.o - h - (o - H); a = dx < H * 8 ? b.a + (c.t - h - b.a) * H / dx : go + (T - go) / 8; }
+      else a = go + (T - go) / 8;
+      // brano tornato al suo BPM: si torna piano identici al file, poi si avvisa e il processore si toglie
+      if (r === 1 && !mode) { ce = 0.985; se = 0.1725; const d = T - go; if (Math.abs(d) < 1.5) a = Math.round(T); }
     }
+    a = Math.round(a); b.a = a; const need = a + h + (mode === 2 ? b.N : 0); if (need > this.end) this.dry(need);
+    const far = this.X.frame(b.q, a, o, mode, t, this.v, ce, se, this.ramp); if (mode === 0 && r === 1 && !far && a === Math.round(T)) b.calm++; else if (mode !== 3 || r !== 1) b.calm = 0; b.o += H;
   }
-  block(I, o, f0) {
-    const n = o[0].length, m = this.m, at = f0 & this.M, k = 1 - Math.exp(-2 * Math.PI * 2500 / this.sr); if (I.length > 2) this.nc = Math.min(4, o.length);
-    // la memoria è un multiplo del blocco: ogni blocco ci sta sempre intero
-    for (let c = 0; c < 4; c++) { if (I[c]) this.b[c].set(I[c], at); else this.b[c].fill(0, at, at + n); }
-    { const x = this.b[0], y = this.b[1]; let l = this.lp; for (let p = at; p < at + n; p++) { l += k * (x[p] + y[p] - l); m[p] = l; } this.lp = Math.abs(l) < 1e-15 ? 0 : l; }
-    this.hear(at, n, f0);
-    const now = f0 + n - 1; let i = 0;
-    while (i < n) {
-      const f = f0 + i;
-      while (this.ev.length && this.ev[0].f <= f) { const x = this.ev.shift(); if (x.k === 'out') this.out = x; else if (!this.on && this.out) { this.on = true; this.hold = x.hold; this.r = x.pre ? this.find(x.pre.pos + (f - x.pre.f) / this.sr) : this.want(f); } }
-      let z = n - i; if (this.ev.length) z = Math.min(z, Math.max(1, Math.ceil(this.ev[0].f - f)));
-      if (!this.on) { i += z; continue; }
-      const ri = this.rateAt(this.r); this.rin = this.out.rate / ri; this.rho = Math.abs(ri - 1) < 1e-7 ? 1 : 1 / ri; if (this.rho === 1 && this.out.rate === 1) { this.rin = 1; if (!this.f) this.r = Math.round(this.r); }
-      if (!this.f && f >= this.hold) this.steer(f, now, n);
-      if (this.f) {
-        // onde uguali: dissolvenza lineare; onde diverse: a potenza costante, così il volume non cala
-        z = Math.min(z, this.f); const A = this.gA, B = this.gB, u = this.up;
-        for (let j = 0; j < z; j++) { const w = 0.5 - 0.5 * Math.cos(Math.PI * (1 - (this.f - j) / this.F)); A[i + j] = Math.sqrt(w) * (1 - u) + w * u; B[i + j] = Math.sqrt(1 - w) * (1 - u) + (1 - w) * u; }
-        for (let c = 0; c < this.nc; c++) { for (let j = i; j < i + z; j++) o[c][j] = 0; this.read(this.b[c], this.r, o[c], i, z, A); this.read(this.b[c], this.r2, o[c], i, z, B); }
-        this.r2 += this.rho * z; this.f -= z;
-      } else for (let c = 0; c < this.nc; c++) this.read(this.b[c], this.r, o[c], i, z, null);
-      this.r += this.rho * z; i += z;
+  // il brano non è arrivato in tempo (pagina bloccata): silenzio, mai il suono di prima
+  dry(u) { for (let i = this.end; i < u; i++) for (const r of this.ring) r[i & this.M] = 0; this.end = u; this.late = (this.late || 0) + 1; }
+  // un blocco in uscita. Torna 'need' quando serve altro brano, 'home' quando il suono è di nuovo identico al file
+  block(O, f) {
+    if (this.at == null) return null; const n = O[0].length, s = this.at;
+    // la partenza si prepara un po' per volta nei blocchi prima
+    for (const b of this.B) {
+      if (b.o == null) { if (this.end < this.ev[0].u + this.N) { if (f + n <= s) continue; } b.o = Math.floor((s - b.h) / b.H + 1) * b.H; b.a = Math.round(this.ev[0].u) + b.o - b.H - s; b.z = { t: Math.round(this.ev[0].u), o: s, raw: true }; b.last = b.z.t; }
+      let left = 2; while (b.o < f + n + b.h && (f + n > s || left-- > 0)) this.frame(b);
     }
+    if (f + n <= s) return null; if (!this.on1) { this.on1 = true; for (let i = f - this.N - 1024; i < f; i += 1024) this.X.take(i, Math.min(1024, f - i)); } // la coda scritta prima della partenza non deve tornare al giro dopo
+    this.X.take(f, n); const i0 = Math.max(0, s - f), nc = Math.min(this.v ? 4 : 2, O.length); for (let c = 0; c < nc; c++) { const x = this.blk[c], y = O[c]; if (i0) for (let i = i0; i < n; i++) y[i] = x[i]; else for (let i = 0; i < n; i++) y[i] = x[i]; }
+    if (!this.asked && this.end - this.deck(f) < 2.2 * this.sr) { this.asked = true; return 'need'; }
+    if (this.B[0].calm > 5 && this.B[1].calm > 10) { if (!this.homed) { this.homed = true; return 'home'; } } else this.homed = false; return null;
   }
 }
 class MMKeylock extends AudioWorkletProcessor {
   constructor(opt) {
-    super(); this.k = new KeylockCore(sampleRate); this.live = true; this.at = null; this.off = 0; for (const e of opt.processorOptions.ev) this.k.post(e);
-    this.k.onhome = () => this.port.postMessage('home'); this.port.onmessage = (e) => { if (e.data === 'stop') this.live = false; else this.k.post(e.data); };
+    super(); this.k = new KeylockCore(sampleRate, opt.processorOptions.dsp); this.at = null; this.off = 0; this.live = true;
+    this.port.onmessage = ({ data: e }) => { if (e.k === 'end') this.live = false; else if (e.k === 'on') { this.k.on(e); this.k.data(e); } else if (e.id === this.k.id) { if (e.k === 'off') this.k.clear(); else this.k[e.k](e); } };
   }
   // currentFrame ogni tanto resta indietro di un blocco e poi ne salta due (Chrome): si conta qui, e ci si riallinea solo se la differenza resta
   process(I, O) {
     if (!this.live) return false; const n = O[0][0].length;
-    if (this.at == null) this.at = currentFrame; else { this.at += n; if (this.at === currentFrame) this.off = 0; else if (++this.off >= 4) { this.at = currentFrame; this.off = 0; } }
-    this.k.block(I[0], O[0], this.at); return true;
+    if (this.at == null || this.k.at == null) this.at = currentFrame; else if (!this.k.on1) this.at = Math.max(this.at + n, currentFrame); else { this.at += n; if (this.at === currentFrame) this.off = 0; else if (++this.off >= 4) { this.at = currentFrame; this.off = 0; } }
+    const m = this.k.block(O[0], this.at); if (m) this.port.postMessage({ k: m, id: this.k.id }); return true;
   }
 }
 registerProcessor('mm-keylock', MMKeylock);`;
 
+// Colpi del brano, cercati un secondo per volta e tenuti da parte: { t: campione, s: [forza nei bassi, medi, alti] in dB }
+const KeylockHits = {
+  memo: new WeakMap(),
+  tile(buf, i) {
+    let m = this.memo.get(buf); if (!m) this.memo.set(buf, m = new Map()); let h = m.get(i); if (h) return h;
+    const sr = buf.sampleRate, pad = Math.round(0.15 * sr / 64) * 64, L = buf.getChannelData(0), R = buf.getChannelData(1 % buf.numberOfChannels), a = i * sr, from = Math.max(0, a - pad), to = Math.min(L.length, a + sr + pad);
+    h = to - from > 4096 ? this.find(L.subarray(from, to), R.subarray(from, to), sr).map(x => ({ t: x.t + from, s: x.s })).filter(x => x.t >= a && x.t < a + sr) : []; m.set(i, h); return h;
+  },
+  // colpi fra i campioni a e b
+  span(buf, a, b) { const sr = buf.sampleRate, o = []; for (let i = Math.max(0, Math.floor(a / sr)); i * sr < b && i * sr < buf.length; i++) for (const h of this.tile(buf, i)) if (h.t >= a && h.t < b) o.push(h); return o; },
+  // un colpo è dove l'energia di una fascia, pochi millesimi dopo, supera quella di pochi millesimi prima
+  find(L, R, sr) {
+    const H = 64, F = Math.floor(L.length / H), E = [0, 1, 2].map(() => new Float32Array(F)), a1 = 1 - Math.exp(-2 * Math.PI * 220 / sr), a2 = 1 - Math.exp(-2 * Math.PI * 3500 / sr); let l1 = 0, l1b = 0, l2 = 0, l2b = 0;
+    for (let f = 0, i = 0; f < F; f++) { let x = 0, y = 0, z = 0; for (const e = i + H; i < e; i++) { const v = (L[i] + R[i]) / 2; l1 += a1 * (v - l1); l1b += a1 * (l1 - l1b); l2 += a2 * (v - l2); l2b += a2 * (l2 - l2b); const m = l2b - l1b, h = v - l2b; x += l1b * l1b; y += m * m; z += h * h; } E[0][f] = x / H; E[1][f] = y / H; E[2][f] = z / H; }
+    const c = [0, 1, 2].map(b => {
+      const e = E[b], w1 = Math.round([0.012, 0.006, 0.004][b] * sr / H), w0 = Math.round([0.024, 0.012, 0.010][b] * sr / H), S = new Float64Array(F + 1), d = new Float32Array(F); for (let f = 0; f < F; f++) S[f + 1] = S[f] + e[f];
+      const lev = S[F] / F * 0.01 + 1e-9; for (let f = w0; f + w1 < F; f++) d[f] = 10 * Math.log10(((S[f + w1] - S[f]) / w1 + lev) / ((S[f] - S[f - w0]) / w0 + lev)); return d;
+    }), T = [5, 5, 6], G = Math.round(0.02 * sr / H), cand = [], out = [];
+    for (let b = 0; b < 3; b++) { const d = c[b]; for (let f = 1; f < F - 1; f++) { if (d[f] < T[b] || d[f] < d[f - 1] || d[f] <= d[f + 1]) continue; let top = true; for (let k = Math.max(0, f - G); k <= Math.min(F - 1, f + G); k++) if (d[k] > d[f]) { top = false; break; } if (top) cand.push({ f, b, v: d[f] }); } }
+    cand.sort((x, y) => x.f - y.f);
+    // la stessa botta sentita in più fasce è un colpo solo
+    for (let i = 0; i < cand.length;) { let j = i, best = cand[i]; const s = [0, 0, 0]; while (j < cand.length && cand[j].f - cand[i].f <= 0.012 * sr / H) { const q = cand[j++]; s[q.b] = Math.max(s[q.b], q.v); if (q.b > best.b) best = q; } out.push({ t: best.f * H, s }); i = j; }
+    return out;
+  }
+};
+
 const Keylock = {
-  LOOK: 0.07, MIN: 0.6, MAX: 1.6, on: { A: false, B: false }, ok: false, auto: 0,
+  MIN: 0.6, MAX: 1.6, on: { A: false, B: false }, ok: false, auto: 0, pool: [], n: 0,
   async load(c) { try { await c.audioWorklet.addModule(URL.createObjectURL(new Blob([KEYLOCK_SRC], { type: 'text/javascript' }))); } catch (e) { await c.audioWorklet.addModule('data:text/javascript;base64,' + btoa(unescape(encodeURIComponent(KEYLOCK_SRC)))); } },
   // il processore si carica solo quando serve la prima volta
   ready() { return this._ready || (this._ready = this.load(ctx).then(() => this.ok = true, (e) => { console.warn('Keylock non disponibile', String(e)); this._ready = null; return false; })); },
@@ -162,82 +146,81 @@ const Keylock = {
   // ---- audio ----
   gain(v) { const g = ctx.createGain(); g.channelCount = 4; g.channelCountMode = 'explicit'; g.channelInterpretation = 'discrete'; g.gain.value = v; return g; },
   fade(p, a, b, t, w) { p.cancelScheduledValues(t); p.setValueAtTime(a, t); p.linearRampToValueAtTime(b, t + (w || 0.008)); },
-  // secondi di brano percorsi dal deck tra due istanti
-  run(d, t0, t1) { let p = 0, t = t0; while (t < t1 - 1e-9) { let e = t1; for (const s of d.segs) if (s.t > t + 1e-9 && s.t < e) e = s.t; p += (e - t) * d.rateAt(t); t = e; } return p; },
-  source(d, rate, t, pos) {
-    const s = ctx.createBufferSource(), L = d.loop; s.buffer = d.buffer; s.playbackRate.value = rate; if (L) { s.loop = true; s.loopStart = L.start; s.loopEnd = L.end; }
-    if (pos < 0) { t -= pos / rate; pos = 0; } s.start(t, Math.min(pos, d.buffer.duration - 0.001)); return s;
+  // processore pronto: uno fermo da prima, oppure nuovo
+  node() {
+    const n = this.pool.pop(); if (n) return n; if (!this.dsp) { const s = atob(KEYLOCK_DSP); this.dsp = Uint8Array.from(s, x => x.charCodeAt(0)); }
+    return new AudioWorkletNode(ctx, 'mm-keylock', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [4], processorOptions: { dsp: this.dsp } });
   },
+  // punto del deck all'istante t, contando di seguito i giri dei loop (secondi)
+  uAt(k, t) { let e = k.ev[0]; for (const x of k.ev) if (x.t <= t) e = x; return e.u + (t - e.t) * e.rate; },
+  // brano da u0 a u1 (campioni), con i loop già srotolati
+  piece(k, u0, u1, more) {
+    const b = k.buf, sr = b.sampleRate, nc = b.numberOfChannels, x = Array.from({ length: Math.max(2, nc) }, () => new Float32Array(u1 - u0)), S = Array.from(x, (_, c) => b.getChannelData(c % nc)), hits = [];
+    for (let u = u0; u < u1;) {
+      let i = k.map.length - 1; while (i > 0 && k.map[i].u > u) i--; const m = k.map[i], L = m.loop, stop = i + 1 < k.map.length ? Math.min(u1, k.map[i + 1].u) : u1; let p = m.pos * sr + (u - m.u), n = stop - u;
+      if (L && m.pos <= L.end + 1e-4) { const e = L.end * sr, l = (L.end - L.start) * sr; if (p >= e - 0.5) p = L.start * sr + (p - e) % l; n = Math.min(n, Math.max(1, Math.round(e - p))); }
+      const a = Math.round(p), s = Math.max(0, a), z = Math.min(b.length, a + n); if (z > s) { for (let c = 0; c < x.length; c++) x[c].set(S[c].subarray(s, z), u - u0 + s - a); for (const h of KeylockHits.span(b, s, z)) hits.push({ t: h.t - a + u, s: h.s }); } u += n;
+    }
+    return { id: k.id, u: u0, x, hits, ...more };
+  },
+  send(k, m) { k.sent = m.u + m.x[0].length; k.n.port.postMessage(m, m.x.map(x => x.buffer)); },
+  feed(k, to) { while (!k.dead && k.sent < to) this.send(k, this.piece(k, k.sent, Math.min(to, k.sent + Math.round(k.sr / 2)), { k: 'data' })); },
   attach(d) {
     const s = d.src, now = ctx ? ctx.currentTime : 0; if (!s || !d.playing || !this.holds(d)) return;
     if (!this.ok) { this.ready().then(() => this.ok && this.attach(d)); return; }
     const later = d.segs.filter(x => x.t > now); if (d.rateAt(now) === 1 && later.every(x => x.rate === 1) && !s._kl) return; // al suo BPM non serve
     if (later.some(x => !this.inRange(x.rate))) return this.detach(d);
-    this.wire(d, s); const old = s._kl, st = d.segs[0].t, r = d.rateAt(Math.max(now, st)), slack = r > 1 ? Math.min(0.03, (r - 1) * 0.14) + 0.003 : 0.003, G = this.LOOK + slack / r;
-    // margini di 15-30 ms: con il PC carico i comandi arrivano al motore audio un po' dopo. T: parte la copia. at: può cominciare la lettura. tw: entra il suono con la tonalità bloccata
-    const keep = old && !old.dead && !old.broken; // una copia appena nata finisce di entrare prima di lasciare il posto alla prossima
-    const T = Math.max(now + 0.03, st - G, keep ? old.tw + 0.012 - G : 0), at = T + G, fresh = at <= st + 1e-4, tw = fresh ? st : at + 0.012, sr = ctx.sampleRate, P = d.posAt(at), pc = P - slack;
-    const k = { s: this.source(d, r, T, pc), T, wet: this.gain(0), loop: d.loop && { ...d.loop }, in: { t: T, pos: pc, rate: r }, out: { t: at, pos: P, rate: d.rateAt(at) }, sr }, ev = [{ k: 'in', f: T * sr, pos: pc, rate: r }, { k: 'out', f: at * sr, pos: P, rate: k.out.rate }, { k: 'on', f: at * sr, hold: (tw + 0.01) * sr }];
-    // finché la copia non è pronta suona un pezzetto a velocità originale: la tonalità è giusta da subito
-    let t0 = Math.max(now + 0.015, st), pre = null; if (old && !old.dead && !keep) t0 = this.after(old, t0);
-    if (!fresh && !keep) { pre = this.source(d, 1, t0, d.posAt(t0)); ev[2].pre = { f: t0 * sr, pos: P - this.run(d, t0, at) }; }
-    k.n = new AudioWorkletNode(ctx, 'mm-keylock', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [4], channelCount: 4, channelCountMode: 'explicit', channelInterpretation: 'discrete', processorOptions: { ev } });
-    k.n.port.onmessage = () => { if (d.src === s && s._kl === k && d.rate === 1) this.detach(d); }; // di nuovo in pari al suo BPM: la copia si toglie
-    k.s.connect(k.n); k.n.connect(k.wet); k.wet.connect(s._g);
+    this.wire(d, s); const old = s._kl && !s._kl.dead ? s._kl : null, st = d.segs[0].t, sr = ctx.sampleRate;
+    // 30 ms di margine: con il PC carico i comandi arrivano al motore audio un po' dopo. at: da qui suona la tonalità bloccata
+    const at = Math.max(now + 0.03, st, old ? old.at + 0.012 : 0), fresh = at <= st + 1e-4, start = !fresh && !old && st >= now - 0.002; let P = d.posAt(at), u = P, base = P; const D = s._dry.gain;
+    if (start || fresh) { D.cancelScheduledValues(now); D.setValueAtTime(0, now); } // prima di tutto il resto: preparare il processore può richiedere qualche millesimo
+    // premuto play adesso: finché il processore non è pronto suona un pezzetto a velocità originale, così la tonalità è giusta da subito
+    if (start) {
+      const t0 = Math.max(st, now + 0.012), p0 = base = d.posAt(t0), pre = ctx.createBufferSource(), g = this.gain(1); u = p0 + at - t0; P = p0 + (at - t0) * d.rateAt(t0);
+      pre.buffer = d.buffer; if (d.loop) { pre.loop = true; pre.loopStart = d.loop.start; pre.loopEnd = d.loop.end; } pre.connect(g); g.connect(s._g); pre.start(t0, p0); pre.stop(at + 0.012); pre.onended = () => { pre.disconnect(); g.disconnect(); }; g.gain.setValueAtTime(1, at); g.gain.linearRampToValueAtTime(0, at + 0.008);
+    }
+    const k = { id: ++this.n, n: this.node(), wet: this.gain(0), at, sr, buf: d.buffer, loop: d.loop && { ...d.loop }, map: [{ u: Math.round(base * sr), pos: base, loop: d.loop && { ...d.loop } }], ev: [{ t: at, u, rate: d.rateAt(at) }] }, N = sr > 70000 ? 8192 : 4096, u0 = Math.round(u * sr);
+    // quello che il deck avrebbe suonato all'istante "at": da lì in poi il processore si rimette in pari da solo
+    k.n.port.onmessage = ({ data: m }) => { if (m.id !== k.id || k.dead) return; if (m.k === 'need') this.feed(k, k.sent + Math.round(sr * 0.75)); else if (d.src && d.src._kl === k && d.rate === 1) this.detach(d); };
+    this.send(k, this.piece(k, u0 - N, u0 + Math.round(sr * 0.4), { k: 'on', f: at * sr, from: u * sr, rate: k.ev[0].rate })); if (u !== P) this.post(k, { t: at + 0.0001, u: P + 0.0001 * k.ev[0].rate, rate: k.ev[0].rate });
     for (const x of later) if (x.t > at) this.rate(k, x.rate, x.t);
-    if (fresh) { k.wet.gain.setValueAtTime(1, now); s._dry.gain.cancelScheduledValues(now); s._dry.gain.setValueAtTime(0, now); if (old) this.kill(old); }
-    else {
-      this.fade(k.wet.gain, 0, 1, tw);
-      if (keep) { this.fade(old.wet.gain, 1, 0, tw); this.killAt(old, tw + 0.01); if (s._dry.gain.value) { s._dry.gain.cancelScheduledValues(now); s._dry.gain.setValueAtTime(0, now); } }
-      else {
-        const g = this.gain(0), start = st >= now - 0.002 && !old; pre.connect(g); g.connect(s._g); pre.stop(tw + 0.012); pre.onended = () => { pre.disconnect(); g.disconnect(); };
-        if (start) { g.gain.setValueAtTime(1, now); s._dry.gain.cancelScheduledValues(now); s._dry.gain.setValueAtTime(0, now); }
-        else { this.fade(g.gain, 0, 1, t0 + 0.001, 0.005); if (old && !old.dead) { this.fade(this.voice(old, t0).gain, 1, 0, t0 + 0.001, 0.005); this.killAt(old, t0 + 0.01); } else this.fade(s._dry.gain, 1, 0, t0 + 0.001, 0.005); }
-        k.pre = pre; k.preG = g; g.gain.setValueAtTime(1, tw); g.gain.linearRampToValueAtTime(0, tw + 0.008);
-      }
-    }
-    k.tw = tw; k.old = keep ? old : null; s._kl = k; this.ui(d);
+    this.feed(k, u0 + Math.round(sr * 2.5)); k.n.connect(k.wet); k.wet.connect(s._g);
+    if (fresh) { k.wet.gain.setValueAtTime(1, now); if (old) this.kill(old); }
+    else { this.fade(k.wet.gain, 0, 1, at); if (old) { this.fade(old.wet.gain, 1, 0, at); this.killAt(old, at + 0.01); } else if (!start) this.fade(D, 1, 0, at); }
+    s._kl = k; this.ui(d);
   },
-  // cambio di velocità all'istante "when": la copia, che è più avanti, lo fa prima; se non c'è tempo cambia solo da dove si legge
-  rate(k, r, when) {
-    const o = k.out, i = k.in, tk = Math.max(ctx.currentTime, k.T, when - this.LOOK);
-    if (when < o.t) k.out = { t: o.t, pos: o.pos + (o.t - when) * (r - o.rate), rate: r }; // la lettura non è ancora cominciata: vale da quando comincia
-    else k.out = { t: when, pos: o.pos + (when - o.t) * o.rate, rate: r }; k.in = { t: tk, pos: i.pos + (tk - i.t) * i.rate, rate: r };
-    k.s.playbackRate.setValueAtTime(r, tk); k.n.port.postMessage({ k: 'in', f: tk * k.sr, pos: k.in.pos, rate: r }); k.n.port.postMessage({ k: 'out', f: k.out.t * k.sr, pos: k.out.pos, rate: r });
-  },
-  // mai toccare i volumi a metà di un incrocio: se "t" ci cade dentro si aspetta la fine
-  after(k, t) { for (let x = k; x && !x.dead; x = x.old) if (t > x.tw - 0.009 && t < x.tw + 0.01) return x.tw + 0.01; return t; },
-  // volume di chi si sente davvero all'istante t: la copia o, se non è ancora entrata, quello che suona al suo posto
-  voice(k, t) {
-    while (t < k.tw + 0.01) {
-      const p = k.old && !k.old.dead ? k.old : null; if (!p && !k.pre) break;
-      k.wet.gain.cancelScheduledValues(0); k.wet.gain.setValueAtTime(0, ctx.currentTime); if (!p) return k.preG; k = p;
-    }
-    return k.wet;
-  },
-  kill(k) { if (!k || k.dead) return; k.dead = true; try { k.s.stop(); } catch (e) { } if (k.pre) { try { k.pre.stop(); } catch (e) { } } k.s.disconnect(); k.n.port.onmessage = null; k.n.port.postMessage('stop'); k.n.disconnect(); k.wet.disconnect(); },
+  post(k, e) { k.ev = k.ev.filter(x => x.t < e.t); k.ev.push(e); if (k.ev.length > 64) k.ev.splice(0, 32); k.n.port.postMessage({ k: 'out', id: k.id, f: e.t * k.sr, u: e.u * k.sr, rate: e.rate }); },
+  // cambio di velocità all'istante "when"
+  rate(k, r, when) { const t = Math.max(when, k.at + 0.0002), e = k.ev[k.ev.length - 1]; let u = this.uAt(k, t); if (when < t) u += (t - when) * (r - e.rate); this.post(k, { t, u, rate: r }); },
+  kill(k) { if (!k || k.dead) return; k.dead = true; k.n.port.onmessage = null; k.n.port.postMessage({ k: 'off', id: k.id }); k.n.disconnect(); k.wet.disconnect(); if (this.pool.length < 3) this.pool.push(k.n); else k.n.port.postMessage({ k: 'end' }); },
   killAt(k, t) { if (!k || k.dead) return; k.leaving = true; setTimeout(() => this.kill(k), Math.max(0, (t - ctx.currentTime) * 1000) + 30); },
   // torna il suono diretto, subito o a un istante preciso
   detach(d, when) {
-    const s = d.src, k = s && s._kl; this.ui(d); if (!k) return; s._kl = null; const t = this.after(k, Math.max(when || 0, ctx.currentTime + 0.004));
+    const s = d.src, k = s && s._kl; this.ui(d); if (!k) return; s._kl = null; const t = Math.max(when || 0, ctx.currentTime + 0.004, k.dead ? 0 : k.at + 0.01);
     if (k.dead) { s._dry.gain.cancelScheduledValues(0); s._dry.gain.value = 1; return; }
-    this.fade(this.voice(k, t).gain, 1, 0, t); this.fade(s._dry.gain, 0, 1, t); this.killAt(k, t + 0.012);
+    this.fade(k.wet.gain, 1, 0, t); this.fade(s._dry.gain, 0, 1, t); this.killAt(k, t + 0.012);
   },
-  // suono diretto -> _dry -> volume della sorgente (_g); la copia entra nello stesso punto, così gli incroci di hands.js valgono per tutti e due
+  // suono diretto -> _dry -> volume della sorgente (_g); il processore entra nello stesso punto, così gli incroci di hands.js valgono per tutti e due
   wire(d, s) {
     if (s._dry) return;
     if (!s._g) { s._g = this.gain(1); s._g.connect(d.ch.gate); }
     s._dry = this.gain(1); s.disconnect(); s.connect(s._dry); s._dry.connect(s._g);
     s.addEventListener('ended', () => { const k = s._kl; if (k && !k.leaving) this.kill(k); });
-    // loop acceso, spento o spostato: la copia fa lo stesso, oppure si rifà se era già passata oltre
+    // loop acceso, spento o spostato: cambia il brano che deve ancora arrivare al processore
     const P = AudioBufferSourceNode.prototype;
     for (const n of ['loop', 'loopStart', 'loopEnd']) { const D = Object.getOwnPropertyDescriptor(P, n); Object.defineProperty(s, n, { configurable: true, get() { return D.get.call(s); }, set: (v) => { D.set.call(s, v); if (!s._re) { s._re = true; queueMicrotask(() => { s._re = false; if (d.src === s) this.reloop(d); }); } } }); }
   },
   reloop(d) {
-    const k = d.src._kl; if (!k || k.dead) return; const now = ctx.currentTime, A = k.loop, B = d.loop ? { ...d.loop } : null, p = d.posAt(now), q = p + k.in.pos + (now - k.in.t) * k.in.rate - k.out.pos - (now - k.out.t) * k.out.rate + 0.02;
-    const past = (L) => L && p <= L.end + 1e-4 && q > L.end, same = A && B && A.end === B.end && A.start === B.start; if (same) return;
-    if (past(A) || past(B) || now < k.T) { k.broken = true; return this.attach(d); }
-    k.loop = B; if (B) { k.s.loopStart = B.start; k.s.loopEnd = B.end; k.s.loop = true; } else k.s.loop = false;
+    const k = d.src._kl; if (!k || k.dead) return; const now = ctx.currentTime, A = k.loop, B = d.loop ? { ...d.loop } : null, same = A && B && A.end === B.end && A.start === B.start; if (same || (!A && !B)) return;
+    const p = d.posAt(now), u = this.uAt(k, now), reach = 0.16 * d.rate + 0.01, left = Math.min(...[A, B].map(L => L && p <= L.end + 1e-4 ? L.end - p : 1e9)); // manca meno di così: il pezzo è già in lavorazione, si riparte da capo
+    if (now < k.at || left < reach || (B && B.end - B.start < reach)) return this.attach(d);
+    k.loop = B; const z = Math.round(u * k.sr); k.map = k.map.filter(m => m.u < z); k.map.push({ u: z, pos: p + z / k.sr - u, loop: B }); if (k.map.length > 8) k.map.shift();
+    const from = Math.min(k.sent, Math.round((u + left) * k.sr) - 64); if (from >= k.sent) return; const to = k.sent; this.send(k, this.piece(k, from, Math.min(to, from + Math.round(k.sr / 2)), { k: 'data', cut: true })); this.feed(k, to);
+  },
+  // stesso brano con in più la voce separata: il processore resta lui e riceve i canali nuovi
+  pass(d, k) {
+    const s = d.src; this.wire(d, s); s._dry.gain.setValueAtTime(0, 0); k.wet.disconnect(); k.wet.connect(s._g); s._kl = k; k.buf = d.buffer; const to = k.sent, from = Math.round(this.uAt(k, Math.max(ctx.currentTime, k.at)) * k.sr) - (k.sr > 70000 ? 8192 : 4096);
+    k.sent = from; this.send(k, this.piece(k, from, Math.min(to, from + Math.round(k.sr / 2)), { k: 'data', cut: true })); this.feed(k, to);
   }
 };
 // ---- agganci: vengono dopo quelli di hands.js, quindi stanno all'esterno ----
@@ -247,8 +230,7 @@ const Keylock = {
   P.killSrc = function () { const k = this.src && this.src._kl; if (k) Keylock.kill(k); return o.killSrc.call(this); };
   P.swapBuffer = function (nb) {
     const s = this.src, k = s && s._kl; o.swapBuffer.call(this, nb); if (!this.src || this.src === s) return;
-    if (k && !k.dead) { k.leaving = true; Keylock.wire(this, this.src); this.src._dry.gain.setValueAtTime(0, 0); this.src._kl = k; } // la copia di prima suona ancora giusta: passa il testimone a quella nuova
-    Keylock.attach(this);
+    if (k && !k.dead) { s._kl = null; Keylock.pass(this, k); } else Keylock.attach(this);
   };
   P.setRate = function (r, when) {
     if (!Keylock.on[this.id]) return o.setRate.call(this, r, when);
