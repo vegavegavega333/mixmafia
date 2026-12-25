@@ -3264,7 +3264,7 @@ function updateDeckLive(d) {
   if (cv._k === ok) return; cv._k = ok;
   const g = cv._g || (cv._g = cv.getContext('2d'));
   g.clearRect(0, 0, W, H);
-  if (d.overviewImg) g.drawImage(d.overviewImg, 0, 0);
+  if (d.overviewImg && d.overviewImg.width) g.drawImage(d.overviewImg, 0, 0);
   if (dur) {
     const x = p / dur * W;
     g.fillStyle = 'rgba(7,8,11,.55)'; g.fillRect(0, 0, x, H);
@@ -3569,7 +3569,7 @@ const Settings = {
       h += this.row('Sfondo', `<div class="st-seg st-bgs" data-k="bg" role="group" aria-label="Sfondo">${BG_THEMES.map(t => `<button data-v="${t.id}" class="bgt-${t.id}${s.bg === t.id ? ' on' : ''}" title="${t.name}" aria-label="${t.name}" aria-pressed="${s.bg === t.id}">${t.id === 'image' ? this.IMG : ''}</button>`).join('')}</div>` + (s.bg === 'image' ? `<button class="st-img" id="stBgPick">Scegli immagine</button>` : ''), bg.name);
       h += this.row('Deck', this.seg('deckBg', [['glass', 'Vetro'], ['tint', 'Colorato'], ['solid', 'Pieno'], ['clear', 'Trasparente']]));
       h += this.row('Onde', this.seg('wave', [['deck', 'Colore deck'], ['rgb', 'Frequenze'], ['mono', 'Bianche']]), s.wave === 'rgb' ? 'Rosso bassi, verde medi, blu alti' : '');
-      h += this.row('Layout', this.seg('layout', [['standard', 'Standard'], ['compact', 'Compatto'], ['nowaves', 'Senza onde in alto']]));
+      if (!Phone.on) h += this.row('Layout', this.seg('layout', [['standard', 'Standard'], ['compact', 'Compatto'], ['nowaves', 'Senza onde in alto']]));
       h += this.row('Righe della libreria', this.seg('density', [['comfort', 'Comoda'], ['compact', 'Fitta']]));
       h += this.row('Animazioni', this.seg('motion', [['full', 'Complete'], ['reduced', 'Ridotte']]), 'Ridotte sui PC lenti');
     } else if (this.sec === 'logo') {

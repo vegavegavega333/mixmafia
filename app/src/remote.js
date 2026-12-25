@@ -308,7 +308,7 @@ const Connect = {
   },
   // ---------- tre sezioni richiudibili ----------
   // Restano aperte o chiuse come le hai lasciate. Il contenuto lo danno Remote.html(), B2B.html() e ConsoleUI; qui sta la testata, con lo stato leggibile anche da chiusa.
-  FOLDS: [['midi', 'Console MIDI', 'Collega e configura la tua console'], ['remote', 'Telecomando', 'Comanda il set dal telefono'], ['b2b', 'B2B', 'Suonate in due, ognuno dal suo PC']],
+  get FOLDS() { return [['midi', 'Console MIDI', 'Collega e configura la tua console'], ['remote', 'Telecomando', 'Comanda il set dal telefono'], ['b2b', 'B2B', Phone.on ? 'Suonate in due, ognuno dal suo dispositivo' : 'Suonate in due, ognuno dal suo PC']]; },
   shell() {
     const ic = { remote: LINK_ICONS.phone, b2b: LINK_ICONS.b2b, midi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="3"/><circle cx="7.5" cy="11" r="2.4"/><circle cx="16.5" cy="11" r="2.4"/><path d="M12 9v5M6.5 16h2M15.5 16h2"/></svg>' };
     let was = {}; try { was = JSON.parse(localStorage.getItem('mmFolds')) || {}; } catch (e) { }

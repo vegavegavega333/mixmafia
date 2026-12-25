@@ -100,7 +100,7 @@ this.btn.title = 'Apri il menu'; this.btn.setAttribute('aria-label', 'Apri il me
   // i deck rientrano dai loro lati e il mixer sale; le altre viste salgono intere. Solo transform e opacity
   enter(v) {
     const go = (e, t) => e && e.animate([{ transform: t, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 360, easing: Motion.OUT });
-    if (v === 'mix') { go(decks.A.el, 'translateX(-36px)'); go(decks.B.el, 'translateX(36px)'); go($('.mixer'), 'translateY(18px)'); } else go($('.bottom'), 'translateY(18px)');
+    if (v === 'mix') { const [l, r] = this.mate ? ['C', 'D'] : ['A', 'B']; go(decks[l].el, 'translateX(-36px)'); go(decks[r].el, 'translateX(36px)'); go($('.mixer'), 'translateY(18px)'); } else go($('.bottom'), 'translateY(18px)');
   },
   // ---- deck: transport sempre a vista, sotto una riga sola che cambia (Cue, Loop, Effetti, Voce, Pitch) ----
   deck(d) {
@@ -108,7 +108,9 @@ this.btn.title = 'Apri il menu'; this.btn.setAttribute('aria-label', 'Apri il me
     const P = [['cue', 'Cue', ['.hot', '.jumps']], ['loop', 'Loop', ['.loopcar', '.rollcar']], ['fx', 'Effetti', ['.fxcar', '.hbeat', '.hamt']], ['stem', 'Voce', ['.trio']], ['pitch', 'Pitch', ['.dmain > .pitch']]];
     const tabs = document.createElement('div'); tabs.className = 'ph-tabs'; tabs.setAttribute('role', 'tablist');
     const show = (k) => { el.dataset.pg = k; for (const b of tabs.children) { b.classList.toggle('on', b.dataset.p === k); b.setAttribute('aria-selected', b.dataset.p === k); } try { localStorage[K] = k; } catch (e) { } };
-    tabs.innerHTML = P.map(([k, t]) => `<button role="tab" data-p="${k}">${t}</button>`).join(''); tabs.onclick = (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.p); };
+    tabs.innerHTML = P.map(([k, t]) => `<button role="tab" data-p="${k}">${t}</button>`).join(''); 
+    // ritoccando Loop o Effetti già aperti esce l'elenco completo
+    tabs.onclick = (e) => { const b = e.target.closest('button'), k = b && b.dataset.p; if (!b) return; if (k !== el.dataset.pg) return show(k); if (k === 'fx' || k === 'loop') FxPop.open(d, k === 'fx' ? 'fx' : 'roll'); };
     const pages = P.map(([k, , list]) => { const pg = document.createElement('div'); pg.className = 'ph-pg'; pg.dataset.p = k; pg.append(...list.map(q)); return pg; });
     full.append(tabs, ...pages); q('.row.cues').remove(); q('.row.hands').remove();
     let k = 'cue'; try { k = localStorage[K]; } catch (e) { } show(P.some((x) => x[0] === k) ? k : 'cue');
@@ -125,7 +127,10 @@ this.btn.title = 'Apri il menu'; this.btn.setAttribute('aria-label', 'Apri il me
     disc.addEventListener('click', (e) => { if (free()) { e.stopPropagation(); pick(); } }, true);
     this.free = this.free || {}; this.free[d.id] = () => el.classList.toggle('ph-free', free()); this.free[d.id]();
     // pitch: il dito sposta il valore da dov'è, tre volte più fine del cursore
-    this.drag(q('.pitchSl'), q('.pitchSl'), (s, dx, dy, r) => { s.el.value = clamp(s.v + dx / r.width * 2 / 3, -1, 1); s.el.oninput(); }, () => q('.pitchSl').ondblclick());
+    this.pitch(d);
+  },
+  pitch(d) {
+    const q = (s) => d.el.querySelector(s); this.drag(q('.pitchSl'), q('.pitchSl'), (s, dx, dy, r) => { s.el.value = clamp(s.v + dx / r.width * 2 / 3, -1, 1); s.el.oninput(); }, () => q('.pitchSl').ondblclick());
   },
   // trascinamento relativo: toccare un cursore non lo fa mai saltare. Ogni dito ha il suo, quindi due mani insieme funzionano
   drag(zone, el, move, dbl) {
@@ -145,16 +150,55 @@ this.btn.title = 'Apri il menu'; this.btn.setAttribute('aria-label', 'Apri il me
     // una scritta sola per riga, al centro, che vale per la manopola di A e per quella di B
     const lab = document.createElement('div'); lab.className = 'ph-lab'; lab.setAttribute('aria-hidden', 'true'); lab.innerHTML = ['Gain', 'Hi', 'Mid', 'Low', 'Filter'].map((x) => `<span>${x}</span>`).join(''); $('.ch[data-ch=A]').after(lab);
     $('.ch[data-ch=A]').prepend($('.ch[data-ch=A] .fdc')); $('.ch[data-ch=B]').append($('.ch[data-ch=B] .fdc'));
-    for (const ch of $$('.ch')) {
+    for (const ch of $$('.ch')) this.strip1(ch);
+    const x = $('#xfader'); this.drag($('.xfade'), x, (s, dx, dy, r) => setXfader(clamp(s.v + dx / Math.max(60, r.width - 20), 0, 1)));
+  },
+  // fader e manopole di un canale; quelli dei deck del socio mandano il valore al suo PC (k._set, in jam.js)
+  strip1(ch) {
       const id = ch.dataset.ch, f = ch.querySelector('.fader');
       this.drag(ch.querySelector('.fd'), f, (s, dx, dy, r) => { f.value = clamp(s.v - dy / Math.max(60, r.height - 16), 0, 1); f.oninput(); });
       for (const kw of ch.querySelectorAll('.kw')) {
-        const k = kw.querySelector('.knob'), min = +k.dataset.min, max = +k.dataset.max;
-        this.drag(kw, k, (s, dx, dy) => { const v = clamp(s.v - dy / 130 * (max - min), min, max); mixerSet(id, k.dataset.k, Math.abs(v) < 0.05 ? 0 : v); }, () => mixerSet(id, k.dataset.k, +k.dataset.def));
+        const k = kw.querySelector('.knob'), put = (v) => (k._set ? k._set(v) : mixerSet(id, k.dataset.k, v)), min = +k.dataset.min, max = +k.dataset.max;
+        this.drag(kw, k, (s, dx, dy) => { const v = clamp(s.v - dy / 130 * (max - min), min, max); put(Math.abs(v) < 0.05 ? 0 : v); }, () => put(+k.dataset.def));
       }
-    }
-    const x = $('#xfader'); this.drag($('.xfade'), x, (s, dx, dy, r) => setXfader(clamp(s.v + dx / Math.max(60, r.width - 20), 0, 1)));
   },
+  // ---- B2B: i deck del socio sono una seconda coppia. La foto accanto alle onde dice di chi sono quelli che si aprono toccandola ----
+  jam(on) {
+    if (!this.mateBtn) {
+      const b = this.mateBtn = document.createElement('button'); b.id = 'phMate'; b.onclick = () => this.pair(!this.mate); $('.app').append(b);
+      for (const id of ['C', 'D']) this.guest(decks[id]);
+      // mentre si guardano i suoi deck, in libreria i tasti A e B diventano C e D
+      $('#libBody').addEventListener('click', (e) => {
+        const x = this.mate && e.target.closest('[data-act=A],[data-act=B]'); if (!x) return; e.stopPropagation();
+        const t = byId(x.closest('tr').dataset.id), d = decks[x.dataset.act === 'A' ? 'C' : 'D']; if (t) d.load(t).then((ok) => ok && toast(`«${t.title}» va sul deck ${d.id}`));
+      }, true);
+    }
+    document.documentElement.classList.toggle('ph-jam', on); this.pair(false, true);
+  },
+  // C e D nascono come copia di A e B, già disposti: qui si riattaccano le dita
+  guest(d) {
+    const el = d.el, q = (s) => el.querySelector(s), tabs = q('.ph-tabs'), free = () => !d.track, lib = () => this.go('lib');
+    tabs.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; el.dataset.pg = b.dataset.p; for (const x of tabs.children) { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b); } };
+    q('.dmore').addEventListener('click', (e) => { const b = e.target.closest('[data-hc]'); if (b && d.hot && d.hot[+b.dataset.hc] != null) { d.hotCue(+b.dataset.hc, true); toast('Hot cue ' + (+b.dataset.hc + 1) + ' cancellato'); } });
+    q('.title').onclick = q('.artist').onclick = lib; q('.disc').addEventListener('click', (e) => { if (free()) { e.stopPropagation(); lib(); } }, true);
+    this.free[d.id] = () => el.classList.toggle('ph-free', free()); this.free[d.id](); this.pitch(d); this.strip1($(`.ch[data-ch=${d.id}]`));
+  },
+  pair(v, still) {
+    this.mate = v; document.documentElement.classList.toggle('ph-mate', v); this.face();
+    if (this.view === 'mix' && !still && !Motion.still) this.enter('mix');
+    requestAnimationFrame(() => { for (const d of Object.values(decks)) d.renderOverview(); });
+  },
+  face() {
+    const b = this.mateBtn; if (!b) return; const a = $(this.mate ? '#deckA .jd-av' : '#deckC .jd-av'), h = a ? a.innerHTML : '', t = this.mate ? 'Torna ai tuoi deck' : 'Deck di ' + Jam.mate;
+    if (b.title !== t) { b.title = t; b.setAttribute('aria-label', t); } if (b._h === h) return; b._h = h; b.innerHTML = h;
+    if (!Motion.still && b.firstChild) b.firstChild.animate([{ transform: 'scale(.5)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, easing: Motion.SPRING });
+  },
+  // elenco di effetti e roll: occupa il suo deck e basta, onde e mixer restano liberi
+  list(el, d) {
+    const r = d.el.getBoundingClientRect(); for (const k of ['left', 'top', 'width', 'height']) el.style[k] = r[k] + 'px';
+    if (!Motion.still) el.animate([{ transform: 'translateY(14px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: Motion.OUT });
+  },
+
   // ---- onde: nelle altre viste diventano una riga sola, con play e tempo che resta ----
   strip() {
     this.tag = {};
@@ -168,7 +212,7 @@ this.btn.title = 'Apri il menu'; this.btn.setAttribute('aria-label', 'Apri il me
     $('#waves').addEventListener('click', (e) => { if (this.view !== 'mix' && !e.target.closest('.ph-tag')) this.go('mix'); });
   },
   tick() {
-    this.free.A(); this.free.B();
+    for (const k in this.free) this.free[k](); if (Jam.on) this.face();
     if (this.view === 'mix' || document.hidden) return;
     for (const id of ['A', 'B']) {
       const d = decks[id], g = this.tag[id], on = d.playing && !Hold.on, t = d.buffer ? '-' + fmtDur(Math.max(0, d.buffer.duration - d.pos)) : '';
