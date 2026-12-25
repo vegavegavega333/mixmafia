@@ -201,9 +201,9 @@ html.phone{--wv:72px;--mb:46px;--gap:6px;--sx:max(env(safe-area-inset-left,0px),
 .phone .ot-w .sm-gen{display:grid;grid-template-columns:1fr 1fr}.phone .ot-w .sm-g{height:38px}
 
 /* libreria: una colonna sola per icone e testi */
-.phone[data-ph=lib] body .bottom{grid-template-columns:170px minmax(0,1fr)}
+.phone[data-ph=lib] body .bottom{grid-template-columns:182px minmax(0,1fr)}
 .phone .side #lvMatch{padding:0 0 0 10px;gap:9px;font-size:13.5px}.phone #lvMatch>svg{display:block}
-.phone .side .lvd{position:relative;width:28px;height:28px;min-height:28px!important}.phone .side .lvd::before{content:"";position:absolute;inset:-6px -2px}.phone .side .lv-match .lvd+.lvd{margin:0 4px 0 4px}
+.phone .side .lvd{position:relative;width:28px;height:28px;min-height:28px!important}.phone .side .lvd::before{content:"";position:absolute;inset:-6px -2px}.phone .side .lv-match .lvd+.lvd{margin:0 4px 0 2px}
 .phone .side .hint{font-size:12.5px!important}
 .phone .fxactions{bottom:-16px;padding-bottom:16px;background:#101217;box-shadow:0 -1px 0 var(--line)}
 .phone #deckC{order:-1}.phone #deckD{order:1}
