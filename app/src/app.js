@@ -4375,7 +4375,7 @@ function init() {
   // con la musica ferma e nessuno che tocca niente bastano 10 disegni al secondo: il PC riposa. Al primo gesto si torna subito a pieno ritmo
   let busyT = performance.now(), slow = 0;
   const wake = Awake.draw = () => { busyT = performance.now(); if (slow) { clearTimeout(slow); slow = 0; requestAnimationFrame(loop); } };
-  for (const e of ['pointermove', 'pointerdown', 'pointerup', 'wheel', 'keydown', 'keyup', 'input', 'change', 'dragover', 'drop', 'resize', 'focus']) window.addEventListener(e, wake, { capture: true, passive: true });
+  for (const e of ['pointermove', 'pointerdown', 'pointerup', 'click', 'wheel', 'keydown', 'keyup', 'input', 'change', 'dragover', 'drop', 'resize', 'focus']) window.addEventListener(e, wake, { capture: true, passive: true });
   const moving = () => { for (const d of Jam.decks()) if (d.playing || d.scr) return true; return Automix.on || Levels.S.A.v > 0 || Levels.S.B.v > 0; };
   const loop = (t) => {
     if (moving()) busyT = t;

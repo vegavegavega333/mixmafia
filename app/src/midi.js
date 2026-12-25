@@ -207,7 +207,7 @@ const Midi = {
     else if (a === 'cue' && d._midiCueHeld) { d._midiCueHeld = false; if (d.playing) d.pause(); d.pausedPos = d.cue; updateDeckUI(d); }
   },
   onMsg(info, data) {
-    if (Awake.draw) Awake.draw(); // schermo a riposo: torna subito a pieno ritmo
+    if (typeof Awake !== 'undefined' && Awake.draw) Awake.draw(); // schermo a riposo: torna subito a pieno ritmo
     let [st, no, v] = data; if (data.length < 3) v = 0;
     let type = st & 0xF0;
     if (type === 0x80) { type = 0x90; st = 0x90 | (st & 0x0F); v = 0; } // note-off come note-on a velocità 0

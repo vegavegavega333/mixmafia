@@ -16,7 +16,7 @@ const F = path.resolve(process.argv[4] || path.join(__dirname, '../dist/index.ht
   const read = (id) => p.evaluate(async (id) => {
     const d = __dj.decks[id], cv = document.getElementById('wave' + id), g = cv._g, H = cv.height, W = cv.width, L = [], f0 = g.fillRect;
     g.fillRect = function (x, y, w, h) { const m = /^rgba\(255, 255, 255, ([\d.]+)\)$/.exec(this.fillStyle); if (m && y === 0 && h === H && +m[1] > 0.1) L.push([x + w / 2, +m[1]]); return f0.call(this, x, y, w, h); };
-    cv._k = null; await new Promise(r => requestAnimationFrame(() => setTimeout(r, 40))); g.fillRect = f0;
+    cv._k = null; for (let i = 0; i < 100 && cv._k === null; i++) await new Promise(r => setTimeout(r, 10)); g.fillRect = f0;
     const sec = window.__zoomSec || 8, pps = W / (sec * d.rate), t0 = d.pos - sec * d.rate / 2, a = d.a;
     const seen = new Map(); for (const [x, al] of L) { const k = d.beatOf(t0 + x / pps); seen.set(Math.round(k), { e: Math.abs(k - Math.round(k)), al }); }
     let err = 0, wrong = 0; for (const [k, v] of seen) { err = Math.max(err, v.e); const bar = ((k - a.barOffset) % 4 + 4) % 4 === 0, ph = ((k - a.phraseOffset) % 32 + 32) % 32 === 0; if ((v.al > 0.3) !== (bar || ph)) wrong++; }
