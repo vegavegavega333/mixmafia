@@ -30,7 +30,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
 
   // ---------- la console di Marco sui dischi di Vega ----------
   await E(M, async () => { await __dj.Midi.init(true); __dj.Midi.soft = false; }); await sleep(200);
-  await E(M, () => { S(0x92, 28, 127); hit(0x9F, 7); S(0x82, 28, 0); }); ok(await wf(M, () => __dj.Jam.bank && document.querySelector('#jamWho .on').textContent === 'Vega'), 'SHIFT + VIEW passa ai dischi di Vega');
+  await E(M, () => { S(0x92, 28, 127); hit(0x9F, 7); S(0x82, 28, 0); }); ok(await wf(M, () => __dj.Jam.deck('A').id === 'C' && __dj.Jam.deck('B').id === 'B'), 'SHIFT sinistro + VIEW: il lato sinistro passa a Vega 1, il destro resta'); await E(M, () => { S(0x93, 28, 127); hit(0x9F, 7); S(0x83, 28, 0); }); ok(await wf(M, () => __dj.Jam.bank), 'e con quello destro anche l\'altro');
   ok(await E(M, () => document.querySelector('#deckC').classList.contains('slim') && document.querySelector('#deckA').classList.contains('mini')), 'e la sua riga si apre');
   const D = { A: 0, B: 1 }, note = (d, n, v = 127) => E(M, (a, n, v) => S(a - (v ? 0 : 16), n, v), 0x92 + D[d], n, v), tap = async (d, n) => { await note(d, n); await note(d, n, 0); }, cc = (ch, n, v) => E(M, (c, n, v) => S(c, n, v), ch, n, v);
   const chk = async (m, f, ...a) => ok(await wf(V, f, 4000, ...a), m), mine = () => E(M, () => { const A = __dj.decks.A, B = __dj.decks.B; return !A.track && !B.track && !A.playing && !B.playing; });
@@ -68,7 +68,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
   await E(M, () => { const s = document.querySelector('#xfaderJ'); s.value = 0.9; s.oninput(); }); await chk('crossfader a schermo', () => Math.abs(+document.querySelector('#xfader').value - 0.9) < 0.01);
   await E(V, () => { const s = document.querySelector('#xfader'); s.value = 0.5; s.dispatchEvent(new Event('input')); }); ok(await wf(M, () => Math.abs(+document.querySelector('#xfaderJ').value - 0.5) < 0.01), 'e Marco vede quello di Vega');
   await E(M, () => __dj.setLibView('shared')); ok(await wf(M, () => document.querySelectorAll('#libBody tr.trk').length === 4), 'Libreria condivisa: i brani di tutti e due'); await E(M, () => document.querySelector('#sideNav [data-lv=all]').click()); ok(await wf(M, () => document.querySelectorAll('#libBody tr.trk').length === 2), 'Tutti i brani: solo i suoi');
-  await E(M, () => document.querySelector('#libBody tr.trk [data-act=B]').click()); ok(await wf(V, () => __dj.decks.B.track && __dj.decks.B.track.peer && __dj.decks.B.buffer, 25000) && await E(M, () => !__dj.decks.B.track), 'il tasto B della libreria carica sul B di Vega');
+  // un brano va sul deck di chi ce l'ha, e quel lato della console lo segue
+  const rowOf = (n) => E(M, (n) => { const L = [...document.querySelectorAll('#libBody tr.trk')], r = L.filter((x) => x.classList.contains('peer') === (n === 'suo')); return [r.length, r.length && getComputedStyle(r[0].querySelector('[data-act=B]'), '::after').content]; }, n), load = (peer, act) => E(M, (p, act) => document.querySelector(`#libBody tr.trk${p ? '.peer' : ':not(.peer)'} [data-act=${act}]`).click(), peer, act);
+  await load(false, 'B'); ok(await wf(M, () => __dj.decks.B.buffer && __dj.decks.B.track && !__dj.decks.B.track.peer && __dj.Jam.deck('B').id === 'B' && __dj.Jam.deck('A').id === 'C', 25000), 'un brano di Marco va sul suo B e solo quel lato torna a lui');
+  await E(M, () => __dj.setLibView('shared')); await wf(M, () => document.querySelectorAll('#libBody tr.peer').length === 2); let rw = await rowOf('suo'), rm = await rowOf('mio'); ok(rw[0] === 2 && rw[1] === '"D"' && rm[1] === 'none', 'in libreria i tasti dicono dove va: ' + rw + ' ' + rm);
+  await load(true, 'B'); ok(await wf(M, () => __dj.Jam.deck('B').id === 'D') && await wf(V, () => __dj.decks.B.track && __dj.decks.B.buffer), 'un brano di Vega va su Vega 2 e il lato destro lo segue');
 
   // ---------- tutti e due sullo stesso disco ----------
   await E(V, () => { if (!__dj.decks.A.playing) __dj.decks.A.play(); }); await sleep(300);
@@ -76,10 +80,52 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
   await chk('Marco filtra mentre Vega toglie i bassi, sullo stesso disco', () => +document.querySelector('.ch[data-ch=A] [data-k=filter]').dataset.v > 0.9 && +document.querySelector('.ch[data-ch=A] [data-k=low]').dataset.v < -0.9);
   ok(await wf(M, () => +document.querySelector('.ch[data-ch=C] [data-k=low]').dataset.v < -0.9), 'e ognuno vede la mano dell\'altro');
   await E(V, () => { __dj.Jam.sel(true); }); ok(await wf(V, () => __dj.Jam.bank), 'Vega può stare sui dischi di Marco mentre Marco è sui suoi'); await E(V, () => __dj.Jam.sel(false));
-  await M.click('[data-bank="0"]'); await E(M, async () => { await __dj.decks.A.load(__dj.lib.tracks[0]); hit(0x92, 10); }); ok(await wf(M, () => __dj.decks.A.playing), 'tornato sui suoi, la console comanda i suoi');
+  await M.click('#deckA .title'); await M.click('#deckB .title'); await E(M, async () => { await __dj.decks.A.load(__dj.lib.tracks[0]); hit(0x92, 10); }); ok(await wf(M, () => __dj.decks.A.playing), 'tornato sui suoi, la console comanda i suoi');
+
+  // ---------- il deck che tocchi è quello che suoni, un lato per volta ----------
+  const sides = () => E(M, () => __dj.Jam.deck('A').id + __dj.Jam.deck('B').id), at = async (q) => { const h = await M.$(q), r = await h.boundingBox(); await M.mouse.move(r.x + r.width / 2, r.y + r.height / 2); };
+  await E(M, async () => { __dj.Midi.soft = true; await __dj.decks.B.load(__dj.lib.tracks[1]); if (!__dj.decks.B.playing) __dj.decks.B.play(); }); if (!await E(V, () => __dj.decks.A.playing)) await E(V, () => __dj.decks.A.play()); await sleep(400);
+  ok(await sides() === 'AB' && !await M.$('[data-bank]'), 'in alto non c\'è più niente da scegliere');
+  await M.click('#deckC .title'); ok(await sides() === 'CB', 'toccato Vega 1: il lato sinistro è suo, il destro resta di Marco'); await sleep(700);
+  ok(await E(M, () => ['A', 'B', 'C', 'D'].map((x) => +document.querySelector('#deck' + x).classList.contains('mano')).join('') === '0110' && !document.querySelector('#deckC').matches('.mini') && !document.querySelector('#deckB').matches('.mini') && document.querySelector('.console').scrollHeight <= document.querySelector('.console').clientHeight + 1), 'i due deck scelti sono aperti ed evidenziati, uno per riga');
+  for (const [q, want, m] of [['.ch[data-ch=D] .knob', 'CD', 'una manopola del mixer'], ['.ch[data-ch=A] .knob', 'AD', 'e l\'altra'], ['#deckC .disc', 'CD', 'il disco'], ['#waveB', 'CB', 'l\'onda'], ['#deckA .cue', 'AB', 'un tasto di un deck ridotto']]) { await M.click(q); ok(await sides() === want, 'si sceglie anche toccando ' + m); await sleep(120); }
+  await sleep(500); ok(await E(M, () => document.querySelector('#deckA').matches('.mini')), 'e quel deck non si sposta sotto il dito');
+  await E(V, () => { const b = document.querySelector('#deckC .pad'); b.click(); }); ok(await sides() === 'AB', 'quello che tocca Vega non cambia la scelta di Marco');
+  // un gesto tenuto non salta di deck
+  await M.click('#deckA .title'); await E(M, () => { if (!__dj.decks.A.playing) __dj.decks.A.play(); }); await note('A', 33); ok(await wf(M, () => !!__dj.decks.A.scr), 'mano sul piatto, disco di Marco'); const turn = (n) => E(M, async (n) => { window.QQ = window.QQ || 8000; for (let i = 0; i < n; i++) { QQ += 20; S(0xB2, 0x37, QQ >> 7); S(0xB2, 0x4D, QQ & 127); await new Promise((r) => setTimeout(r, 6)); } }, n);
+  await turn(10); await M.click('#deckC .title'); ok(await sides() === 'CB', 'tocca Vega 1 con la mano ancora sul piatto'); const v0 = await E(M, () => __dj.decks.A.pos); await turn(25); await sleep(80);
+  ok(await E(M, (v) => !!__dj.decks.A.scr && __dj.decks.A.pos > v + 0.5, v0) && await E(V, () => !__dj.decks.A.scr), 'lo scratch continua sul disco di prima'); await note('A', 33, 0); await turn(6); ok(await wf(M, () => !__dj.decks.A.scr && __dj.decks.A.playing), 'lasciato, riparte'); await sleep(400);
+  await note('A', 33); await chk('la mano dopo è sul disco di Vega', () => !!__dj.decks.A.scr); await note('A', 33, 0); await chk('e si lascia', () => !__dj.decks.A.scr);
+  // carico con la mano sul piatto: il lato aspetta che la tolga
+  await M.click('#deckA .title'); await M.click('#deckB .title'); await E(V, () => __dj.decks.A.pause()); await wf(M, () => !__dj.decks.C.air); await sleep(400);
+  await note('A', 33); await turn(5); await E(M, () => { __dj.lib.sel = __dj.Jam.shelf.list[1]; hit(0x9F, 1); }); await chk('LOAD di un brano di Vega: va su Vega 1', () => __dj.decks.A.track && __dj.decks.A.track.key === __dj.lib.tracks[1].key && __dj.decks.A.buffer); await turn(10);
+  ok(await sides() === 'AB' && await E(M, () => !!__dj.decks.A.scr), 'con la mano sul piatto il lato non si muove'); await note('A', 33, 0); ok(await wf(M, () => __dj.Jam.deck('A').id === 'C'), 'tolta la mano, ci passa da solo');
+  await E(M, () => { __dj.decks.A.pause(); __dj.lib.sel = __dj.lib.tracks[0]; hit(0x9F, 1); }); ok(await wf(M, () => __dj.Jam.deck('A').id === 'A' && __dj.decks.A.track === __dj.lib.tracks[0] && __dj.decks.A.buffer, 8000), 'LOAD di un brano di Marco: il lato torna a lui');
+  // deck in onda: il brano di Vega va su quello libero dello stesso lato
+  await E(V, () => { __dj.decks.A.play(); }); await wf(M, () => __dj.decks.C.air); await E(M, () => { __dj.lib.sel = __dj.Jam.shelf.list[0]; hit(0x9F, 1); }); ok(await wf(M, () => __dj.decks.A.track && __dj.decks.A.track.peer && __dj.decks.A.buffer, 25000) && await sides() === 'AB', 'Vega 1 è in onda: il suo brano arriva su Marco 1, senza spostare niente');
+  await E(M, async () => { await __dj.decks.A.load(__dj.lib.tracks[0]); __dj.decks.A.play(); }); await sleep(300);
+  // SLIP
+  await tap('A', 36); ok(await sides() === 'CB' && await wf(M, () => LED['146/36'] === 127 && LED['147/36'] === 1), 'SLIP: il lato sinistro passa a Vega 1 e il tasto si accende'); await tap('A', 36); ok(await sides() === 'AB' && await wf(M, () => LED['146/36'] === 1), 'di nuovo: torna a Marco'); await tap('B', 36); ok(await sides() === 'AD', 'quello destro cambia il destro'); await tap('B', 36);
+  // console con i deck 3 e 4 dietro un tasto, e console senza niente di pronto
+  const other = (name, f) => E(M, async (name, f) => { const J = __dj.Midi, i = { name, held: new Map(), echo: new Map(), preset: J.findPreset(name), led: new Map() }; J.inputs.set('X', i); const s = (...m) => J.onMsg(i, new Uint8Array(m)), at = () => __dj.Jam.deck('A').id + __dj.Jam.deck('B').id, o = []; eval(f); J.inputs.delete('X'); return o.join(); }, name, f);
+  ok(await other('DDJ-SB3', 's(0x92,0x0B,127);o.push(at());s(0x82,0x0B,0);s(0x93,0x0B,127);o.push(at());s(0xB2,19,60);s(0x90,0x0B,127);s(0x91,0x0B,127);o.push(at())') === 'CB,CD,AB', 'DDJ-SB3: il tasto dei deck 3 e 4 cambia il lato e torna');
+  ok(await other('DDJ-SX', 's(0xB2,19,60);s(0xB0,19,60);o.push(at());s(0x92,88,127);s(0x92,88,0);o.push(at());s(0x90,88,127);s(0x90,88,0);o.push(at())') === 'AB,CB,AB', 'DDJ-SX: i fader dei canali 3 e 4 non cambiano niente, i tasti del deck 3 sì');
+  ok(await other('DDJ-200', 'J.maps.set("L:DDJ-200|144|99",{a:"mate",d:"A"});s(0x90,99,127);s(0x80,99,0);o.push(at());s(0x90,99,127);o.push(at());J.maps.delete("L:DDJ-200|144|99")') === 'CB,AB', 'DDJ-200: un tasto imparato fa lo stesso');
+  await M.click('.tabs [data-tab="connect"]'); await E(M, () => { document.querySelector('.cn-midi').open = true; __dj.Midi.renderPanel(); }); ok(/SLIP passa quel lato/.test(await E(M, () => document.querySelector('.cs-duo').textContent)), 'in Collega c\'è scritto quale tasto usare');
+  const roll = () => Promise.all([V, M].map((p) => E(p, () => { const d = __dj.decks.A; if (!d.playing) d.play(); d.seek(5); }))); await roll(); await sleep(300);
+  // manopole e fader: nessun salto, si riagganciano passando dal valore del deck nuovo
+  const fv = (p, d) => E(p, (d) => +document.querySelector(`.ch[data-ch=${d}] .fader`).value, d); await E(V, () => __dj.Midi.cont('fader', __dj.decks.A, 'A', 0.8)); await wf(M, () => Math.abs(+document.querySelector('.ch[data-ch=C] .fader').value - 0.8) < 0.01);
+  await M.click('#deckA .title'); await E(M, () => __dj.Midi.cont('fader', __dj.decks.A, 'A', 0.3)); await cc(0xB0, 14, 38); await cc(0xB0, 14, 30); ok(Math.abs(await fv(M, 'A') - 30 / 127) < 0.01, 'fader agganciato al disco di Marco'); await M.click('#deckC .title');
+  await cc(0xB0, 14, 34); await cc(0xB0, 14, 50); await sleep(150); ok(Math.abs(await fv(V, 'A') - 0.8) < 0.01, 'cambiato deck, il volume di Vega non salta'); for (let v = 52; v <= 110; v += 4) await cc(0xB0, 14, v); await chk('e si aggancia passando dal suo valore', () => +document.querySelector('.ch[data-ch=A] .fader').value > 0.82);
+  await M.click('#deckA .title'); await cc(0xB0, 14, 105); await sleep(100); ok(Math.abs(await fv(M, 'A') - 30 / 127) < 0.01, 'tornato indietro, nemmeno il suo');
+  // crossfader tra un disco di Vega e uno di Marco
+  await M.click('#deckC .title'); await E(M, () => { const s = document.querySelector('#xfader'); s.value = 0.5; s.dispatchEvent(new Event('input')); }); await E(V, () => { const s = document.querySelector('#xfader'); s.value = 0.5; s.dispatchEvent(new Event('input')); }); await sleep(300);
+  ok(await E(M, () => document.querySelector('.xfade.jd .xa').textContent + document.querySelector('.xfade.jd .xb').textContent) === 'CB', 'il crossfader dice tra quali deck lavora'); await E(M, () => { for (let v = 64; v <= 127; v++) S(0xBF, 14, v); }); await chk('tutto a destra: si chiude Vega 1', () => +document.querySelector('#xfader').value > 0.98); ok(await E(M, () => +document.querySelector('#xfader').value > 0.98), 'e resta Marco 2'); await E(M, () => { for (let v = 127; v >= 64; v--) S(0xBF, 14, v); });
+  await M.keyboard.press('ArrowUp'); ok(await wf(M, () => !__dj.Jam.any), 'freccia su: tutti e due i suoi');
 
   // ---------- il collegamento cade a tasto premuto ----------
-  await M.click('[data-bank="1"]'); await note('A', 33); await chk('mano sul piatto', () => !!__dj.decks.A.scr); await E(M, () => S(0x94, 6, 127)); await chk('ed effetto tenuto', () => __dj.Hands.S.A.fx.on);
+  await roll(); await sleep(300);
+  await M.click('#deckC .title'); await M.click('#deckD .title'); await note('A', 33); await chk('mano sul piatto', () => !!__dj.decks.A.scr); await E(M, () => S(0x94, 6, 127)); await chk('ed effetto tenuto', () => __dj.Hands.S.A.fx.on);
   await sleep(600); // sotto i 400 ms sarebbe un tocco, che lascia l'effetto acceso
   await M.close(); ok(await wf(V, () => !__dj.decks.A.scr && !__dj.Hands.S.A.fx.on && __dj.decks.A.playing, 40000), 'Marco sparisce: il disco di Vega riparte da solo');
   ok(!errs.length, 'nessun errore ' + errs.join(' | ')); await b.close(); console.log(fails.length ? 'FALLITO: ' + fails.join(' / ') : 'jam_comandi: ok'); process.exit(fails.length ? 1 : 0);

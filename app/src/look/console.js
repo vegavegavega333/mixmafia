@@ -143,6 +143,7 @@ const ConsoleUI = {
       // una sola console e tutto a posto: il nome è già nella testata
       if (L.length > 1 || L[0].busy || un) for (const d of L) h += `<div class="cs-dev mdev"><b>${escapeHtml(d.preset ? d.preset.name : d.name)}</b><span class="${d.busy ? 'bad' : ''}">${d.busy ? 'La sta usando un altro programma: chiudilo e ricollega la console' : d.preset ? 'Mappata in automatico' : d.own ? 'Configurata da te' : 'Non la conosco ancora: configurala in pochi minuti'}</span></div>`;
       h += this.svg() + `<div class="cs-now" id="midiLast"><span>${learn ? this.ask(learn) : 'Muovi un comando: lo vedi qui'}</span><b id="${learn ? 'midiCapN' : ''}"></b></div>`;
+      h += this.duo(L);
       h += `<button id="midiGuide" class="${un ? 'primary' : 'cs-wide'}">Configura passo per passo</button>`;
       h += `<div class="seg am-seg" id="csTabs" role="group" aria-label="Comandi">${this.TABS.map(([k, t]) => `<button data-t="${k}" class="${k === this.tab ? 'on' : ''}" aria-pressed="${k === this.tab}">${t}</button>`).join('')}</div>${this.list()}`;
     }
@@ -159,13 +160,21 @@ const ConsoleUI = {
     this.wire(el);
   },
   ask(l) { return `${l.a === 'jog' ? 'Gira il piatto in avanti di un giro' : MIDI_ABS.has(l.a) && l.a !== 'brake' ? 'Muovi da un estremo all\'altro' : 'Premi sulla console'}: ${escapeHtml(l.label)}`; },
+  chip(B, a, d) {
+    const b = B.get(a + '|' + d), l = Midi.learn, on = l && l.a === a && (l.d || '') === d, t = this.name(a) + (d ? ', deck ' + d : ''); return `<button data-ml="${a}" ${d ? `data-md="${d}"` : ''} class="${on ? 'ask' : b ? 'm' : ''}" title="${escapeHtml(on ? 'Annulla' : b ? b.full + '. Clicca per cambiarlo' : 'Clicca, poi muovi il comando sulla console')}" aria-label="${escapeHtml(t + ': ' + (on ? 'in ascolto' : b ? b.t : 'da imparare'))}">${on ? 'Annulla' : b ? b.t : 'Impara'}</button>`;
+  },
+  // controllo back to back: il tasto che porta un lato della console sui dischi del socio e lo riporta sui propri
+  duo(L) {
+    if (!L.length) return ''; const B = this.bound(), w = Jam.on ? escapeHtml(Jam.mate) : '', own = ['A', 'B'].some((d) => (B.get('mate|' + d) || {}).own), I = [...Midi.inputs.values()].filter((i) => i.preset);
+    const key = own ? 'Il tasto che hai scelto' : I.some((i) => i.preset === MIDI_PRIME2) ? '<b>SLIP</b>' : I.some((i) => Midi.layers(i)) ? 'Il tasto dei deck 3 e 4' : '';
+    return `<div class="cs-list cs-duo"><div class="cs-dt">Controllo back to back</div><p>In jam ognuno comanda i suoi dischi. ${key ? `${key} passa quel lato della console ai dischi ${w ? 'di ' + w : 'del socio'}, e premendolo di nuovo torni ai tuoi.` : `Scegli un tasto che non usi per passare, un lato alla volta, ai dischi ${w ? 'di ' + w : 'del socio'} e tornare ai tuoi. Senza tasto, tocca il deck sullo schermo.`}</p><div class="cs-row"><span>Lato sinistro e destro</span>${this.chip(B, 'mate', 'A') + this.chip(B, 'mate', 'B')}</div></div>`;
+  },
   list() {
-    const B = this.bound(), T = this.TABS.find((t) => t[0] === this.tab), used = new Set(this.TABS.flatMap((t) => t[2])), one = new Set(MIDI_GLOBAL.map((x) => x[0]));
-    const all = T[2].length ? T[2] : [...MIDI_ACTIONS.map((x) => x[0]), 'pfl', 'hpvol', 'hpmix', ...MIDI_GLOBAL.map((x) => x[0])].filter((a) => !used.has(a)), l = Midi.learn;
-    const chip = (a, d) => { const b = B.get(a + '|' + d), on = l && l.a === a && (l.d || '') === d, t = this.name(a) + (d ? ', deck ' + d : ''); return `<button data-ml="${a}" ${d ? `data-md="${d}"` : ''} class="${on ? 'ask' : b ? 'm' : ''}" title="${escapeHtml(on ? 'Annulla' : b ? b.full + '. Clicca per cambiarlo' : 'Clicca, poi muovi il comando sulla console')}" aria-label="${escapeHtml(t + ': ' + (on ? 'in ascolto' : b ? b.t : 'da imparare'))}">${on ? 'Annulla' : b ? b.t : 'Impara'}</button>`; };
+    const B = this.bound(), T = this.TABS.find((t) => t[0] === this.tab), used = new Set(['mate', ...this.TABS.flatMap((t) => t[2])]), one = new Set(MIDI_GLOBAL.map((x) => x[0]));
+    const all = T[2].length ? T[2] : [...MIDI_ACTIONS.map((x) => x[0]), 'pfl', 'hpvol', 'hpmix', ...MIDI_GLOBAL.map((x) => x[0])].filter((a) => !used.has(a)), chip = (a, d) => this.chip(B, a, d);
     return `<div class="cs-list ${all.every((a) => one.has(a) || MIDI_ONE.has(a)) ? 'one' : ''}">${T[0] === 'etc' ? '' : '<div class="cs-h"><span></span><i class="a">A</i><i class="b">B</i></div>'}${all.map((a) => `<div class="cs-row"><span>${this.name(a)}</span>${one.has(a) || MIDI_ONE.has(a) ? chip(a, '') : chip(a, 'A') + chip(a, 'B')}</div>`).join('')}</div>`;
   },
-  relist() { const o = this.root.querySelector('.cs-list'); if (!o) return; o.outerHTML = this.list(); this.wireList(); },
+  relist() { const o = this.root.querySelector('.cs-list:not(.cs-duo)'); if (!o) return; o.outerHTML = this.list(); this.wireList(); },
   wireList() {
     this.root.querySelectorAll('[data-ml]').forEach((b) => b.onclick = () => {
       const a = b.dataset.ml, d = b.dataset.md || null, l = Midi.learn;

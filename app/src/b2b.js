@@ -337,10 +337,10 @@ const B2B = (() => {
     const avatarOf = (it) => Profile.avatar({ name: it.by, photo: it.by === me().name ? me().photo : partner && it.by === partner.name ? partner.photo : '' }, 'sm');
     const row = (it, i) => {
       const t = (it.k && Jam.byKey(it.k)) || mine(it), sg = sugg && sugg.it.j === it.j, bpm = Number(it.bpm), kc = safeColor(it.kc), my = it.j[0] === S.role[0];
-      return `<div class="bb-ji${it.played ? ' done' : ''} ${my ? 'me' : 'mate'}" data-j="${escapeHtml(it.j)}"><span class="bb-cv"${t ? ` data-cov="${t.id}"` : ''} title="Suona dal PC di ${escapeHtml(it.by)}">${t ? covHtml(t) : '<i class="cov none"></i>'}${avatarOf(it)}</span><div class="bb-jt"><b title="${escapeHtml(it.title)}">${escapeHtml(it.title)}</b>${t && t._pull && !it.played ? `<span class="bb-get" data-id="${t.id}">In arrivo…</span>` : `<span>${escapeHtml(it.artist || it.by)}</span>`}</div>
+      return `<div class="bb-ji${it.played ? ' done' : ''} ${my ? 'me' : 'mate'}" data-j="${escapeHtml(it.j)}"><span class="bb-cv"${t ? ` data-cov="${t.id}"` : ''} title="Suona dal PC di ${escapeHtml(it.by)}">${t ? covHtml(t) : '<i class="cov none"></i>'}${avatarOf(it)}</span><div class="bb-jt"><b title="${escapeHtml(it.title)}">${escapeHtml(it.title)}</b>${t && t._pull && !it.played ? `<span class="bb-get" data-id="${t.id}">In arrivo…</span>` : `<span title="${escapeHtml(it.artist || '')}">Caricato da ${escapeHtml(it.by)}</span>`}</div>
         ${sg ? `<button class="bb-sg" data-cn="bSug" title="Starebbe meglio ${sugg.after ? 'dopo «' + escapeHtml(sugg.after.title) + '»' : 'in cima'}: BPM e tonalità più vicini. Tocca per spostarlo."><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${sugg.to < i ? 'M12 19V5M6 11l6-6 6 6' : 'M12 5v14M6 13l6 6 6-6'}"/></svg></button>` : ''}
         <span class="bb-jr"><span class="bb-jm">${Number.isFinite(bpm) && bpm > 0 ? bpm.toFixed(0) : ''}${it.key ? ` <span class="keychip" style="--k:${kc}">${escapeHtml(it.key)}</span>` : ''}</span>
-        ${it.played || !t ? '' : `<span class="bb-ja"><button data-cn="bLoad" data-d="A" data-id="${t.id}" title="Carica sul deck A">A</button><button data-cn="bLoad" data-d="B" data-id="${t.id}" title="Carica sul deck B">B</button></span>`}</span>
+        ${it.played || !t ? '' : `<span class="bb-ja">${['A', 'B'].map((d, i) => { const x = Jam.on && Jam.owner(t) ? 'CD'[i] : d; return `<button data-cn="bLoad" data-d="${d}" data-id="${t.id}" style="color:${deckVar(x)}" title="Carica sul deck ${x}">${x}</button>`; }).join('')}</span>`}</span>
         ${it.played ? '' : `<button class="ghost bb-x" data-cn="bRm" title="Togli" aria-label="Togli">×</button><span class="bb-h" title="Trascina per spostare"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 9h14M5 15h14"/></svg></span>`}</div>`;
     };
     return `<div class="cn-sec bb-jam"><div class="cn-h"><b>Coda della jam</b><span class="hint">${!L.length ? '' : L.length === 1 ? '1 brano' : L.length + ' brani'}</span></div>
@@ -412,7 +412,7 @@ const B2B = (() => {
     const it = b.closest('.bb-ji');
     if (a === 'bRm' && it) return jamDo({ op: 'rm', j: it.dataset.j });
     if (a === 'bSug' && sugg) { const L = jam.filter((x) => !x.played), tgt = L[sugg.to]; return jamDo({ op: 'move', j: sugg.it.j, to: Math.max(0, jam.indexOf(tgt)) }); }
-    if (a === 'bLoad') { const d = decks[b.dataset.d], t = byId(b.dataset.id); if (!d || !t) return; if (Remote.audible(d) && !Automix.swaps(d)) { toast(`Il deck ${d.id} è in onda`); return; } await d.load(t); setFocusDeck(d); }
+    if (a === 'bLoad') { const t = byId(b.dataset.id); if (Jam.on && !Phone.on) return void Jam.put(t, b.dataset.d); const d = decks[b.dataset.d]; if (!d || !t) return; if (Remote.audible(d) && !Automix.swaps(d)) { toast(`Il deck ${d.id} è in onda`); return; } await d.load(t); setFocusDeck(d); }
   }
   function profileChanged() { if (partner) C.send('prof', me(), partner.id); if (C) C.setMeta({ name: me().name }); }
   function init() {

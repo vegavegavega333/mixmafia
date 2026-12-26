@@ -8,9 +8,9 @@ const MIDI_ACTIONS = [
   ['touch', 'Piatto: tocco (scratch)'], ['fxsel', 'Rotella: scegli effetto'], ['fxok', 'Rotella premuta: conferma effetto'], ['fxon', 'Effetto on/off'], ['fxamt', 'Quantità effetto'],
   ['rollsel', 'Rotella: scegli roll'], ['roll', 'Roll (tieni premuto)'], ['loopoff', 'Esci dal loop, o chiudilo (LOOP OUT)'], ['brake', 'Stop vinile (tasto o manopola)'], ['bpmback', 'BPM originale'], ['keylock', 'Blocca la tonalità'],
   ['jumpb', 'Salta indietro di 4 beat'], ['jumpf', 'Salta avanti di 4 beat'], ['bendm', 'Rallenta finché tieni premuto'], ['bendp', 'Accelera finché tieni premuto'], ['vinyl', 'Vinile: il tocco fa lo scratch'], ['fxbeat', 'Rotella: tempo dell\'effetto'],
-  ['loopin', 'Inizio del loop (LOOP IN)'], ['censor', 'Al contrario finché tieni premuto (CENSOR)'], ['skipb', 'Torna all\'inizio del brano'], ['skipf', 'Carica il brano dopo in elenco'], ['shift', 'Shift: col pad cancella l\'hot cue']
+  ['loopin', 'Inizio del loop (LOOP IN)'], ['censor', 'Al contrario finché tieni premuto (CENSOR)'], ['skipb', 'Torna all\'inizio del brano'], ['skipf', 'Carica il brano dopo in elenco'], ['shift', 'Shift: col pad cancella l\'hot cue'], ['mate', 'Controllo back to back']
 ];
-const MIDI_GLOBAL = [['xf', 'Crossfader'], ['automix', 'Avvia/ferma Automix'], ['mixnow', 'Mixa ora'], ['fxswitch', 'Switch con effetto'], ['browse', 'Rotella: scorri i brani'], ['loadfree', 'Carica sul deck libero'], ['listprev', 'Playlist precedente'], ['listnext', 'Playlist successiva'], ['view', 'Ingrandisci la libreria'], ['bank', 'In B2B: i tuoi deck o quelli del socio']];
+const MIDI_GLOBAL = [['xf', 'Crossfader'], ['automix', 'Avvia/ferma Automix'], ['mixnow', 'Mixa ora'], ['fxswitch', 'Switch con effetto'], ['browse', 'Rotella: scorri i brani'], ['loadfree', 'Carica sul deck libero'], ['listprev', 'Playlist precedente'], ['listnext', 'Playlist successiva'], ['view', 'Ingrandisci la libreria'], ['bank', 'In B2B: i tuoi due deck o i due del socio']];
 // comandi di un deck che valgono anche sui deck del socio in B2B (li esegue il suo PC) e, tra questi, quelli da tenere premuti
 const MIDI_DECK = new Set(['play', 'cue', 'sync', 'hot1', 'hot2', 'hot3', 'hot4', 'loop', 'loopsel', 'fxsel', 'rollsel', 'roll', 'fxon', 'loopoff', 'loopin', 'brake', 'bpmback', 'keylock', 'jumpb', 'jumpf', 'bendm', 'bendp', 'fxbeat', 'censor', 'skipb', 'pad']);
 const MIDI_HOLD = new Set(['touch', 'roll', 'fxon', 'cue', 'bendm', 'bendp', 'pad', 'censor', 'shift']);
@@ -38,7 +38,7 @@ const MIDI_PRIME2 = (() => {
   ['A', 'B'].forEach((d, i) => {
     const n = 0x92 + i, c = 0xB2 + i, xn = 0x90 + i, xc = 0xB0 + i, fn = 0x94 + i, fc = 0xB4 + i;
     m.push([n, 8, 'sync', d, dim], [n, 9, 'cue', d, dim], [n, 10, 'play', d, dim], [n, 6, 'jumpb', d], [n, 7, 'jumpf', d], [n, 1, 'censor', d], [n, 4, 'skipb', d], [n, 5, 'skipf', d], [n, 28, 'shift', d, dim], [n, 37, 'loopin', d, dim], [n, 29, 'bendm', d], [n, 30, 'bendp', d],
-      [n, 34, 'keylock', d, dim], [n, 35, 'vinyl', d, dim], [n, 38, 'loopoff', d], [n, 39, 'loop', d, dim], [c, 32, 'loopsel', d], [c, 37, 'brake', d],
+      [n, 34, 'keylock', d, dim], [n, 35, 'vinyl', d, dim], [n, 36, 'mate', d, dim], [n, 38, 'loopoff', d], [n, 39, 'loop', d, dim], [c, 32, 'loopsel', d], [c, 37, 'brake', d],
       [n, 33, 'touch', d], [c, 0x4D, 'jog', d, { seq: 1000 }], [c, 0x1F, 'rate', d, { fine: true }], [c, 0x4B, 'rateLsb', d, { hi: 0x1F }],
       [xc, 3, 'trim', d], [xc, 4, 'hi', d], [xc, 6, 'mid', d], [xc, 8, 'low', d], [xc, 11, 'filter', d], [xc, 14, 'fader', d], [xn, 13, 'pfl', d, dim],
       [fn, 6, 'fxon', d, dim], [fc, 33, 'fxsel', d], [fn, 7, 'fxok', d], [fc, 34, 'fxbeat', d], [fc, 4, 'fxamt', d, { any: true }]);
@@ -53,7 +53,7 @@ MIDI_PRESETS.push(MIDI_PRIME2);
 const Midi = {
   guide: null, cap: null,
   soft: true, lights: true, ctl: new Map(), rels: new Map(), ledT: null,
-  access: null, turn: {}, calib: null, inputs: new Map(), maps: new Map(), seen: new Map(), pad: { A: 'cue', B: 'cue' }, vinyl: { A: true, B: true }, shift: { A: false, B: false }, learn: null, msb: new Map(), invertPitch: false, last: '',
+  access: null, turn: {}, calib: null, inputs: new Map(), maps: new Map(), seen: new Map(), pad: { A: 'cue', B: 'cue' }, vinyl: { A: true, B: true }, shift: { A: false, B: false }, jd: {}, learn: null, msb: new Map(), invertPitch: false, last: '',
   supported() { return !!navigator.requestMIDIAccess; },
   // la pagina è dentro un riquadro che non permette il MIDI (es. anteprima/link condiviso)?
   blockedHere() {
@@ -157,6 +157,7 @@ const Midi = {
       case 'loop': return !!d.loop;
       case 'loopin': return !!d._in && d._in.a === d.a && !d.loop;
       case 'shift': return this.shift[this.ph(d)];
+      case 'mate': return !!d.remote;
       case 'pfl': return Phones.cue[d.id];
       case 'hot1': case 'hot2': case 'hot3': case 'hot4': return d.hot[+a.slice(3) - 1] != null;
       case 'automix': return !!Automix.on;
@@ -207,10 +208,24 @@ const Midi = {
   },
   // cavo staccato con un comando ancora premuto: il rilascio non arriverà più, lo si fa qui (piatto, roll, effetto, pad, spinta del tempo e CUE non restano appesi)
   letGo(info) { for (const [k, m] of info.held) { info.held.delete(k); try { this.release(m.a, m.d, m.o); } catch (e) { console.warn('Console, rilascio:', e); } } },
-  // cambio di riga in B2B: quello che era premuto si lascia sul deck di prima, e manopole e cursori si riagganciano a quelli nuovi
-  handover() {
-    for (const i of this.inputs.values()) { const sh = [...i.held].filter(([, m]) => m.a === 'shift'); for (const [k] of sh) i.held.delete(k); this.letGo(i); for (const [k, m] of sh) i.held.set(k, m); }
-    for (const k of [...this.ctl.keys()]) if (!/\|hp(vol|mix)\|/.test(k)) this.ctl.delete(k);
+  // in B2B cambia il deck di un lato (L): quello che è premuto resta sul deck dov'era fino al rilascio (info.held), manopole e cursori di quel lato
+  // si riagganciano passando dal valore del deck nuovo, così niente salta
+  handover(L) { const re = new RegExp(`\\|(xf\\||[a-z]+\\|[${L.map((s) => (s === 'A' ? 'AC' : 'BD')).join('')}]$)`); for (const k of [...this.ctl.keys()]) if (re.test(k)) this.ctl.delete(k); },
+  // il piatto resta del deck su cui hai la mano, anche se intanto ne tocchi un altro, e finché non ha smesso di girare
+  plate(info, d, P) { const now = performance.now(), j = this.jd[P], h = [...info.held.values()].find((x) => x.a === 'touch' && this.ph(x.d) === P), t = h ? h.d : j && now - j.t < 300 ? j.d : d; this.jd[P] = { d: t, t: now }; return t; },
+  // una mano è ancora su questo lato: piatto che gira o tasto tenuto
+  busy(s) { const j = this.jd[s]; return !!j && performance.now() - j.t < 300 || [...this.inputs.values()].some((i) => [...i.held.values()].some((x) => x.a !== 'shift' && this.ph(x.d) === s)); },
+  // Console a due lati con i deck 3 e 4 dietro un tasto (DDJ-SB2, DDJ-SB3, DJ-505...): passando dall'altra parte i comandi arrivano su un altro canale.
+  // In B2B quel tasto porta il lato dal mio deck a quello del socio e indietro. lay = canale -> [lato, 0 o 1]; all = il canale cambia per tutto, mixer compreso
+  layers(info) {
+    if (info.lay !== undefined) return info.lay; info.lay = null; const c = { A: [], B: [] };
+    if (info.preset) for (const [s, , a, d] of info.preset.map) if (a === 'play' && c[d] && (s & 0xF0) === 0x90 && !c[d].includes(s & 15)) c[d].push(s & 15);
+    const [p, q] = c.A, [r, t] = c.B; if (c.A.length === 2 && c.B.length === 2 && q === p + 2 && r === p + 1 && t === p + 3) info.lay = { m: new Map([[p, ['A', 0]], [q, ['A', 1]], [r, ['B', 0]], [t, ['B', 1]]]), all: /DDJ-SB[23]/.test(info.preset.name), at: { A: 0, B: 0 } };
+    return info.lay;
+  },
+  layer(info, type, st, v, m) {
+    const L = this.layers(info), x = L && L.m.get(st & 15); if (!x || L.at[x[0]] === x[1] || (type === 0x90 && !v) || !(L.all || (type === 0x90 && m && m.a !== 'pfl'))) return;
+    L.at[x[0]] = x[1]; if (Jam.on) Jam.flip(x[0]);
   },
   release(a, d, o) {
     if (a === 'shift') { this.shift[this.ph(d)] = false; return; }
@@ -230,7 +245,7 @@ const Midi = {
     let lsb = 0; if (type === 0xE0) { lsb = no; no = 0; }
     info.heard = true; const learn = this.learn, m = learn ? null : this.lookup(info, st, no) || this.pairedLsb(info, st, no); this.note(info, type, st, no, v, m);
     if (learn) return this.capture(info, st, no, v, type);
-    if (!m) return;
+    this.layer(info, type, st, v, m); if (!m) return;
     resumeAudio();
     this.act(info, m, type, st, no, v, lsb);
     if (type === 0x90 && this.ledT) this.leds(); // la luce risponde al tasto subito, non al prossimo giro
@@ -264,13 +279,13 @@ const Midi = {
       if (c.two) { c.t = setTimeout(() => this.abs(info, a, d, id, (v * 128 + (c.lo == null ? 64 : c.lo)) / 16383), 6); return; }
       return this.abs(info, a, d, id, v / 127);
     }
-    if (m.abs) return this.jogAbs(info, m, d, v);
-    if (m.seq) return this.jogSeq(info, m, d, v, st, no);
-    if (a === 'jog') return this.jog(d, this.rel(v, info.name + '|' + st + '|' + no), info);
+    if (m.abs) return this.jogAbs(info, m, this.plate(info, d, P), v);
+    if (m.seq) return this.jogSeq(info, m, this.plate(info, d, P), v, st, no);
+    if (a === 'jog') return this.jog(this.plate(info, d, P), this.rel(v, info.name + '|' + st + '|' + no), info);
     // comandi da tenere premuti: serve anche il rilascio
     const on = v > 0, enc = type === 0xB0 && MIDI_ENC.has(a), o = { i: m.i, mode: this.pad[P], sh: this.shift[P], k: enc ? Math.sign(this.rel(v, info.name + '|' + st + '|' + no)) : null };
     if (MIDI_HOLD.has(a)) { if (on) info.held.set(hk, { a, d, o }); else { info.held.delete(hk); if (was) Object.assign(o, was.o); } }
-    if (a === 'touch') { if (on && !this.vinyl[P]) return; if (d.remote) return Jam.touch(d, on); if (on) Hands.scratchStart(d); else Hands.scratchEnd(d); return; }
+    if (a === 'touch') { this.jd[P] = { d, t: performance.now() }; if (on && !this.vinyl[P]) return; if (d.remote) return Jam.touch(d, on); if (on) Hands.scratchStart(d); else Hands.scratchEnd(d); return; }
     if (a === 'shift') { this.shift[P] = on; return; }
     if (a === 'browse') { const k = type === 0xB0 ? this.rels.get(info.name + '|' + st + '|' + no).last : on ? 1 : 0; if (k) this.browse(k); return; }
     if (enc ? !o.k : !on && !MIDI_HOLD.has(a)) return; // rotella ferma, o rilascio di un tasto (anche di quelli che mandano CC)
@@ -288,13 +303,14 @@ const Midi = {
       case 'loadfree': this.loadFree(); break;
       case 'listprev': this.list(-1); break;
       case 'listnext': this.list(1); break;
-      case 'load': if (lib.sel) d.load(lib.sel); else toast('Seleziona un brano in libreria'); break;
+      case 'load': if (lib.sel) Jam.put(lib.sel, P); else toast('Seleziona un brano in libreria'); break;
       case 'automix': Automix.toggle(); break;
       case 'mixnow': Automix.mixNow(); break;
       case 'fxswitch': Automix.fxSwitch(Automix.fxChoice); break;
       case 'skipf': this.loadNext(d); break;
       case 'bank': Jam.sel(!Jam.bank); break;
-      case 'view': if (Jam.on && (this.shift.A || this.shift.B)) { Jam.sel(!Jam.bank); break; } { const b = $('#viewSeg button:not(.on)'); if (b) b.click(); break; }
+      case 'mate': if (Jam.on) Jam.flip(P); else toast('Controllo back to back: in jam questo tasto passa ai dischi del socio, e di nuovo ai tuoi'); break;
+      case 'view': if (Jam.on && (this.shift.A || this.shift.B)) { for (const s of ['A', 'B']) if (this.shift[s]) Jam.flip(s); break; } { const b = $('#viewSeg button:not(.on)'); if (b) b.click(); break; }
     }
   },
   // un comando su un mio deck, dalla mia console o da quella del socio (jam.js). o.k = scatto della rotella (null = è un tasto), o.i, o.mode = pad e loro modo, o.sh = Shift
@@ -366,12 +382,12 @@ const Midi = {
   },
   loadNext(d) {
     const L = LibRows.arr, i = d.track ? L.findIndex((x) => x === d.track || x.key === d.track.key) : -1, t = i < 0 ? lib.sel : L[i + 1]; if (!t) return toast(i < 0 ? 'Seleziona un brano in libreria' : 'Era l\'ultimo brano dell\'elenco');
-    d.load(t);
+    Jam.put(t, this.ph(d));
   },
-  loadFree() {
-    const A = Jam.deck('A'), B = Jam.deck('B'), t = lib.sel; if (!t) return toast('Seleziona un brano in libreria');
-    const d = A.playing && B.playing ? [A, B].find(x => Automix.swaps(x)) : A.playing ? B : B.playing ? A : !A.buffer ? A : !B.buffer ? B : Jam.deck((focusDeck || decks.A).id);
-    if (d) d.load(t); else toast('I due deck stanno suonando: mettine uno in pausa per caricare');
+  loadFree(t = lib.sel) {
+    const m = Jam.owner(t), A = m == null ? Jam.deck('A') : decks[m ? 'C' : 'A'], B = m == null ? Jam.deck('B') : decks[m ? 'D' : 'B']; if (!t) return toast('Seleziona un brano in libreria');
+    const d = A.playing && B.playing ? [A, B].find(x => Automix.swaps(x)) : A.playing ? B : B.playing ? A : !A.buffer ? A : !B.buffer ? B : (focusDeck || decks.A).id === 'B' ? B : A;
+    if (d) Jam.place(d, t); else toast('I due deck stanno suonando: mettine uno in pausa per caricare');
   },
   list(k) {
     const V = $$('#sideNav [data-lv]').filter(b => b.offsetParent), i = V.findIndex(b => b.dataset.lv === (lib.view || 'all')), b = V[clamp(i + k, 0, V.length - 1)];
@@ -388,7 +404,7 @@ const Midi = {
   },
   // valore attuale a schermo, 0-1 come lo manderebbe la console
   curVal(a, d, id) {
-    if (a === 'xf') return +$(Jam.bank ? '#xfaderJ' : '#xfader').value;
+    if (a === 'xf') return Jam.on ? Jam.xfNow() : +$('#xfader').value;
     if (a === 'hpvol' || a === 'hpmix') return Phones.s[a.slice(2)];
     if (a === 'rate') { const r = d.remote ? Jam.val(d, a) : d._jogBase || d.rateNow; return ((this.invertPitch ? -1 : 1) * (1 - r) / d.range + 1) / 2; }
     const v = d.remote ? Jam.val(d, a) : mixerState[id || d.id][a]; return v == null ? null : a === 'fader' ? v : (v + 1) / 2;
@@ -413,7 +429,7 @@ const Midi = {
   // la stessa manopola sui deck del socio: il valore va al suo PC (true = fatto)
   contFar(a, d, x) {
     const ch = $(`.ch[data-ch="${d.id}"]`);
-    if (a === 'xf') Jam.xf(x); else if (a === 'fxamt') d.el.querySelector('.hamt')._set(x); else if (a === 'brake') Jam.slide({ d: d.id, a: 'brk', v: x * x * 4 });
+    if (a === 'fxamt') d.el.querySelector('.hamt')._set(x); else if (a === 'brake') Jam.slide({ d: d.id, a: 'brk', v: x * x * 4 });
     else if (a === 'fader') { const f = ch.querySelector('.fader'); f.value = x; f.oninput(); }
     else if (a === 'rate') { let v = (this.invertPitch ? -1 : 1) * (x * 2 - 1); if (Math.abs(v) < 0.01) v = 0; Jam.rateTo(d, 1 - v * d.range); }
     else if (MIDI_ONE.has(a)) return false; else { const v = x * 2 - 1; ch.querySelector(`[data-k="${a}"]`)._set(Math.abs(v) < 0.03 ? 0 : v); }
@@ -422,7 +438,7 @@ const Midi = {
   cont(a, d, id, x) {
     x = clamp(x, 0, 1); if (d && d.remote && this.contFar(a, d, x)) return;
     switch (a) {
-      case 'xf': setXfader(x); break;
+      case 'xf': if (Jam.any) Jam.xf(x); else setXfader(x); break;
       case 'hpvol': case 'hpmix': Phones.knob(a.slice(2), x); break;
       case 'fxamt': Hands.setAmt(d, x); break;
       case 'brake': Hands.setBrake(d, x * x * 4); break;

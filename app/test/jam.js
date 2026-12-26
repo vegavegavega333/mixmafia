@@ -31,7 +31,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
   await H.evaluate(() => document.querySelector('#sideNav [data-lv=b2b]').click());
   const names = await H.evaluate(() => [...document.querySelectorAll('#libBody tr.trk')].map((r) => r.children[1].title)), his = await G.evaluate(() => __dj.lib.tracks.map((t) => t.title));
   ok(names.length === 4 && names.every((n) => his.includes(n)), 'i brani di Marco si sfogliano: ' + names.join(', '));
-  await H.evaluate(() => document.querySelector('#libBody tr.trk [data-act=A]').click());
+  // lasciato con il mouse sul mio deck: il file arriva qui (il tasto A lo manderebbe su un deck di Marco)
+  await H.evaluate(() => { const D = new DataTransfer(); D.setData('text/x-track', document.querySelector('#libBody tr.trk').dataset.id); document.querySelector('#deckA').dispatchEvent(new DragEvent('drop', { dataTransfer: D, bubbles: true, cancelable: true })); });
   ok(await wf(H, () => { const d = __dj.decks.A; return d.track && d.track.peer && d.buffer && d.a && d.a.wave; }, 20000), 'un brano di Marco arriva sul mio deck A con la sua analisi');
   const same = await H.evaluate(() => ({ t: __dj.decks.A.track.title, dur: __dj.decks.A.buffer.duration, bpm: __dj.decks.A.a.bpm, n: __dj.lib.tracks.length })), src = await G.evaluate((t) => { const x = __dj.lib.tracks.find((x) => x.title === t); return { bpm: x.a.bpm, dur: x.a.duration }; }, same.t);
   ok(Math.abs(same.dur - src.dur) < 0.05 && same.bpm === src.bpm && same.n === 4, `stesso file e stessa griglia (${same.t}), la mia libreria non cambia`);
@@ -89,6 +90,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
   for (const p of [H, G]) await p.evaluate(() => { document.querySelector('#amLen').value = '8'; });
   await H.evaluate(() => __dj.Automix.start()); await sleep(1500); await G.evaluate(() => __dj.Automix.start());
   ok(await G.evaluate(() => __dj.Automix.lead && __dj.Automix.lead.remote && !__dj.decks.A.playing), 'Marco accende l\'Automix e si mette in fila senza far partire niente');
+  // Marco aveva lasciato giù volume, bassi e filtro dei suoi deck
+  await G.evaluate(() => { for (const d of ['A', 'B']) { __dj.Midi.cont('fader', __dj.decks[d], d, 0); __dj.Midi.cont('low', __dj.decks[d], d, 0); __dj.Midi.cont('filter', __dj.decks[d], d, 0.9); } });
   const seq = [], drift = [], shares = []; let seen = null, both = 0, silent = 0, light = 0;
   for (let t0 = Date.now(); seq.length < +(process.env.N || 7) && Date.now() - t0 < 150000;) {
     const s = (p) => p.evaluate(() => { const A = __dj.Automix, O = A.lead, tr = A.trans, c = __dj.B2B.core; if (A.on && A.plan && !tr && O && !O.remote && A.plan.mode !== 'now' && O.beatOf(O.pos) > 6) A.mixNow(); return { lead: O && O.id, mix: tr && { o: tr.O.id, i: tr.I.id, s: tr.style, sh: tr.shared, at: c.epochOf(tr.tStart), loc: c.local(0) }, t: O && O.track && O.track.title, on: ['A', 'B'].filter((k) => __dj.decks[k].playing && __dj.decks[k].ch.autoGain.gain.value > 0.02).length, see: !!__dj.Jam.trans, edge: document.querySelectorAll('.deck.jd .mo-edge').length }; });
@@ -106,6 +109,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
   const mine = (x) => 'AB'.includes(x.id);
   ok(seq.length === 7 && seq.every((x) => mir[x.id] === x.g), 'i due PC sono sempre d\'accordo su chi è in onda');
   ok(seq.slice(1, 5).map((x) => x.t).join() === [tt[0][1], tt[1][1], tt[1][2], tt[0][2]].join() && [1, 2, 3, 4].map((i) => (mine(seq[i]) ? 'V' : 'M')).join('') === 'VMMV', 'la coda comanda: ogni brano suona sul PC di chi l\'ha messo');
+  ok(await G.evaluate(() => ['A', 'B'].every((d) => { const q = (k) => document.querySelector(`.ch[data-ch=${d}] ${k}`); return +q('.fader').value > 0.8 && +q('[data-k=low]').dataset.v === 0 && +q('[data-k=filter]').dataset.v === 0; })), 'i deck di Marco erano rimasti bassi: si riaprono prima che tocchi a loro');
   ok(seq.every((x, i) => !i || x.id !== seq[i - 1].id), 'mai due volte lo stesso deck di fila');
   console.log('     distanza tra i due PC all\'inizio degli switch (ms):', drift.map((x) => x.toFixed(1)).join(' '));
   ok(shares.length && shares.every(([a, b]) => a === b), 'le frequenze si dividono allo stesso modo sui due PC');

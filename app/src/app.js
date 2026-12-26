@@ -1933,6 +1933,7 @@ function markRow(tr) {
   tr.classList.toggle('playingB', !!(decks.B && decks.B.track && decks.B.track.id === id));
   tr.classList.toggle('sel', !!(lib.sel && lib.sel.id === id));
   tr.classList.toggle('mate', !!Pairs.mates && Pairs.mate(byId(id)));
+  tr.classList.toggle('both', Jam.on && Jam.owner(byId(id)) == null);
 }
 function renderLibraryMarks() { $$('#libBody tr.trk').forEach(markRow); }
 const _byIdMap = new Map();
@@ -2440,7 +2441,7 @@ const Automix = {
       if (alt) { this.queue.unshift(t); this.renderQueue(); t = alt; }
     }
     if (!t.a) { this.status('Il prossimo brano è ancora in analisi…'); Analyzer.bump(t); this._wait = true; this.queue.unshift(t); setTimeout(() => this.on && gen === this._gen && !this.plan && !this.trans && this.prepareNext(), 1500); return; }
-    if (!(I.track === t && I.buffer)) { this._loading = true; let ok = false; try { ok = await I.load(t, { force: true }); } finally { if (gen === this._gen) this._loading = false; }
+    if (!(I.track === t && I.buffer)) { this._loading = true; let ok = false; I.autoT = t; try { ok = await I.load(t, { force: true }); } finally { if (gen === this._gen) this._loading = false; }
       if (gen !== this._gen || !this.on) return; // nel frattempo è cambiato il prossimo brano, o l'Automix è stato spento
       // il DJ sta caricando lui un altro brano su quel deck: vale il suo, appena è pronto
       if (!ok && I.failed !== t) return;
@@ -2912,6 +2913,7 @@ const Automix = {
   // voce e base di nuovo accese su entrambi i deck (a fine switch, o se l'Automix si ferma a metà)
   restoreStems() { if (!this._stemsRestore) return; for (const c of this._stemsRestore) c.setStems(1, 1); this._stemsRestore = null; },
   commit(O, I, p, tPrep) {
+    if (Jam.on && !I.remote) Jam.open(I);
     const now = ctx.currentTime, ci = I.ch, co = O.ch, L = p.L, u = I.a.beatLen; // u = durata di un beat del nuovo (al suo BPM originale)
     co.resetAuto(); ci.resetAuto(); ci.autoGain.gain.setValueAtTime(0, now); ci.autoLow.gain.setValueAtTime(-40, now);
     I.rateNow = 1; I.setRate(1); I.syncOn = I._mixed = false; O.syncOn = false; O._mixed = true;
@@ -3559,8 +3561,8 @@ function deckHtmlBind(d) {
   el.addEventListener('drop', async (e) => {
     e.preventDefault(); el.classList.remove('drag');
     const id = e.dataTransfer.getData('text/x-track');
-    if (id) { d.load(byId(id), { at: [e.clientX, e.clientY] }); return; }
-    if (e.dataTransfer.files.length) { const added = await addFiles(e.dataTransfer.files); if (added[0]) d.load(added[0]); }
+    if (id) { Jam.place(d, byId(id), { at: [e.clientX, e.clientY] }); return; }
+    if (e.dataTransfer.files.length) { const added = await addFiles(e.dataTransfer.files); if (added[0]) Jam.place(d, added[0]); }
   });
 }
 function setMult(d, f) {
@@ -4757,7 +4759,7 @@ function init() {
     else if (act === 'PX' || act === 'up' || act === 'down') { const p = Playlists.byId(lib.view.slice(3)); if (!p) return; if (act === 'PX') Playlists.removeTrack(p, t); else Playlists.move(p, t, act === 'up' ? -1 : 1); }
     else { if (t.lazy) prepTrack(t); selectTrack(t); }
   });
-  $('#libBody').addEventListener('dblclick', (e) => { const tr = e.target.closest('tr.trk'); if (!tr || e.target.dataset.act) return; const t = byId(tr.dataset.id); const d = !decks.A.playing ? decks.A : !decks.B.playing ? decks.B : null; if (d) d.load(t); else if (Automix.incoming) Automix.incoming.load(t); else toast('Entrambi i deck sono in riproduzione'); });
+  $('#libBody').addEventListener('dblclick', (e) => { const tr = e.target.closest('tr.trk'); if (!tr || e.target.dataset.act) return; const t = byId(tr.dataset.id); if (Jam.on && !Phone.on) return Midi.loadFree(t); const d = !decks.A.playing ? decks.A : !decks.B.playing ? decks.B : null; if (d) d.load(t); else if (Automix.incoming) Automix.incoming.load(t); else toast('Entrambi i deck sono in riproduzione'); });
 
   $$('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
   // banco effetti

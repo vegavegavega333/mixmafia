@@ -52,7 +52,7 @@ for (const s of Object.values(STICKS).flat()) {
   if (process.env.SHOT) await H.screenshot({ path: process.env.SHOT + '-playlist.png' });
 
   // si carica da tutte e quattro, anche un brano mai analizzato
-  const load = async (p, st, deck) => { await row(p, st); await p.evaluate((s, d) => { [...document.querySelectorAll('#libBody tr.trk')].find((x) => x.textContent.includes('solo ' + s)).querySelector(`[data-act=${d}]`).click(); }, st, deck); return wf(p, (s, d) => { const x = __dj.decks[d]; return x.buffer && x.a && x.a.wave && x.track.peer && x.track.title.includes(s); }, 40000, st, deck); };
+  const load = async (p, st, deck) => { await row(p, st); await p.evaluate((s, d) => { const r = [...document.querySelectorAll('#libBody tr.trk')].find((x) => x.textContent.includes('solo ' + s)); if (r.classList.contains('peer')) __dj.Jam.place(__dj.decks[d], __dj.Jam.byId(+r.dataset.id)); else r.querySelector(`[data-act=${d}]`).click(); }, st, deck); return wf(p, (s, d) => { const x = __dj.decks[d]; return x.buffer && x.a && x.a.wave && x.track.peer && x.track.title.includes(s); }, 40000, st, deck); };
   const lazy = await G.evaluate(() => __dj.lib.tracks.filter((t) => t.lazy).length); ok(lazy >= 2, `Marco ha ${lazy} brani non ancora analizzati`);
   const got = await Promise.all([load(H, 'MARCO1', 'A').then(async (x) => x && load(H, 'MARCO2', 'B')), load(G, 'VEGA1', 'A').then(async (x) => x && load(G, 'VEGA2', 'B'))]);
   ok(got[0], 'Vega carica dalle due chiavette di Marco'); ok(got[1], 'Marco carica dalle due chiavette di Vega');
