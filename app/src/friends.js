@@ -117,7 +117,7 @@ const Friends = (() => {
     const r = await api('reply', { no, yes }); if (!r || r.status !== 200) toast(r ? r.data.error : 'Non riesco a contattare il server'); await sync(); if (yes && F(no)) { toast(`Tu e ${a ? a.name : F(no).name} siete amici`); if (shown) open(no); }
   }
   async function drop(no) { const f = F(no); if (invite && invite.no === no) cancel(); const r = await api('drop', { no }); if (!r || r.status !== 200) return toast('Non riesco a contattare il server'); if (f) toast(`${f.name} non è più tra gli amici`); await sync(); }
-  async function copy() { if (!me) return; try { await navigator.clipboard.writeText(handle()); toast('Copiato: mandalo al tuo socio'); } catch (e) { toast('Il tuo nome utente è ' + handle(), 5000); } }
+  async function copy() { if (!me) return; const h = `${me.name} #${me.no}`; try { await navigator.clipboard.writeText(h); toast('Copiato: mandalo al tuo socio'); } catch (e) { toast('Il tuo nome utente è ' + h, 5000); } }
 
   // ---------- messaggi ----------
   const chat = (no) => { let c = chats.get(no); if (!c) chats.set(no, c = { msgs: [], more: false, loaded: false, nodes: new Map(), draft: '' }); return c; };
@@ -169,7 +169,7 @@ const Friends = (() => {
   function build() {
     root = document.createElement('section'); root.id = 'friends'; root.className = 'fr'; root.setAttribute('aria-label', 'Amici');
     root.innerHTML = `<aside class="panel fr-side"><div class="fr-me"></div>
-      <form class="fr-add" hidden><input type="text" placeholder="Nome#1234" aria-label="Nome e numero dell'amico" maxlength="80" autocomplete="off" spellcheck="false"><button class="fr-ic" title="Manda la richiesta" aria-label="Manda la richiesta">${I.send}</button><p class="fr-err" role="status"></p></form>
+      <form class="fr-add" hidden><input type="text" placeholder="Nome #1234" aria-label="Nome e numero dell'amico" maxlength="80" autocomplete="off" spellcheck="false"><button class="fr-ic" title="Manda la richiesta" aria-label="Manda la richiesta">${I.send}</button><p class="fr-err" role="status"></p></form>
       <div class="fr-rows"></div></aside>
       <section class="panel fr-chat"><header class="fr-top"></header><div class="fr-msgs" tabindex="-1"></div><div class="fr-pick" hidden><input type="search" placeholder="Quale brano?" aria-label="Cerca un brano da mandare"><div class="fr-found"></div></div>
       <form class="fr-say" hidden><button type="button" class="fr-ic" data-f="pick" title="Manda un brano" aria-label="Manda un brano" aria-expanded="false">${I.note}</button>${typeof Styles !== 'undefined' ? `<button type="button" class="fr-ic" data-f="style" title="Manda il tuo Automix" aria-label="Manda il tuo Automix">${I.star}</button>` : ''}<textarea rows="1" maxlength="2000" placeholder="Scrivi" aria-label="Messaggio"></textarea><button class="fr-ic fr-go" title="Invia" aria-label="Invia">${I.send}</button></form></section>

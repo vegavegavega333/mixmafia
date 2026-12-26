@@ -56,9 +56,9 @@ const z = await pc(0); await amici(z); ok('senza account: invita ad accedere, e 
 // ---------- nome utente e richiesta ----------
 const v = await pc(1), m = await pc(2); await amici(v);
 ok('il nome utente si vede subito', await until(async () => (await txt(v, '.fr-big')) === 'Vega#4821')); await shot(v, '02-nessun-amico');
-await v.click('.fr-void [data-f=copy]'); ok('e si copia con un tocco', await v.evaluate(() => navigator.clipboard.readText()) === 'Vega#4821');
+await v.click('.fr-void [data-f=copy]'); ok('e si copia con un tocco', await v.evaluate(() => navigator.clipboard.readText()) === 'Vega #4821');
 await v.fill('.fr-add input', 'Marco#1377'); await v.keyboard.press('Enter'); ok('nome sbagliato: lo dice lì sotto', await until(async () => /Nessuno/.test(await txt(v, '.fr-err'))));
-await v.fill('.fr-add input', 'marco ferri#1377'); await v.keyboard.press('Enter'); ok('richiesta in attesa', await until(async () => /in attesa/.test(await txt(v, '.fr-r.sent'))));
+await v.fill('.fr-add input', 'marco ferri #1377'); await v.keyboard.press('Enter'); ok('richiesta in attesa', await until(async () => /in attesa/.test(await txt(v, '.fr-r.sent'))));
 ok('a chi la riceve si accende solo il pallino', await until(() => news(m)) && !await m.$('.fr-call')); await shot(m, '03-pallino'); await amici(m); await m.waitForSelector('.fr-r.ask'); await shot(m, '04-richiesta');
 await m.click('.fr-r.ask .yes'); ok('accettata: online tutti e due', await until(() => m.$('.fr-r .live')) && await until(() => v.$('.fr-r .live')));
 ok('con la foto vera', await until(() => v.$eval('.fr-r .mm-av img', (e) => e.src.startsWith('data:image')))); await amici(v);
