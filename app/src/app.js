@@ -1988,8 +1988,8 @@ const Mashup = {
       const bpmTxt = `${trackBpm(o).toFixed(1)} BPM${c.mult !== 1 ? (c.mult > 1 ? ' (doppio)' : ' (metà)') : ''}`;
       const diffTxt = Math.abs(pctBpm) < 0.5 ? 'stesso tempo' : `${pctBpm > 0 ? '+' : ''}${pctBpm.toFixed(1)}% di tempo`;
       const why = type === 'mashup' ? 'Vicini: stesso tempo, tonalità che non stona.' : type === 'armonico' ? 'Transizione pulita: tonalità compatibile, tempo vicino.' : 'Mix con switch a effetto: ' + (c.bpmDiff > 0.08 ? 'tempo lontano' : '') + (c.bpmDiff > 0.08 && c.key.s === 0 ? ' e ' : '') + (c.key.s === 0 ? 'tonalità che stonerebbe' : '') + '.';
-      const div = document.createElement('div'); div.className = 'sug';
-      div.title = `${why} ${bpmTxt}, ${diffTxt}, ${c.key.label}`; div.dataset.cov = o.id;
+      const div = document.createElement('div'); div.className = 'sug'; div.draggable = true;
+      div.title = `${why} ${bpmTxt}, ${diffTxt}, ${c.key.label}. Trascinalo su un deck per caricarlo`; div.dataset.cov = o.id;
       div.innerHTML = `${covHtml(o)}<div class="t"><b>${escapeHtml(o.title)}</b><span class="mdata">${trackBpm(o).toFixed(1)} · ${diffTxt}</span></div>` +
         `${keyChip(o.a.key.camelotNum, o.a.key.camelotLetter)}<div class="score s${pct > 85 ? 3 : pct > 70 ? 2 : 1}">${pct}<small>%</small></div>` +
         `<span class="qbs"><button class="qb" data-try="${o.id}" title="Prova: carica i due brani sincronizzati, allineati sulle frasi" aria-label="Prova">${AutomixUI.svg('M8 5.5v13l10-6.5z')}</button><button class="qb" data-q="${o.id}" title="Aggiungi alla coda dell'Automix" aria-label="Metti in coda">${AutomixUI.svg('M12 5v14M5 12h14')}</button></span>`;
@@ -4710,7 +4710,10 @@ function init() {
   // file lasciati fuori dalla libreria e dai deck: senza questo il browser li apre al posto dell'app e la musica si ferma
   document.addEventListener('dragover', (e) => { if (e.dataTransfer && e.dataTransfer.types.includes('Files')) e.preventDefault(); });
   document.addEventListener('drop', (e) => { if (e.defaultPrevented || !e.dataTransfer || !e.dataTransfer.types.includes('Files')) return; e.preventDefault(); toast('Trascina i brani sulla libreria o su un deck'); });
-  $('#libBody').addEventListener('dragstart', (e) => { const tr = e.target.closest('tr.trk'); if (tr) { e.dataTransfer.setData('text/x-track', tr.dataset.id); e.dataTransfer.effectAllowed = 'copy'; } });
+  const dragTrack = (e, id) => { e.dataTransfer.setData('text/x-track', id); e.dataTransfer.effectAllowed = 'copy'; };
+  $('#libBody').addEventListener('dragstart', (e) => { const tr = e.target.closest('tr.trk'); if (tr) dragTrack(e, tr.dataset.id); });
+  // scheda Brano: compatibili e "I tuoi mix" si trascinano su un deck come le righe della libreria
+  $('#tab-mashup').addEventListener('dragstart', (e) => { const s = e.target.closest('.sug[draggable="true"]'); if (s) dragTrack(e, s.dataset.cov); });
   $('#libBody').addEventListener('click', (e) => {
     const tr = e.target.closest('tr.trk'); if (!tr) return; const t = byId(tr.dataset.id);
     const act = e.target.dataset.act; if (t && t.peer && !/^[ABQ]$/.test(act || '')) { lib.sel = t; renderLibraryMarks(); return; }
