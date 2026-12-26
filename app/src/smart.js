@@ -16,25 +16,12 @@ const Smart = {
     for (let x of String(raw || '').replace(/\((\d+)\)/g, (m, n) => (this.ID3[n] || '') + ';').split(/\s+\/\s+|[;,|\u0000]/)) { x = x.trim(); if (/^\d+$/.test(x)) x = this.ID3[x] || ''; const k = this.norm(x); if (k && k !== 'other' && k !== 'unknown' && !out.has(k)) out.set(k, x); }
     return [...out.values()].join('; ');
   },
-  of(t) { if (t._gRaw !== t.genre) { t._gRaw = t.genre; t._g = (t.genre || '').split('; ').filter(Boolean).map((x) => [this.norm(x), x]); } return t._g || []; },
+  // chi non ha il genere nel file usa quello che si legge in libreria, stimato dal ritmo
+  of(t) { const a = t.genre ? null : t.a; if (t._gRaw !== t.genre || t._gA !== a) { t._gRaw = t.genre; t._gA = a; const g = a && genreView(t); t._g = g ? [[this.norm(g.name), g.name]] : (t.genre || '').split('; ').filter(Boolean).map((x) => [this.norm(x), x]); } return t._g || []; },
   // genere arrivato da rekordbox, Engine DJ o VirtualDJ: vale solo se nel file non c'è
   outside(t, raw) { const g = this.clean(raw); if (!g || t.gx === g) return false; t.gx = g; if (!t.genre) t.genre = g; this.soon(); return true; },
-  // i tag ID3 all'inizio del file li legge già readTags; qui FLAC, M4A e i tag in fondo a WAV e AIFF
-  async read(f) {
-    try {
-      if (/\.flac$/i.test(f.name)) {
-        const b = await Cover.flac(f, 4); if (!b) return '';
-        const dv = new DataView(b.buffer, b.byteOffset, b.byteLength), dec = new TextDecoder(), out = []; let o = 4 + dv.getUint32(0, true);
-        for (let i = dv.getUint32(o, true), p = o + 4; i > 0; i--) { const n = dv.getUint32(p, true), s = dec.decode(b.subarray(p + 4, p + 4 + n)); if (/^genre=/i.test(s)) out.push(s.slice(6)); p += 4 + n; }
-        return out.join('; ');
-      }
-      if (/\.(m4a|mp4|aac)$/i.test(f.name)) { const b = await Cover.mp4(f, '\xa9gen'); return b ? new TextDecoder().decode(b) : ''; }
-      if (/\.(wav|aiff?)$/i.test(f.name)) return (await Cover.chunks(f, /\.wav$/i.test(f.name), async (p) => (await readTags(f.slice(p))).genre)) || '';
-    } catch (e) { /* tag illeggibile: il brano resta senza genere */ }
-    return '';
-  },
-  async tag(t, tags) {
-    const g = this.clean(tags.genre || await this.read(t.file)); if (g) t.genre = g; else if (!t.genre && t.gx) t.genre = t.gx;
+  tag(t, tags) {
+    const g = this.clean(tags.genre); if (g) t.genre = g; else if (!t.genre && t.gx) t.genre = t.gx;
     this.soon();
   },
 
@@ -108,7 +95,7 @@ const Smart = {
     const ov = document.createElement('div'); ov.className = 'overlay sm-ov'; ov.id = 'smartWin';
     const seg = (k, l, list) => `<div class="sm-row"><span class="sm-k" id="sm-${k}">${l}</span><div class="seg am-seg" role="group" aria-labelledby="sm-${k}" data-k="${k}">${list.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join('')}</div></div>`;
     ov.innerHTML = `<form class="sm" role="dialog" aria-modal="true" aria-label="${p ? 'Regole della playlist' : 'Nuova playlist intelligente'}">
-      <header><svg class="sm-star" viewBox="0 0 100 100" fill="none" aria-hidden="true"><path d="M50 14V86M81.2 32L18.8 68M81.2 68L18.8 32" stroke="url(#amG)" stroke-width="19" stroke-linecap="round"/></svg><input class="sm-name" maxlength="60" value="${escapeHtml(own)}" aria-label="Nome della playlist" autocomplete="off" spellcheck="false"><button type="button" class="xclose" title="Chiudi" aria-label="Chiudi"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></header>
+      <header><svg class="sm-star" viewBox="0 0 100 100" fill="none" aria-hidden="true"><path d="M50 14V86M81.2 32L18.8 68M81.2 68L18.8 32" stroke="url(#smG)" stroke-width="19" stroke-linecap="round"/><defs><linearGradient id="smG" gradientUnits="userSpaceOnUse" x1="20" y1="20" x2="80" y2="80"><stop offset="0" stop-color="#3fa2ff"/><stop offset=".5" stop-color="#a78bfa"/><stop offset="1" stop-color="#ff7a3d"/></linearGradient></defs></svg><input class="sm-name" maxlength="60" value="${escapeHtml(own)}" aria-label="Nome della playlist" autocomplete="off" spellcheck="false"><button type="button" class="xclose" title="Chiudi" aria-label="Chiudi"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></header>
       <div class="sm-body">
         <section><div class="sm-h"><span class="sm-k">Genere</span></div><div class="sm-gen" role="group" aria-label="Genere"></div></section>
         <section class="sm-bpm"><div class="sm-h"><span class="sm-k">BPM</span><output class="sm-v"></output></div><div class="sm-hist" aria-hidden="true"></div><div class="sm-rng"><i></i><input type="range" aria-label="BPM minimi"><input type="range" aria-label="BPM massimi"></div></section>
@@ -130,7 +117,7 @@ const Smart = {
       if (gen._s !== sig) {
         gen._s = sig;
         gen.innerHTML = S.length ? S.map((g) => `<button type="button" class="sm-g" data-g="${escapeHtml(g.k)}" data-l="${escapeHtml(g.l)}">${escapeHtml(g.l)}<small>${g.n}</small></button>`).join('') + (cut ? `<button type="button" class="sm-g more" data-more>Altri ${L.length - S.length}</button>` : '')
-          : `<p class="hint">${lib.tracks.length ? 'Nei tuoi file il genere non è scritto. Usa i BPM.' : 'Aggiungi dei brani e qui trovi i loro generi.'}</p>`;
+          : `<p class="hint">${lib.tracks.length ? (lib.tracks.some((t) => !t.a) ? 'I generi arrivano man mano che i brani vengono analizzati.' : 'Non riconosco il genere di questi brani. Usa i BPM.') : 'Aggiungi dei brani e qui trovi i loro generi.'}</p>`;
       }
       for (const x of gen.querySelectorAll('[data-g]')) { const y = on.has(x.dataset.g); x.classList.toggle('on', y); x.setAttribute('aria-pressed', y); }
     };

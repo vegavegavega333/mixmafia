@@ -192,6 +192,11 @@ app.whenReady().then(() => {
     if (!local) return false;
     return allow.has(perm) || perm === 'fileSystem' || perm === 'speaker-selection' || (perm === 'media' && (Array.isArray(d.mediaTypes) ? d.mediaTypes.length > 0 && d.mediaTypes.every((x) => x === 'audio') : d.mediaType === 'audio'));
   };
+  // com'è finito ogni salvataggio chiesto dall'app: se la finestra "Salva con nome" si annulla, la registrazione non va buttata
+  session.defaultSession.on('will-download', (_e, item, wc) => {
+    if (!isLocal(wc)) return; const url = item.getURL();
+    item.once('done', (_x, state) => { if (!wc.isDestroyed()) wc.send('save:done', url, state); });
+  });
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb, d) => cb(okPerm(wc, perm, d || {})));
   session.defaultSession.setPermissionCheckHandler((wc, perm, origin, d) => okPerm(wc, perm, d || {}, origin));
   firstScan = pollDrives(true); setInterval(pollDrives, 3000);

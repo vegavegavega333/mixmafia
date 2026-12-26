@@ -4,7 +4,7 @@
 // Server: Edge Function Supabase "requests" (site/supabase/functions/requests). Pagina per il pubblico: SITO/r/CODICE.
 const Requests = (() => {
   const API = /*__MM_REQ_API__*/'';     // URL completo della funzione, es. https://xxx.supabase.co/functions/v1/requests
-  const K = { sess: 'mm_req_session', title: 'mm_req_title' };
+  const K = { sess: 'mm_req_session', title: 'mm_req_title', shut: 'mm_req_shut' };
   const POLL_MS = 5000;
   const api = () => (localStorage.getItem('mm_req_api') || API || '').replace(/\/$/, '');
   let S = null;            // { code, dj_key, url, title, paused }
@@ -20,7 +20,7 @@ const Requests = (() => {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(auth ? { authorization: 'Bearer ' + auth } : {}) },
       body: JSON.stringify({ action, ...data }),
-    });
+    }).catch(() => { throw new Error('Connessione assente. Riprova tra poco.'); });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error(j.error || 'Errore ' + r.status), { status: r.status, closed: j.closed });
     return j;
@@ -28,7 +28,9 @@ const Requests = (() => {
 
   // ---------- abbinamento con la libreria ----------
   const STOP = new Set(['the', 'a', 'il', 'la', 'lo', 'le', 'i', 'gli', 'el', 'los', 'las', 'de', 'di', 'and', 'e', 'y', 'feat', 'ft', 'featuring', 'vs', 'x', 'con', 'with', 'original', 'mix', 'radio', 'edit', 'extended', 'version', 'official', 'video', 'audio', 'lyrics', 'remastered', 'clean', 'dirty']);
-  const toks = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' ').replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w && !STOP.has(w));
+  const words = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' ').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const toks = (s) => { const w = words(s), k = w.filter((x) => !STOP.has(x)); return k.length ? k : w; }; // "La La La": tolte le parole vuote non resterebbe niente
+  const toksOf = (t) => { const k = t.title + '\n' + t.artist; if (t._tkK !== k) { t._tkK = k; t._tk = [toks(t.title), toks(t.artist)]; } return t._tk; };
   function near(a, b) {                     // stesse parole, tollera un errore di battitura nelle parole lunghe
     if (a === b) return true;
     if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 1) return false;
@@ -41,9 +43,8 @@ const Requests = (() => {
     return e + (a.length - i) + (b.length - j) <= 1;
   }
   function cover(q, pool) { if (!q.length) return 0; let n = 0; for (const w of q) if (pool.some((p) => near(w, p))) n++; return n / q.length; }
-  function matchScore(r, t) {
-    const rt = toks(r.title), ra = toks(r.artist);
-    const tt = toks(t.title), ta = toks(t.artist);
+  function matchScore(r, t, rk) {
+    const [rt, ra] = rk || [toks(r.title), toks(r.artist)], [tt, ta] = toksOf(t);
     if (!rt.length) return 0;
     const all = tt.concat(ta);                                   // a volte l'artista è nel titolo (nome file)
     const tS = Math.min(cover(rt, all), (cover(tt, rt.concat(ra)) + cover(rt, tt)) / 2 + 0.25);
@@ -55,8 +56,8 @@ const Requests = (() => {
   function bestMatch(r) {
     const sig = libSig + '|' + r.title + '|' + r.artist;
     if (matchCache.has(r.id) && matchCache.get(r.id).sig === sig) return matchCache.get(r.id).m;
-    let best = null, bs = 0;
-    for (const t of lib.tracks) { const s = matchScore(r, t); if (s > bs) { bs = s; best = t; } }
+    let best = null, bs = 0; const rk = [toks(r.title), toks(r.artist)];
+    for (const t of lib.tracks) { const s = matchScore(r, t, rk); if (s > bs) { bs = s; best = t; } }
     const m = bs >= 0.62 ? { t: best, s: bs } : null;
     matchCache.set(r.id, { sig, m });
     return m;
@@ -122,7 +123,7 @@ const Requests = (() => {
   }
 
   // ---------- interfaccia ----------
-  let body, tabBtn;
+  let body, tabBtn, doneOpen = false, shown = '';
   function setupTab() {
     const tabs = $('.sidepanel .tabs'); if (!tabs) return;
     tabBtn = document.createElement('button'); tabBtn.dataset.tab = 'requests'; tabBtn.title = 'Richieste'; tabBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v.01M14 21h7v-4"/></svg><span class="tl">Richieste</span><span class="rq-badge" hidden></span>';
@@ -150,7 +151,7 @@ const Requests = (() => {
         ${lastErr ? `<div class="hint warn">${escapeHtml(lastErr)}</div>` : ''}`;
       return;
     }
-    const g = classify();
+    const g = classify(), was = body.querySelector('details'); if (was) doneOpen = was.open;
     const item = (x, kind) => {
       const r = x.r, t = x.t;
       const pct = x.c ? Math.round(x.c.score * 100) : null;
@@ -166,7 +167,7 @@ const Requests = (() => {
         <div class="rq-acts">${btns}</div></div>`;
     };
     const sec = (title, list, kind, empty) => `<div class="rq-sec"><div class="rq-h">${title} <span>${list.length}</span></div>${list.length ? list.map((x) => item(x, kind)).join('') : empty ? `<div class="hint">${empty}</div>` : ''}</div>`;
-    body.innerHTML = `<div class="rq-head"><div class="rq-qr" data-rq="big" role="button" tabindex="0" aria-label="QR a schermo intero" title="QR a schermo intero">${qrSvg(S.url, 3, 2)}</div>
+    const html = `<div class="rq-head"><div class="rq-qr" data-rq="big" role="button" tabindex="0" aria-label="QR a schermo intero" title="QR a schermo intero">${qrSvg(S.url, 3, 2)}</div>
         <div class="rq-info"><b>${escapeHtml(S.title || 'Richieste aperte')}</b><div class="rq-url">${escapeHtml(S.url.replace(/^https?:\/\//, ''))}</div>
         <div class="rq-btns"><button class="qb" data-rq="big" title="QR a schermo intero" aria-label="QR a schermo intero">${AutomixUI.svg('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5')}</button><button class="qb" data-rq="pause" title="${S.paused ? 'Riapri le richieste' : 'Metti in pausa le richieste'}" aria-label="${S.paused ? 'Riapri' : 'Pausa'}">${AutomixUI.svg(S.paused ? 'M8 5.5v13l10-6.5z' : 'M9 6v12M15 6v12')}</button><button class="qb rq-end${sureTill ? ' sure' : ''}" data-rq="close" title="Chiudi le richieste della serata">${AutomixUI.svg('M7 7l10 10M17 7L7 17')}${sureTill ? 'Confermi?' : 'Termina'}</button></div></div></div>
       ${S.paused ? '<div class="hint warn">In pausa: il pubblico non può inviare nuove richieste.</div>' : ''}
@@ -175,12 +176,14 @@ const Requests = (() => {
       ${g.later.length ? sec('In libreria, più avanti', g.later, 'later') : ''}
       ${g.missing.length ? sec('Non in libreria', g.missing, 'missing') : ''}
       ${g.done.length ? `<details class="rq-sec"><summary class="rq-h">Suonate e scartate <span>${g.done.length}</span></summary>${g.done.map((x) => item(x, 'done')).join('')}</details>` : ''}`;
-    AutomixUI.covers(body);
+    if (html === shown && body.querySelector('.rq-head')) return; // niente di nuovo: non si tocca, un clic a metà non va perso
+    shown = html; body.innerHTML = html; const dn = body.querySelector('details'); if (dn) dn.open = doneOpen; AutomixUI.covers(body);
   }
 
+  let marks = 0; // un elenco partito prima di un segno porta ancora lo stato vecchio: non vale
   async function mark(r, status) {
-    const prev = r.status; r.status = status; render();
-    try { await call('mark', { dj_key: S.dj_key, id: r.id, status }); } catch (e) { r.status = prev; toast(e.message); render(); }
+    const prev = r.status; r.status = status; marks++; render();
+    try { await call('mark', { dj_key: S.dj_key, id: r.id, status }); } catch (e) { r.status = prev; toast(e.message); render(); } finally { marks++; }
   }
 
   async function onClick(e) {
@@ -202,7 +205,7 @@ const Requests = (() => {
       if (!await d.load(m.t)) return; // brano non caricato: per il pubblico resta in attesa
       setFocusDeck(d); return mark(r, 'queued');
     }
-    if (a === 'find') { const s = $('#search'); s.value = r.title; lib.q = r.title; renderLibrary(); s.focus(); return; }
+    if (a === 'find') { const s = $('#search'); s.value = lib.q = r.title; setLibView('all'); if (Phone.on) Phone.go('lib'); s.focus(); return; }
     if (a === 'played' || a === 'rejected' || a === 'new') return mark(r, a);
   }
 
@@ -221,15 +224,25 @@ const Requests = (() => {
       reqs = []; seenNew = new Set(); lastErr = ''; save(); render(); start();
     } catch (e) { lastErr = e.message; render(); }
   }
+  // serate da chiudere sul server: senza rete si riprova, altrimenti il pubblico continua a chiedere brani che nessuno legge
+  const shutting = () => { try { const l = JSON.parse(localStorage.getItem(K.shut) || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
+  let shutT = null;
+  async function shut() {
+    clearTimeout(shutT); let left = 0;
+    for (const k of shutting()) { try { await call('close', { dj_key: k }); } catch (e) { if (!e.status || e.status >= 500) { left++; continue; } } localStorage.setItem(K.shut, JSON.stringify(shutting().filter((x) => x !== k))); }
+    if (left) shutT = setTimeout(shut, 30000); else localStorage.removeItem(K.shut);
+    return left;
+  }
   async function close() {
     if (!S) return;
-    try { await call('close', { dj_key: S.dj_key }); } catch { /* già chiusa o offline: la chiudiamo comunque qui */ }
+    localStorage.setItem(K.shut, JSON.stringify([...shutting(), S.dj_key].slice(-10)));
     S = null; reqs = []; localStorage.removeItem(K.title); save(); stop(); render(); badge();
+    if (await shut()) toast('Senza connessione: chiudo la pagina del pubblico appena torna la rete', 5000);
   }
   async function poll() {
-    const s = S; if (!s) return;
+    const s = S; if (!s) return; const m = marks;
     try {
-      const j = await call('list', { dj_key: s.dj_key }); if (S !== s) return; // serata chiusa o cambiata mentre arrivava la risposta
+      const j = await call('list', { dj_key: s.dj_key }); if (S !== s || m !== marks) return; // serata chiusa o cambiata mentre arrivava la risposta
       reqs = j.requests || []; S.paused = !!j.paused; lastErr = '';
       autoPlayed();
     } catch (e) {
@@ -237,7 +250,7 @@ const Requests = (() => {
       if (e.status === 404 || e.status === 410) { S = null; reqs = []; save(); stop(); lastErr = 'La serata è stata chiusa.'; }
       else lastErr = 'Connessione assente, riprovo…';
     }
-    libSig = lib.tracks.length + ':' + lib.tracks.filter((t) => t.a).length;
+    libSig = libSign(); // non le analisi: con una libreria grande si rifarebbero tutti i conti a ogni brano analizzato
     badge();
     if (visible()) { const a = document.activeElement; if (!(a && body.contains(a) && a.tagName === 'INPUT')) render(); }
   }
@@ -262,7 +275,8 @@ const Requests = (() => {
     try { S = JSON.parse(localStorage.getItem(K.sess) || 'null'); } catch { S = null; }
     render();
     if (S) start();
+    if (api() && shutting().length) shut();
   }
-  return { init, get state() { return { session: S, requests: reqs }; }, classify, matchScore, poll, onAir };
+  return { init, get state() { return { session: S, requests: reqs }; }, classify, matchScore, keys: (r) => [toks(r.title), toks(r.artist)], poll, onAir };
 })();
 queueMicrotask(() => { Requests.init(); if (window.__dj) window.__dj.Requests = Requests; });

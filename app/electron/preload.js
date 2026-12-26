@@ -9,5 +9,9 @@ contextBridge.exposeInMainWorld('mmUsb', {
   pick: () => ipcRenderer.invoke('usb:pick'),
   onChange: (cb) => ipcRenderer.on('usb:changed', (e, list) => cb(list))
 });
+// salvataggi: 'completed', 'cancelled' oppure 'interrupted'. La risposta può arrivare prima che la pagina la chieda
+const saves = new Map(), waiting = new Map();
+ipcRenderer.on('save:done', (e, url, state) => { const f = waiting.get(url); if (f) { waiting.delete(url); f(state); } else saves.set(url, state); });
+contextBridge.exposeInMainWorld('mmSave', { wait: (url) => new Promise((ok) => { if (saves.has(url)) { ok(saves.get(url)); saves.delete(url); } else waiting.set(String(url), ok); }) });
 // apre il pannello audio di Windows, dove si sceglie Quadrifonico per avere la cuffia nella console
 if (process.platform === 'win32') contextBridge.exposeInMainWorld('mmSound', { panel: () => ipcRenderer.invoke('sound:panel') });

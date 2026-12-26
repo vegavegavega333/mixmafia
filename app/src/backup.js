@@ -1,13 +1,13 @@
 // ======================= Backup della libreria: tutto quello che hai costruito, in un file .mixmafia =======================
-// Dentro: playlist, cue, griglie, analisi, storico dei set, voti agli switch, stile imparato, comandi MIDI e impostazioni.
+// Dentro: playlist, cue, griglie, analisi, storico dei set, voti agli switch, mix ricordati, stile imparato, comandi MIDI e impostazioni.
 // Fuori: le canzoni e tutto quello che è personale o segreto (account, licenza, codici di jam, telecomando e serate).
 // Formato: una riga JSON per dato, compressa con gzip. Prima riga l'intestazione, ultima il conto delle righe.
 // Regole: un backup appena fatto si rilegge prima di dire "salvato"; un file si controlla tutto prima di toccare qualcosa;
-// playlist, cue, voti e storico si scrivono in una transazione sola (o tutto o niente) e si può tornare a com'era prima.
+// playlist, cue, voti, mix e storico si scrivono in una transazione sola (o tutto o niente) e si può tornare a com'era prima.
 // Chi aggiunge un'impostazione in localStorage la metta in LS; quello che sta in IndexedDB "meta" entra da solo.
 const Backup = {
   V: 1, EXT: '.mixmafia', UNDO: 7 * 864e5, MAX_LINE: 64 * 1024 * 1024, // MAX_LINE: per riga, non in tutto (le analisi si leggono una alla volta, con migliaia di brani passano i 100 MB)
-  LS: ['mmSettings', 'mmHands', 'mmFxSong', 'mmTree', 'mmQuantize', 'mmBpmRange', 'mmLearn', 'mmCoach', 'mmPhones', 'mmKeylock', 'mmZoom', 'mmAmMore'],
+  LS: ['mmSettings', 'mmHands', 'mmFxSong', 'mmTree', 'mmQuantize', 'mmBpmRange', 'mmLearn', 'mmCoach', 'mmPhones', 'mmKeylock', 'mmZoom', 'mmAmMore', 'mmFolds', 'mmUsbFuse'],
   SKIP: new Set(['__usbHandle', '__before', '__moved', '__bgimg']), // legati a questo computer, oppure scritti a parte (__bgimg)
   FREE: new Set(['name', 'title', 'artist', 'key', 'keys', 'a', 'b', 'dev']), // nomi scritti da persone o file: la pagina li protegge già
   TYPES: { Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array },
@@ -64,6 +64,7 @@ const Backup = {
   okMeta(k, v) {
     const arr = (x) => { if (!Array.isArray(x)) throw new Error('dato non valido: ' + k); return x; };
     if (k === '__votes') return arr(v).filter((r) => Array.isArray(r) && typeof r[0] === 'string' && typeof r[1] === 'string' && r[2] && typeof r[2].s === 'object' && r[2].s).map(([a, b, r]) => [a, b, this.clean(r)]);
+    if (k === '__pairs') return Pairs.valid(this.clean(arr(v)));
     if (k === '__history') return this.clean(arr(v)).filter((s) => s && s.id && Array.isArray(s.items)).map((s) => Object.assign(s, { start: +s.start || 0, end: +s.end || 0, rec: Array.isArray(s.rec) ? s.rec : [] }));
     if (k === '__playlists') {
       const node = (p) => p && Number.isInteger(p.id) && typeof p.name === 'string', c = this.clean(v); if (!arr(c && c.list).every(node) || !arr(c.folders || []).every(node)) throw new Error('playlist non valide');
@@ -121,6 +122,7 @@ const Backup = {
     // storico e voti non si perdono mai: a quelli del backup si aggiungono quelli fatti dopo
     const hs = put.get('__history'); if (hs) { for (const s of hs) for (const it of s.items) { if (it.key) it.key = to(it.key); if (it.sw && it.sw.a) it.sw.a = to(it.sw.a); } const m = new Map(hs.map((s) => [s.id, s])); for (const s of SetHistory.data) { const o = m.get(s.id); if (!o || o.items.length <= s.items.length) m.set(s.id, s); } put.set('__history', [...m.values()].sort((x, y) => x.start - y.start)); }
     const vo = put.get('__votes'); if (vo) { const m = new Map(vo.map((r) => [r[0] + '\n' + r[1], r])); for (const r of await DB.get('meta', '__votes') || []) { const k = r[0] + '\n' + r[1], o = m.get(k); if (!o || (o[2].at || 0) < (r[2].at || 0)) m.set(k, r); } put.set('__votes', [...m.values()]); }
+    const pr = put.get('__pairs'); if (pr) put.set('__pairs', Pairs.merge(pr, Pairs.list)); // lo stesso per i mix ricordati
     if (c.img) put.set('__bgimg', c.img);
     if (c.ls.mmFxSong) { const o = JSON.parse(c.ls.mmFxSong) || {}, n = {}; for (const k in o) n[to(k)] = o[k]; c.ls.mmFxSong = JSON.stringify(n); }
     for (const [id, s] of M) moved.map[id] = [...s];
@@ -202,7 +204,7 @@ const Backup = {
     if (this.st === 'saving') return { shut: false, t: 'Metto via tutto…', p: 'Tieni aperta l\'app ancora un momento.', act: '' };
     if (this.st === 'reading') return { shut: true, t: 'Apro il backup…', p: 'Controllo che il file sia intero.', act: '' };
     if (this.st === 'restoring') return { shut: true, t: 'Rimetto tutto a posto…', p: 'Tra poco MixMafia si riapre da sola.', act: '' };
-    if (this.st === 'review') return { shut: true, t: 'Backup del ' + this.day(this.chk.at), p: 'Playlist, cue e impostazioni tornano quelle del file. Canzoni, set e voti che hai già restano.', act: B('no', 'Annulla', 'ghost') + B('go', 'Ripristina', 'primary'), n: this.chk.sum, vs: true };
+    if (this.st === 'review') return { shut: true, t: 'Backup del ' + this.day(this.chk.at), p: 'Playlist, cue e impostazioni tornano quelle del file. Canzoni, set, voti e mix che hai già restano.', act: B('no', 'Annulla', 'ghost') + B('go', 'Ripristina', 'primary'), n: this.chk.sum, vs: true };
     const add = miss ? { t: miss === 1 ? 'Manca 1 brano' : `Mancano ${miss} brani`, p: 'Aggiungi la cartella con la tua musica: cue e playlist si riattaccano da soli.' } : null;
     if (this.st === 'done') return { shut: false, t: add ? 'Ripristinato. ' + add.t : 'Tutto al suo posto', p: add ? add.p : 'Playlist, cue e impostazioni sono di nuovo qui.', act: undo + (miss ? B('add', 'Aggiungi la cartella', 'primary') : B('ok', 'Fatto', 'primary')) };
     if (this.st === 'saved') return { shut: true, t: 'Salvato e controllato', p: `${this.size(l.size)}. Tienilo su una chiavetta o nel cloud, non solo su questo computer.`, act: undo + pick + B('save', 'Salva un altro') };
