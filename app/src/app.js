@@ -72,14 +72,14 @@ const DB = (() => {
     async write(s, rows, dels = [], shut = false) { const d = await open(); if (!d) return false; return new Promise((res) => { const tx = d.transaction(s, 'readwrite'), st = tx.objectStore(s); tx.oncomplete = () => res(true); tx.onabort = tx.onerror = () => { if (shut) closed = false; res(false); }; if (shut) closed = true; try { for (const [k, v] of rows) st.put(v, k); for (const k of dels) st.delete(k); } catch (e) { tx.abort(); } }); } };
 })();
 
-// ======================= Tag ID3 (MP3) =======================
+// ======================= Tag dei file =======================
 // ID3v2.2, 2.3 e 2.4. Una copertina grande può stare prima del titolo: in quel caso si legge tutto il tag e non solo l'inizio
 const TAG_IDS = { TIT2: 'title', TPE1: 'artist', TKEY: 'key', TBPM: 'bpm', TCON: 'genre', TT2: 'title', TP1: 'artist', TKE: 'key', TBP: 'bpm', TCO: 'genre' };
 async function readTags(file) {
   const out = {};
   try {
     const head = new Uint8Array(await file.slice(0, 10).arrayBuffer());
-    if (head[0] !== 0x49 || head[1] !== 0x44 || head[2] !== 0x33) return out;
+    if (head[0] !== 0x49 || head[1] !== 0x44 || head[2] !== 0x33) return await otherTags(file, head);
     const ver = head[3], old = ver === 2, hl = old ? 6 : 10, idl = old ? 3 : 4, okId = old ? /^[A-Z0-9]{3}$/ : /^[A-Z0-9]{4}$/;
     const u28 = (b, o) => (b[o] << 21) | (b[o + 1] << 14) | (b[o + 2] << 7) | b[o + 3], u32 = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
     const size = u28(head, 6), plain = (b) => { const o = new Uint8Array(b.length); let n = 0; for (let i = 0; i < b.length; i++) { o[n++] = b[i]; if (b[i] === 0xFF && b[i + 1] === 0) i++; } return o.subarray(0, n); };
@@ -114,6 +114,28 @@ async function readTags(file) {
   } catch (e) { /* tag illeggibile: si usa il nome del file */ }
   return out;
 }
+// titolo, artista e genere di FLAC, M4A, WAV e AIFF. WAV e AIFF: prima l'ID3 (di solito in fondo al file), altrimenti le scritte proprie del formato
+const TAG_ELSE = { TITLE: 'title', ARTIST: 'artist', GENRE: 'genre', INAM: 'title', IART: 'artist', IGNR: 'genre', NAME: 'title', AUTH: 'artist' };
+async function otherTags(f, head) {
+  const out = {}, id = Cover.str(head, 0, 4), text = (b) => { let s; try { s = new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { s = new TextDecoder('windows-1252').decode(b); } return s.replace(/\0[^]*$/, '').trim(); };
+  const put = (k, v, sep) => { const n = TAG_ELSE[k]; if (n && v) out[n] = sep && out[n] ? out[n] + sep + v : out[n] || v; };
+  if (id === 'fLaC') {
+    const b = await Cover.flac(f, 4); if (!b) return out;
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength); let o = 4 + dv.getUint32(0, true);
+    for (let i = dv.getUint32(o, true), p = o + 4; i > 0 && p + 4 <= b.length; i--) { const n = dv.getUint32(p, true), s = text(b.subarray(p + 4, p + 4 + n)), e = s.indexOf('='), k = s.slice(0, e).toUpperCase(); put(k, s.slice(e + 1).trim(), k === 'ARTIST' ? ', ' : k === 'GENRE' ? '; ' : ''); p += 4 + n; }
+  } else if (Cover.str(head, 4, 4) === 'ftyp') {
+    for (const [k, n] of [['\xa9nam', 'TITLE'], ['\xa9ART', 'ARTIST'], ['\xa9gen', 'GENRE']]) { const b = await Cover.mp4(f, k); if (b) put(n, text(b)); }
+  } else if (id === 'RIFF' || id === 'FORM') {
+    const le = id === 'RIFF', own = async (k, p, n) => {
+      if (!le) { if (TAG_ELSE[k] && n < 4096) put(k, text(await Cover.bytes(f, p, p + n))); return; }
+      if (k !== 'LIST' || n > 65536) return;
+      const b = await Cover.bytes(f, p, p + n); if (Cover.str(b, 0, 4) !== 'INFO') return;
+      for (let q = 4; q + 8 <= b.length;) { const m = (b[q + 4] | (b[q + 5] << 8) | (b[q + 6] << 16) | (b[q + 7] << 24)) >>> 0; put(Cover.str(b, q, 4), text(b.subarray(q + 8, q + 8 + m))); q += 8 + m + (m & 1); }
+    };
+    const t = await Cover.chunks(f, le, (p) => readTags(f.slice(p)), own); return { ...out, ...t };
+  }
+  return out;
+}
 
 // ======================= Audio =======================
 let ctx = null, master = null, limiter = null, outBus = null;
@@ -135,9 +157,33 @@ document.addEventListener('keydown', resumeAudio, { capture: true });
 
 const bufferCache = new Map(); // id -> AudioBuffer (piccolo LRU)
 function cacheBuffer(id, b) { bufferCache.delete(id); bufferCache.set(id, b); while (bufferCache.size > 2) bufferCache.delete(bufferCache.keys().next().value); }
+// Gli AIFF non li legge nessun Chrome: dentro hanno gli stessi campioni di un WAV, scritti al contrario. Si girano e si dà al browser un WAV.
+// A pezzi, così un file grande non ferma i comandi. Gli altri formati passano come sono.
+async function playable(ab) {
+  const v = new DataView(ab), id = (p) => v.getUint32(p); if (ab.byteLength < 54 || id(0) !== 0x464f524d || (id(8) !== 0x41494646 && id(8) !== 0x41494643)) return ab; // FORM, AIFF, AIFC
+  let ch = 0, bits = 0, sr = 0, kind = 0, at = 0, len = 0;
+  for (let p = 12; p + 8 <= ab.byteLength;) {
+    const k = id(p), n = v.getUint32(p + 4);
+    if (k === 0x434f4d4d) { ch = v.getUint16(p + 8); bits = v.getUint16(p + 14); sr = Math.round(v.getUint32(p + 18) * 2 ** ((v.getUint16(p + 16) & 0x7fff) - 16414)); kind = id(8) === 0x41494643 ? id(p + 26) : 0; } // COMM
+    if (k === 0x53534e44) { at = p + 16 + v.getUint32(p + 8); len = Math.min(n - 8 - v.getUint32(p + 8), ab.byteLength - at); } // SSND
+    p += 8 + n + (n & 1);
+  }
+  const fl = kind === 0x666c3332 || kind === 0x464c3332, le = kind === 0x736f7774, B = Math.ceil(bits / 8); // fl32, FL32, sowt
+  if (!ch || !sr || len <= 0 || B < 1 || B > 4 || (kind && !fl && !le && kind !== 0x4e4f4e45 && kind !== 0x74776f73)) return ab; // NONE, twos
+  len -= len % (B * ch); const o = new ArrayBuffer(44 + len + (len & 1)), w = new DataView(o), s = new Uint8Array(ab, at, len), d = new Uint8Array(o, 44);
+  w.setUint32(0, 0x52494646); w.setUint32(4, o.byteLength - 8, true); w.setUint32(8, 0x57415645); w.setUint32(12, 0x666d7420); w.setUint32(16, 16, true); w.setUint16(20, fl ? 3 : 1, true); w.setUint16(22, ch, true);
+  w.setUint32(24, sr, true); w.setUint32(28, sr * ch * B, true); w.setUint16(32, ch * B, true); w.setUint16(34, B * 8, true); w.setUint32(36, 0x64617461); w.setUint32(40, len, true);
+  if (B === 1) for (let i = 0; i < len; i++) d[i] = s[i] ^ 128; else if (le) d.set(s);
+  else for (let i = 0; i < len;) {
+    const z = Math.min(len, i + B * 1.5e6);
+    if (B === 2) for (; i < z; i += 2) { d[i] = s[i + 1]; d[i + 1] = s[i]; } else if (B === 3) for (; i < z; i += 3) { d[i] = s[i + 2]; d[i + 1] = s[i + 1]; d[i + 2] = s[i]; } else for (; i < z; i += 4) { d[i] = s[i + 3]; d[i + 1] = s[i + 2]; d[i + 2] = s[i + 1]; d[i + 3] = s[i]; }
+    if (i < len) await new Promise((r) => setTimeout(r));
+  }
+  return o;
+}
 async function decodeTrack(t) {
   if (bufferCache.has(t.id)) { const b = bufferCache.get(t.id); cacheBuffer(t.id, b); return b; }
-  const ab = await t.file.arrayBuffer();
+  const ab = await playable(await t.file.arrayBuffer());
   let b = await audio().decodeAudioData(ab);
   // brani mono: due canali uguali, così la catena del deck è sempre stereo (il terzo canale è la voce, vedi Stems)
   if (b.numberOfChannels === 1) { const m = audio().createBuffer(2, b.length, b.sampleRate), d = b.getChannelData(0); m.copyToChannel(d, 0); m.copyToChannel(d, 1); b = m; }
@@ -1679,7 +1725,7 @@ const Analyzer = {
   // ricampionamento nel worker. Se il brano è già decodificato per un deck si riusa quello.
   async decode(t) {
     if (bufferCache.has(t.id)) return bufferCache.get(t.id);
-    const ab = await t.file.arrayBuffer();
+    const ab = await playable(await t.file.arrayBuffer());
     for (const sr of [11025, 22050]) {
       try { const oc = new OfflineAudioContext(1, 1, sr); return await oc.decodeAudioData(ab.slice(0)); } catch (e) { }
     }
@@ -4640,7 +4686,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; for (const x of [decks.A, decks.B]) x.el.classList.toggle('focus', x === d); }

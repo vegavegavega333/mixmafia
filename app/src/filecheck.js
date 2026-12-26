@@ -27,7 +27,7 @@ const FileCheck = {
         p += 8 + n + (n & 1);
       }
     }
-    return dec(await f.arrayBuffer());
+    return dec(await playable(await f.arrayBuffer()));
   },
   // ---------- dove finisce lo spettro ----------
   fft(re, im) {

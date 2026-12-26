@@ -50,11 +50,12 @@ const Cover = {
     const r = await find(0, f.size, ['moov', 'udta', 'meta', 'ilst', atom, 'data']);
     return r ? this.bytes(f, r[0] + 8, r[1]) : null;
   },
-  async chunks(f, le, use = (p) => this.id3(f, p)) {
+  async chunks(f, le, use = (p) => this.id3(f, p), other = null) {
     let p = 12;
     for (let k = 0; k < 64 && p + 8 < f.size; k++) {
       const h = await this.bytes(f, p, p + 8), n = le ? (h[4] | (h[5] << 8) | (h[6] << 16) | (h[7] << 24)) >>> 0 : this.u32(h, 4);
       if (/^id3 $/i.test(this.str(h, 0, 4))) return use(p + 8);
+      if (other) await other(this.str(h, 0, 4), p + 8, n);
       p += 8 + n + (n & 1);
     }
     return null;

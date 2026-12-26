@@ -20,22 +20,8 @@ const Smart = {
   of(t) { const a = t.genre ? null : t.a; if (t._gRaw !== t.genre || t._gA !== a) { t._gRaw = t.genre; t._gA = a; const g = a && genreView(t); t._g = g ? [[this.norm(g.name), g.name]] : (t.genre || '').split('; ').filter(Boolean).map((x) => [this.norm(x), x]); } return t._g || []; },
   // genere arrivato da rekordbox, Engine DJ o VirtualDJ: vale solo se nel file non c'è
   outside(t, raw) { const g = this.clean(raw); if (!g || t.gx === g) return false; t.gx = g; if (!t.genre) t.genre = g; this.soon(); return true; },
-  // i tag ID3 all'inizio del file li legge già readTags; qui FLAC, M4A e i tag in fondo a WAV e AIFF
-  async read(f) {
-    try {
-      if (/\.flac$/i.test(f.name)) {
-        const b = await Cover.flac(f, 4); if (!b) return '';
-        const dv = new DataView(b.buffer, b.byteOffset, b.byteLength), dec = new TextDecoder(), out = []; let o = 4 + dv.getUint32(0, true);
-        for (let i = dv.getUint32(o, true), p = o + 4; i > 0; i--) { const n = dv.getUint32(p, true), s = dec.decode(b.subarray(p + 4, p + 4 + n)); if (/^genre=/i.test(s)) out.push(s.slice(6)); p += 4 + n; }
-        return out.join('; ');
-      }
-      if (/\.(m4a|mp4|aac)$/i.test(f.name)) { const b = await Cover.mp4(f, '\xa9gen'); return b ? new TextDecoder().decode(b) : ''; }
-      if (/\.(wav|aiff?)$/i.test(f.name)) return (await Cover.chunks(f, /\.wav$/i.test(f.name), async (p) => (await readTags(f.slice(p))).genre)) || '';
-    } catch (e) { /* tag illeggibile: il brano resta senza genere */ }
-    return '';
-  },
-  async tag(t, tags) {
-    const g = this.clean(tags.genre || await this.read(t.file)); if (g) t.genre = g; else if (!t.genre && t.gx) t.genre = t.gx;
+  tag(t, tags) {
+    const g = this.clean(tags.genre); if (g) t.genre = g; else if (!t.genre && t.gx) t.genre = t.gx;
     this.soon();
   },
 
