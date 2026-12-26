@@ -69,3 +69,6 @@ I test nel browser usano `playwright` o `playwright-core`; con `CHROME` si indic
 - Ogni pagina ha la sua Content-Security-Policy, messa durante la build da `app/csp.js` (app) e `site/tools/csp.mjs` (sito). Se una pagina deve parlare con un indirizzo nuovo o caricare uno script da fuori, va aggiunto lì, altrimenti il browser lo blocca.
 - `supabase/migrations/20261224_permessi.sql` va eseguita sul database prima o dopo le funzioni, è indifferente. Le funzioni create in futuro vanno sempre chiuse con `revoke all on function ... from public, anon, authenticated`.
 - App Windows: le versioni delle librerie sono in `app/electron/package-lock.json`. Electron va aggiornato almeno ogni due o tre mesi: le versioni vecchie non ricevono più correzioni.
+
+## Amici
+Edge Function `friends` (`supabase/functions/friends/`: `index.ts` collega database, accesso e avvisi in tempo reale, `handler.ts` è la logica) + tabelle `mm_friends`, `mm_friend_msgs` e colonna `mm_profiles.friend_no` (`supabase/migrations/20261227_amici.sql`). Va pubblicata con `verify_jwt = false`: accetta solo il token di un computer collegato. L'app la chiama con `/friends` al posto di `/api`. Le canzoni non ci passano mai: vanno da PC a PC (`app/src/friend-files.js`). Prove: `test/security.mjs`, `test/pulizia-richieste.sh`, `test/amici-e2e.mjs`.

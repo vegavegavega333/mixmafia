@@ -15,6 +15,7 @@ const Phone = {
     add: '<circle cx="12" cy="12" r="8.6"/><path d="M12 8v8M8 12h8"/>',
     rec: '<circle cx="12" cy="12" r="8.6"/><circle cx="12" cy="12" r="4" fill="currentColor"/>',
     acc: '<circle cx="12" cy="8.5" r="3.9"/><path d="M4.8 20c.7-3.7 3.5-5.8 7.2-5.8s6.5 2.1 7.2 5.8"/>',
+    friends: '<circle cx="9" cy="8.5" r="3.6"/><path d="M2.6 19.5c.7-3.4 3.2-5.2 6.4-5.2s5.7 1.8 6.4 5.2"/><path d="M15.6 5.3a3.4 3.4 0 0 1 0 6.4M18 14.9c1.8.8 3 2.3 3.4 4.6"/>',
     full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'
   },
   svg(k) { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${this.I[k]}</svg>`; },
@@ -50,7 +51,7 @@ const Phone = {
   menu() {
     const own = (s) => { const e = $(s); return e ? e.outerHTML : ''; }, tab = (t) => own(`.tabs [data-tab="${t}"] svg`), sec = (t) => own(`#settings [data-sec="${t}"] svg`), S = (k) => this.svg(k);
     // tre gruppi, dal più usato: dove vai, cosa accendi, il resto. Storico sta in Libreria; backup, account e aiuto in Impostazioni
-    const G = [['go', [['mix', 'Suona', S('mix')], ['lib', 'Libreria', S('lib')], ['auto', 'Automix', S('auto')]]],
+    const G = [['go', [['mix', 'Suona', S('mix')], ['lib', 'Libreria', S('lib')], ['auto', 'Automix', S('auto')], ['friends', 'Amici', S('friends')]]],
       ['on', [['hp', 'Cuffia', Phones.ICON], ['quant', 'Quantize', own('#quantize svg')], ['rec', 'Registra', S('rec')]]],
       ['etc', [['mashup', 'Brano', tab('mashup')], ['fx', 'Switch', tab('fx')], ['requests', 'Richieste', tab('requests')], ['connect', 'Collega', tab('connect')]]]];
     const b = this.btn = document.createElement('button'); b.id = 'phMenu'; b.innerHTML = this.svg('menu') + '<i></i>'; b.setAttribute('aria-controls', 'phNav'); b.onclick = () => this.open(!this.shown);
@@ -78,7 +79,7 @@ this.btn.title = 'Apri il menu'; this.btn.setAttribute('aria-label', 'Apri il me
     if (k === 'quant') { $('#quantize').click(); return this.lamps(); }
     if (k === 'rec') { $('#rec').click(); return this.lamps(); }
     this.open(false);
-    if (k === 'mix' || k === 'lib') this.go(k); else if (k === 'auto') showTab('automix');
+    if (k === 'mix' || k === 'lib' || k === 'friends') this.go(k); else if (k === 'auto') showTab('automix');
     else if (k === 'hp') { this.go('mix'); $('#hpBtn').click(); } else if (k === 'full') this.full(true); else if (k === 'set') $('#settingsBtn').click();
     else { const b = $(`.tabs [data-tab="${k}"]`); if (b) b.click(); } // Richieste e Collega si preparano al clic sulla loro scheda
   },
@@ -92,7 +93,7 @@ this.btn.title = 'Apri il menu'; this.btn.setAttribute('aria-label', 'Apri il me
   go(v, force) {
     if (v === 'more') { const b = $('.tabs button.on'); if (b) this.tab = b.dataset.tab; }
     if (v === this.view && !force) return; if (v !== 'mix' && Phones.box) Phones.close();
-    this.view = v; document.documentElement.dataset.ph = v;
+    this.view = v; document.documentElement.dataset.ph = v; Friends.show(v === 'friends');
     const to = v === 'mix' ? ['lib', 'Libreria'] : ['mix', 'Torna ai deck']; this.swap.innerHTML = this.svg(to[0]); this.swap.title = to[1]; this.swap.setAttribute('aria-label', to[1]);
     if (!force && !Motion.still) { this.swap.firstChild.animate([{ transform: 'scale(.4) rotate(-60deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, easing: Motion.SPRING }); this.enter(v); }
     if (v === 'mix') requestAnimationFrame(() => { decks.A.renderOverview(); decks.B.renderOverview(); });

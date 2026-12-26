@@ -163,6 +163,58 @@ down.add('mm_switch_votes'); ok('voti: database giù, errore e non un sì', (awa
 ok('voti: spenta, la copia si cancella e non entra più niente', (await call('votes', { on: false }, 't1'))[1].ok && !VT().some((x) => x.user_id === U1) && VT().length === 1 && (await call('license', {}, 't1'))[1].votes === false && (await vt([V()]))[0] === 403 && (await call('votes', { get: true }, 't1'))[0] === 403);
 ok('voti: riaccesa riprende', (await call('votes', { on: true }, 't1'))[1].ok && (await vt([V()]))[0] === 200 && VT().length === 2);
 
+// ---------- funzione "friends" ----------
+{
+  const pokes = []; globalThis.fetch = async (u, o) => { pokes.push([u, JSON.parse(o.body).messages[0]]); return new Response(''); };
+  await import('../supabase/functions/friends/index.ts'); const vera = serve, { makeHandler } = await import('../supabase/functions/friends/handler.ts');
+  const { db, T, down } = (() => { const f = fakeDb(); return f; })(), ID = (n) => '00000000-0000-4000-8000-0000000000' + n, A = ID('f1'), B = ID('f2'), C = ID('f3'), bump = [];
+  T.mm_profiles.push({ id: A, dj_name: 'Àna  DJ', friend_no: 1111, inbox: 'ia', avatar: 'foto-a', avatar_h: 'ha' }, { id: B, dj_name: 'Bob', friend_no: 2222, inbox: 'ib', avatar: 'foto-b', avatar_h: 'hb' }, { id: C, friend_no: 3333, inbox: 'ic', avatar: 'foto-c' });
+  const mk = () => makeHandler({ db, poke: (x) => bump.push(x), userFromDevice: async (r) => { const t = r.headers.get('authorization'); return t ? { id: t } : null; } }); let h = mk();   // un gestore nuovo azzera i contatori al minuto
+  const f = async (who, action, o = {}) => { const r = await h(new Request('https://db.test/functions/v1/friends', { method: 'POST', body: JSON.stringify({ action, ...o }), headers: who ? { authorization: who } : {} })); return [r.status, await r.json()]; };
+  const cid = (() => { let n = 0; return () => 'prova-' + ++n; })(), say = (who, no, text, o) => f(who, 'send', { no, kind: 'text', body: { text }, cid: cid(), ...o });
+
+  // l'ingresso vero: solo il token di un computer collegato
+  const raw = async (tok) => (await vera(new Request('https://db.test/x', { method: 'POST', body: '{"action":"sync"}', headers: tok ? { authorization: 'Bearer ' + tok } : {} }))).status;
+  globalThis.__finti.createClient().from('mm_devices').insert({ user_id: U1, token_hash: await sha('mmd_amico') }).run();
+  ok('amici: si entra solo con il token di un computer collegato', await raw() === 401 && await raw('t1') === 401 && await raw('mmd_boh') === 401 && await raw('mmd_amico') === 200);
+  ok('amici: senza accesso niente, azioni inventate niente', (await f(null, 'sync'))[0] === 401 && (await f(A, 'constructor'))[0] === 400 && (await h(new Request('https://x', { method: 'GET' }))).status === 405);
+  ok('amici: corpo enorme rifiutato', (await f(A, 'sync', { x: 'x'.repeat(41_000) }))[0] === 413);
+
+  const s0 = (await f(A, 'sync'))[1]; ok('amici: vedo il mio nome e numero', s0.me.name === 'Àna  DJ' && s0.me.no === 1111 && !s0.friends.length, s0);
+  ok('amici: serve nome e numero giusti insieme', (await f(A, 'ask', { handle: 'Bib#2222' }))[0] === 404 && (await f(A, 'ask', { handle: 'Bob#9999' }))[0] === 404 && (await f(A, 'ask', { handle: '2222' }))[0] === 400 && (await f(A, 'ask', { handle: 'ana dj#1111' }))[0] === 400);
+  ok('amici: maiuscole, accenti e spazi non contano; chi non ha nome è "DJ"', (await f(B, 'ask', { handle: ' ana dj # 1111 ' }))[1].state === 'ask' && (await f(C, 'ask', { handle: 'BOB#2222' }))[1].state === 'ask' && (await f(A, 'ask', { handle: 'dj#3333' }))[1].state === 'ask');
+  ok('amici: chi riceve viene avvisato', bump.join() === 'ia,ib,ic', bump); bump.length = 0;
+  await f(B, 'ask', { handle: 'ana dj#1111' }); ok('amici: chiedere due volte non disturba due volte', !bump.length && T.mm_friends.length === 3);
+  const s1 = (await f(A, 'sync'))[1]; ok('amici: richieste ricevute e mandate, nessun id interno né stanza segreta degli altri', s1.asks[0].no === 2222 && s1.sent[0].no === 3333 && !s1.friends.length && !/0000-4000|"i[bc]"|room/.test(JSON.stringify(s1)), s1);
+  ok('amici: prima del sì non si scrive, non si legge', (await say(B, 1111, 'ehi'))[0] === 403 && (await f(B, 'chat', { no: 1111 }))[0] === 403 && (await f(B, 'styles', { no: 1111 }))[0] === 403);
+  ok('amici: la foto di chi non ha ancora accettato non si vede, quella di chi chiede sì', !(await f(B, 'faces', { nos: [1111] }))[1].faces.length && (await f(A, 'faces', { nos: [2222, 3333] }))[1].faces.map((x) => x.photo).join() === 'foto-b');
+  ok('amici: non si accetta la propria richiesta', (await f(B, 'reply', { no: 1111, yes: true }))[0] === 404);
+  h = mk(); ok('amici: accettata', (await f(A, 'reply', { no: 2222, yes: true }))[0] === 200 && (await f(B, 'sync'))[1].friends[0].name === 'Àna  DJ');
+
+  await f(C, 'reply', { no: 1111, yes: false }); bump.length = 0;
+  const s2 = (await f(A, 'sync'))[1]; ok('amici: chi viene rifiutato non lo sa e non può insistere', s2.sent[0]?.no === 3333 && (await f(A, 'ask', { handle: 'dj#3333' }))[1].state === 'ask' && (await f(A, 'drop', { no: 3333 }))[0] === 200 && !(await f(A, 'sync'))[1].sent.length && (await f(A, 'ask', { handle: 'dj#3333' }))[1].state === 'ask' && !bump.length && !(await f(C, 'sync'))[1].asks.length);
+  ok('amici: chi ha rifiutato può ripensarci', (await f(C, 'ask', { handle: 'ana dj#1111' }))[1].state === 'ok' && (await f(A, 'sync'))[1].friends.length === 2); await f(C, 'drop', { no: 1111 });
+  T.mm_friends = T.mm_friends.filter((r) => r.b !== B); await f(C, 'ask', { handle: 'bob#2222' }); ok('amici: se se lo chiedono a vicenda sono amici', (await f(B, 'ask', { handle: 'dj#3333' }))[1].state === 'ok'); await f(C, 'drop', { no: 2222 });
+
+  bump.length = 0; const m1 = (await say(A, 2222, ' ciao\n\n\n\nbro\u202e ', {}))[1].msg; ok('chat: arriva, ripulita dai caratteri che imbrogliano', m1.body.text === 'ciao\n\nbro' && m1.me && bump.join() === 'ib', m1);
+  const sb = (await f(B, 'sync'))[1].friends[0]; ok('chat: chi riceve vede che c\'è da leggere, chi scrive no', sb.fresh && sb.last.text === 'ciao bro' && !sb.last.me && !(await f(A, 'sync'))[1].friends[0].fresh, sb);
+  await f(B, 'read', { no: 1111, id: 1e9 }); ok('chat: letto, e il prossimo torna da leggere', !(await f(B, 'sync'))[1].friends[0].fresh && (await say(A, 2222, 'due'))[0] === 200 && (await f(B, 'sync'))[1].friends[0].fresh);
+  await f(A, 'send', { no: 2222, kind: 'text', body: { text: 'x' }, cid: 'uguale' }); const n = T.mm_friend_msgs.length; ok('chat: rimandato dopo un errore non si doppia', (await f(A, 'send', { no: 2222, kind: 'text', body: { text: 'x' }, cid: 'uguale' }))[0] === 200 && T.mm_friend_msgs.length === n);
+  const tr = { k: 'a.mp3|1|2', title: 'Bass <b>', artist: 'X', bpm: 128, key: '8A', dur: 200.4, size: 5e6, cov: 'data:image/jpeg;base64,AAAA', file: 'x'.repeat(99) }, sent = (await f(A, 'send', { no: 2222, kind: 'track', body: tr, cid: cid() }))[1].msg;
+  ok('chat: del brano passa solo la scheda', sent.body.dur === 200 && sent.body.cov && !('file' in sent.body) && (await f(A, 'send', { no: 2222, kind: 'track', body: { ...tr, cov: 'javascript:1', key: '99Z' }, cid: cid() }))[1].msg.body.cov === '', sent);
+  for (const [w, kind, body] of [['vuoto', 'text', { text: ' \u200b ' }], ['tipo inventato', 'html', { text: 'x' }], ['stile troppo grande', 'style', { style: { a: 'x'.repeat(14e3) } }], ['stile non oggetto', 'style', { style: [1] }], ['brano senza titolo', 'track', { k: 'x' }]]) ok('chat: rifiutato: ' + w, (await f(A, 'send', { no: 2222, kind, body, cid: cid() }))[0] === 400);
+  await f(A, 'send', { no: 2222, kind: 'style', body: { style: { v: 1 } }, cid: cid() }); ok('stili: li vede chi li riceve', (await f(B, 'styles', { no: 1111 }))[1].styles[0].body.style.v === 1 && !(await f(A, 'styles', { no: 2222 }))[1].styles.length);
+  h = mk(); for (let i = 0; i < 45; i++) await say(B, 1111, 'n' + i); const c1 = (await f(A, 'chat', { no: 2222 }))[1], c2 = (await f(A, 'chat', { no: 2222, before: c1.msgs[0].id }))[1];
+  ok('chat: a pagine, dal più vecchio al più nuovo', c1.msgs.length === 40 && c1.more && c1.msgs[39].body.text === 'n44' && c2.msgs.at(-1).body.text === 'n4' && !c2.more, [c1.msgs.length, c2.msgs.length]);
+  ok('chat: un altro account non legge, non scrive, non cancella', (await f(C, 'chat', { no: 1111 }))[0] === 403 && (await say(C, 2222, 'x'))[0] === 403 && (await f(C, 'unsend', { no: 1111, id: m1.id }))[0] === 404 && T.mm_friend_msgs.some((x) => x.id === m1.id));
+  await f(B, 'unsend', { no: 1111, id: m1.id }); ok('chat: si cancella solo un messaggio proprio', T.mm_friend_msgs.some((x) => x.id === m1.id)); const lastId = c1.msgs[39].id;
+  await f(B, 'unsend', { no: 1111, id: lastId }); ok('chat: tolto l\'ultimo, l\'elenco torna a quello prima', (await f(A, 'sync'))[1].friends[0].last.text === 'n43');
+  let st; for (let i = 0; i < 20; i++) st = (await say(B, 1111, 'piove'))[0]; ok('chat: troppi messaggi in un minuto, si ferma', st === 429);
+  down.add('mm_friend_msgs'); ok('chat: database giù, errore e non un sì', (await say(A, 2222, 'x'))[0] === 500); down.clear();
+  for (let i = 0; i < 20; i++) T.mm_friends.push({ a: C, b: ID('0' + (i % 10)) + i, state: 'ask' }); ok('amici: non si tempesta tutti di richieste', (await f(C, 'ask', { handle: 'bob#2222' }))[0] === 429);
+  await f(B, 'drop', { no: 1111 }); ok('amici: tolto, per tutti e due, e non si legge più', !(await f(A, 'sync'))[1].friends.length && (await f(A, 'chat', { no: 2222 }))[0] === 403);
+}
+
 // ---------- configurazione ----------
 const v = JSON.parse(fs.readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8')), H = Object.fromEntries(v.headers.find((h) => h.source === '/(.*)').headers.map((h) => [h.key, h.value]));
 ok('intestazioni di sicurezza su tutto il sito', H['X-Frame-Options'] === 'DENY' && H['X-Content-Type-Options'] === 'nosniff' && /frame-ancestors 'none'/.test(H['Content-Security-Policy']));

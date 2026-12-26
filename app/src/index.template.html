@@ -17,7 +17,7 @@
     <i id="anaBar" aria-hidden="true"></i>
     <div class="spacer"></div>
     <div id="hpBar"><button id="hpBtn" class="icon round-sm" title="Cuffia: deck e master, volume, uscita" aria-label="Cuffia" aria-expanded="false"></button></div>
-    <div class="seg" id="viewSeg"><button data-view="mix" class="on" title="Deck e mixer grandi">Mix</button><button data-view="browse" title="Libreria grande, deck ridotti">Libreria</button></div>
+    <div class="seg" id="viewSeg"><button data-view="mix" class="on" title="Deck e mixer grandi">Mix</button><button data-view="browse" title="Libreria grande, deck ridotti">Libreria</button><button data-view="friends" title="Amici, messaggi e brani da mandare">Amici</button></div>
     <button id="quantize" class="qbtn on" aria-pressed="true" title="Quantize: allinea cue, hot cue e loop al beat"><svg class="mag" viewBox="0 0 24 24" fill="none" stroke-width="3.6" aria-hidden="true"><path class="mg-b" d="M6 10v3a6 6 0 0 0 12 0v-3" stroke="currentColor"/><path class="mg-l" d="M6 4.4v5.6"/><path class="mg-r" d="M18 4.4v5.6"/></svg><span>Quantize</span></button>
     <button id="rec" class="pill-btn" title="Registra il mix"><span class="dot"></span><span class="lbl">Rec</span></button>
     <button id="coachBtn" class="icon round-sm" title="Consigli: illumina leggermente il comando che ci starebbe adesso"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg></button>
@@ -90,6 +90,7 @@
         <div class="am-go">
           <button id="amToggle" class="primary"><svg class="am-star" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 14V86M81.2 32L18.8 68M81.2 68L18.8 32" stroke="url(#amG)" stroke-width="19" stroke-linecap="round"/><defs><linearGradient id="amG" gradientUnits="userSpaceOnUse" x1="20" y1="20" x2="80" y2="80"><stop offset="0" stop-color="#3fa2ff"/><stop offset=".5" stop-color="#a78bfa"/><stop offset="1" stop-color="#ff7a3d"/></linearGradient></defs></svg><span class="am-golbl">Avvia Automix</span></button>
           <button id="amNow" title="Switch alla prossima battuta utile">Mixa ora</button>
+          <button id="amBy"></button>
         </div>
         <div class="amstate" id="amState"><div class="am-msg">Carica due brani e premi Avvia.</div></div>
         <details class="am-more" id="amMore"><summary><span class="am-k">Come mixa</span><span class="am-sum" id="amSum">Automatico</span></summary>
