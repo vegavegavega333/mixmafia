@@ -39,7 +39,7 @@ let bad = 0; const ok = (n, c, x) => { console.log(c ? 'ok  ' : 'NO  ', n, x ===
   // serata chiusa senza rete: appena torna si chiude anche sul server
   await p.evaluate(() => { __rq.off = true; __rq.log.length = 0; }); for (let i = 0; i < 2; i++) await p.click('[data-rq="close"]'); await p.waitForTimeout(200);
   r = await p.evaluate(() => ({ s: __dj.Requests.state.session, k: localStorage.mm_req_shut })); ok('chiusa qui anche senza rete', !r.s && /k\d/.test(r.k || ''), r);
-  await p.reload(); await p.waitForFunction(() => window.__dj && __dj.Requests); await p.waitForTimeout(400);
+  await p.reload(); await p.waitForFunction(() => window.__dj && __dj.Requests); await p.waitForFunction(() => __rq.log.some((x) => x.action === 'close') && !localStorage.mm_req_shut, null, { timeout: 5000 }).catch(() => { });
   r = await p.evaluate(() => ({ c: __rq.log.filter((x) => x.action === 'close').length, k: localStorage.mm_req_shut })); ok('riaprendo con la rete si chiude sul server', r.c === 1 && !r.k, r);
 
   // il titolo arriva dai tag un attimo dopo: un brano dato per mancante va ricontrollato

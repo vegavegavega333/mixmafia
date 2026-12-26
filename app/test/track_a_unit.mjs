@@ -95,6 +95,7 @@ function makeB2BRig() {
     Deck: { prototype: { sync() {} } },
     decks: { A: { track: null }, B: { track: null } },
     lib: { tracks: [], sel: null },
+    libSign: () => 'x',
     Connect: { render() {}, visible: () => false },
     Remote: { audible: () => false },
     LINK_ICONS: { b2b: '' },
