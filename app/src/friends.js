@@ -36,10 +36,12 @@ const Friends = (() => {
     if (!linked()) { if (me) reset(); return Promise.resolve(); }
     if (busy) { again = true; return busy; }
     return (busy = (async () => {
-      do { again = false; const r = await api('sync'); if (!linked()) { reset(); break; } tried = true; lastSync = Date.now(); down = !r || r.status !== 200; if (down) paint(); else take(r.data); } while (again);
+      do { again = false; const r = await api('sync'); if (!linked()) { reset(); break; } tried = true; lastSync = Date.now(); down = !r || r.status !== 200 || !whole(r.data); if (down) paint(); else take(r.data); } while (again);
     })().finally(() => { busy = null; }));
   }
   function reset() { if (box) box.close(); box = null; for (const r of rooms.values()) r.C.close(); rooms.clear(); chats.clear(); me = null; list = []; asks = []; sent = []; sel = 0; tried = false; told(); paint(); }
+  // un Wi-Fi con la pagina di accesso risponde 200 con altro dentro: vale come rete assente
+  const whole = (d) => !!(d && d.me && d.inbox && [d.friends, d.asks, d.sent].every(Array.isArray));
   function take(d) {
     if (me && me.no !== d.me.no) reset();
     const was = handle(), old = new Map(list.map((f) => [f.no, f])); me = d.me; asks = d.asks; sent = d.sent; list = d.friends; tried = true;
