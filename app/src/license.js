@@ -163,6 +163,12 @@
     try { const { status, data } = await call('votes', q, dev); if (status === 403) votes = false; if (status !== 200) return null; if (typeof q.on === 'boolean') votes = q.on; return data; } catch { return null; }
   }
 
+  // Sezione Amici (friends.js): stessa chiave del computer collegato, altra funzione del server. null = senza rete o senza account
+  async function friends(q) {
+    const dev = localStorage.getItem(K.dev); if (!dev) return null;
+    try { const r = await fetch(API.replace(/\/api\/?$/, '/friends'), { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + dev }, body: JSON.stringify(q) }); return { status: r.status, data: await r.json().catch(() => ({})) }; } catch { return null; }
+  }
+
   // Codice invito (per le Impostazioni): lo controlla il server, poi arriva una licenza firmata come le altre.
   // Ritorna { ok, message, until? (secondi unix, se il Pro scade), tier?, needLink? }.
   async function redeem(code) {
@@ -181,7 +187,7 @@
     } catch { const m = 'Non riesco a contattare il server MixMafia.'; return { ok: false, message: m, error: m }; }
   }
 
-  window.MixMafiaLicense = { refresh, link, redeem, pushProfile, askVotes, openAccount, get votes() { return votes; }, get linked() { return !!localStorage.getItem(K.dev); }, get state() { return { tier: PLAN.tier, license: current }; } };
+  window.MixMafiaLicense = { refresh, link, redeem, pushProfile, askVotes, friends, openAccount, get votes() { return votes; }, get linked() { return !!localStorage.getItem(K.dev); }, get state() { return { tier: PLAN.tier, license: current }; } };
   apply().then(refresh);
   setInterval(refresh, REFRESH_MS);
   // tornando all'app dopo aver pagato sul sito, ricontrolla subito

@@ -44,7 +44,7 @@ jobs:
           node-version: 22
       - name: Strumenti dei test
         run: |
-          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/t" playwright-core@1
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/t" playwright-core@1 ws@8
           echo "NODE_PATH=$RUNNER_TEMP/t/node_modules" >> "$GITHUB_ENV"
       - name: Server e database
         run: |
@@ -55,6 +55,8 @@ jobs:
       - run: bash site/vercel-build.sh
       - name: Licenza nell'app
         run: node site/test/fake-and-e2e.mjs app/dist/index.html && node site/test/voti-e2e.mjs app/dist/index.html
+      - name: Amici (due app, chat e brani da PC a PC)
+        run: node site/test/amici-e2e.mjs app/dist/index.html
       - name: Pagine del sito
         run: |
           node site/test/pages.mjs
