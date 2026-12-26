@@ -100,7 +100,7 @@ const AutomixUI = {
   // ---------- stato: brano in onda, brano che arriva, quanto manca ----------
   idle(t) { const el = $('#amState'); el._h = null; el._k = null; el.classList.remove('live'); el.innerHTML = `<div class="am-msg">${t}</div>`; },
   card(d, t, sub, cls) {
-    return `<div class="am-t ${cls}" data-d="${d}" data-cov="${t.id}">${covHtml(t)}<div><b>${escapeHtml(t.title)}</b><span>${sub}</span></div><em>${d}</em></div>`;
+    return `<div class="am-t ${cls}" data-d="${d}" data-cov="${t.id}">${covHtml(t)}<div><b>${escapeHtml(t.title)}</b><span>${sub}</span></div>${Jam.on ? `<em class="nm">${escapeHtml(Jam.label(decks[d]))}</em>` : `<em>${d}</em>`}</div>`;
   },
   status(am, msg) {
     const el = $('#amState'), O = am.lead, now = ctx.currentTime;

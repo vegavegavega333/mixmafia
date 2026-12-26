@@ -72,6 +72,7 @@
 #midiPanel .cs-list .cs-row button.ask{background:var(--text);color:#0b0c10;box-shadow:none}
 #midiPanel .cs-row button.primary{background:var(--text);color:#0b0c10}
 #midiPanel .cs-row button[data-sure]{background:rgba(255,45,77,.22);color:#fff}
+.cs-duo{margin:0;padding:12px 14px 6px;border-radius:14px;background:rgba(255,255,255,.05)}.cs-duo .cs-dt{font-size:14px;font-weight:700}.cs-duo p{margin:4px 0 6px;font-size:13px;line-height:1.45;color:var(--dim)}.cs-duo p b{color:var(--text)}
 .cs-opts{margin-top:4px}.cs-opts>:first-child{border-top:1px solid var(--line)}
 .sidepanel .cs-row.toggle{display:flex}.cs-cal{padding:8px 0}
 #midiPanel button:focus-visible,.cn-in button:focus-visible{outline:2px solid rgba(255,255,255,.55);outline-offset:2px}

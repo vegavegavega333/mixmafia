@@ -116,9 +116,8 @@ const Motion = {
   // p = quanto mix è passato: la cornice di chi esce si svuota verso il mixer, quella di chi entra si riempie partendo dal mixer
   edges(w, p) {
     if (!w.edge) {
-      const x = (id) => decks[id].el.getBoundingClientRect().left, left = x(w.O) < x(w.I) ? w.O : w.I;
-      w.edge = [w.O, w.I].map((id) => {
-        const e = document.createElement('i'), side = id === left ? 1 : -1; e.className = 'mo-edge'; e.ariaHidden = 'true'; e.style.setProperty('--dc', `${deckVar(id)}`); e.innerHTML = '<i><i></i></i>';
+            w.edge = [w.O, w.I].map((id) => {
+        const e = document.createElement('i'), side = id === 'A' || id === 'C' ? 1 : -1; e.className = 'mo-edge'; e.ariaHidden = 'true'; e.style.setProperty('--dc', `${deckVar(id)}`); e.innerHTML = '<i><i></i></i>';
         decks[id].el.append(e); return { e, side, out: id === w.O, at: id === w.O ? 0 : 1 };
       });
     }
@@ -131,7 +130,7 @@ const Motion = {
   charge(w, i) { this.disc(w.O).animate([{ transform: 'none' }, { transform: `scale(${1.02 + i * 0.012})`, offset: 0.15 }, { transform: 'none' }], { duration: Math.min(320, w.bd * 800), easing: 'ease-out' }); },
   // drop: la cornice è tutta di chi entra, il suo deck si accende per un attimo e il disco rimbalza
   strike(w) {
-    this.hitAt = performance.now(); this.edges(w, 1); const D = this.disc(w.I), r = decks[w.I].el.getBoundingClientRect(), left = r.left < decks[w.O].el.getBoundingClientRect().left;
+    this.hitAt = performance.now(); this.edges(w, 1); const D = this.disc(w.I), r = decks[w.I].el.getBoundingClientRect(), left = w.I === 'A' || w.I === 'C';
     const e = this.put('mo-wash ' + (left ? 'l' : 'r'), r.left, r.top, r.width, r.height, 950, `--dc:${deckVar(w.I)};--to:${left ? 'left' : 'right'}`); e.innerHTML = '<i></i>';
     e.firstChild.animate([{ transform: `translateX(${(left ? 1.62 : -1.62) * r.width}px)`, opacity: 1, easing: this.OUT }, { transform: 'none', opacity: 1, offset: 0.36 }, { transform: 'none', opacity: 0 }], { duration: 950, fill: 'both' });
     this.bounce(D, D.offsetWidth, 1.25); this.busy = Math.max(this.busy, performance.now() + this.REB);

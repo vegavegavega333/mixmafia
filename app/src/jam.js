@@ -90,32 +90,70 @@ const Jam = (() => {
       const wv = document.createElement('div'); wv.className = 'wv jd'; wv.innerHTML = `<canvas id="wave${id}"></canvas>`; $('#waves').append(wv);
     }
     for (const id of ['A', 'B', ...IDS]) { const w = $('#wave' + id).parentNode, i = document.createElement('i'); i.className = 'jd-tag'; i.innerHTML = `<u>${id}</u><span></span>`; i.style.setProperty('--dc', deckVar(id)); w.append(i); const a = document.createElement('span'); a.className = 'jd-av'; $('#deck' + id + ' .top').prepend(a);
-      const n = document.createElement('button'); n.className = 'jd-nm'; n.onclick = () => { setFocusDeck(decks[own2(id)]); sel(IDS.includes(id)); }; $('#deck' + id + ' .artist').before(n); }
+      const n = document.createElement('button'); n.className = 'jd-nm'; n.onclick = (e) => { if (!e.detail) touched(e); }; $('#deck' + id + ' .artist').before(n);
+      const h = document.createElement('i'); h.className = 'jd-in'; h.hidden = true; n.after(h); if (IDS.includes(id)) h.textContent = 'Lo comandi tu'; }
     // il crossfader del suo mixer, al posto del mio quando suono sui suoi deck
-    const xf = $('.xfade').cloneNode(true), xi = xf.querySelector('input'); xf.classList.add('jd'); xi.id = 'xfaderJ'; xf.querySelector('.xa').textContent = 'C'; xf.querySelector('.xb').textContent = 'D'; xi.oninput = () => xfMate(+xi.value); xi.ondblclick = () => xfMate(0.5); $('.xfade').after(xf);
-    const w = document.createElement('div'); w.id = 'jamWho'; w.className = 'jam-who'; $('header .spacer').before(w); w.onclick = (e) => { const b = e.target.closest('[data-bank]'); if (b) sel(b.dataset.bank === '1'); };
+    const xf = $('.xfade').cloneNode(true), xi = xf.querySelector('input'); xf.classList.add('jd'); xi.id = 'xfaderJ'; xf.querySelector('.xa').textContent = 'C'; xf.querySelector('.xb').textContent = 'D'; xi.oninput = () => xfTo(+xi.value); xi.ondblclick = () => xfTo(0.5, true); $('.xfade').after(xf);
+    const w = document.createElement('div'); w.id = 'jamWho'; w.className = 'jam-who'; $('header .spacer').before(w);
     for (const id of IDS) { const d = decks[id] = new MateDeck(id); d.spin = d.el.querySelector('.disc-spin'); d.vu = [$('#vu' + id), $('#pk' + id)]; Hands.S[id] = { track: null, fx: { sel: 0, on: false, amt: 0.5 }, roll: 3, loop: 3, brake: 0, rl: false }; bind(d); updateDeckUI(d); }
-    $('.console').addEventListener('click', (e) => { const d = e.target.closest('.deck'); if (!up || Phone.on || !d || e.target.closest('button,input,select,canvas,.disc,.dmore')) return; const id = d.id.slice(4); setFocusDeck(decks[own2(id)]); sel(IDS.includes(id)); });
-    // mentre suono sui suoi deck, in libreria i tasti A e B caricano su C e D
-    $('#libBody').addEventListener('click', (e) => { const x = bank && !Phone.on && e.target.closest('[data-act=A],[data-act=B]'); if (!x) return; e.stopPropagation(); const t = byId(x.closest('tr').dataset.id); if (t) deck(x.dataset.act).load(t); }, true);
+    document.addEventListener('pointerdown', touched, true);
+    // in libreria i tasti A e B caricano sul deck di chi ha il brano
+    $('#libBody').addEventListener('click', (e) => { const x = up && !Phone.on && e.target.closest('[data-act=A],[data-act=B]'); if (!x) return; e.stopPropagation(); put(byId(x.closest('tr').dataset.id), x.dataset.act); }, true);
     for (const v of ['click', 'input', 'pointerdown', 'pointerup', 'keydown']) document.addEventListener(v, () => { if (up) core().push(); }, { capture: true, passive: true });
     addEventListener('resize', () => fit()); new MutationObserver(() => { const b = document.body.classList.contains('browse'); if (b !== fit.b) { fit.b = b; fit(); } }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   }
   // su uno schermo basso quattro deck interi non ci stanno: una coppia è intera, l'altra tiene disco, onda, Cue, Play e Sync. Un clic e si scambiano
   // ---------- su quali dischi suono ----------
-  // Una riga per volta: i miei due deck o i due del socio. Console MIDI, tastiera, crossfader e tasti A/B della libreria vanno alla riga scelta,
-  // come se fossi davanti alla sua console. Col mouse si può sempre toccare qualunque deck, senza scegliere niente.
-  let bank = false;
-  const own2 = (id) => (IDS.includes(id) ? SIDE[id] : id), deck = (id) => (bank && up && decks.C ? decks[SIDE[own2(id)]] : decks[own2(id)]);
+  // Il deck che tocchi è quello che suoni, un lato per volta come sulle console a 4 canali: a sinistra il mio 1 o il suo 1, a destra il mio 2 o il suo 2
+  // (true = quello del socio). Console MIDI, tastiera, crossfader e tasti A/B della libreria vanno lì. Niente da scegliere prima.
+  // big = quale dei due è aperto per intero sugli schermi bassi: premere un tasto di un deck ridotto lo sceglie ma non sposta niente sotto il dito.
+  const bank = { A: false, B: false }, big = { A: false, B: false }, any = () => bank.A || bank.B, both2 = () => bank.A && bank.B;
+  const own2 = (id) => (IDS.includes(id) ? SIDE[id] : id), deck = (id) => decks[bank[own2(id)] && up && decks.C ? SIDE[own2(id)] : own2(id)];
   const nameOf = (id) => (IDS.includes(id) ? mate() : core().me().name || 'Tu'), label = (d) => (up ? `${nameOf(d.id)} ${NUM[d.id]}` : `Deck ${d.id}`);
-  function sel(on) {
-    on = !!on; if (on && !up) return toast('Per suonare sui deck del socio serve una jam aperta'); if (on && am && am.ctl === false) return toast(`${mate()} non lascia usare i suoi deck`);
-    if (on === bank) return; bank = on; Midi.handover(); document.body.classList.toggle('b2b-mate', on); if (focusDeck) setFocusDeck(focusDeck); if (Phone.on) { if (Phone.mate !== on) Phone.pair(on); } else fit(true); who();
+  function choose(a, b, open = true) {
+    if ((a || b) && !up) return toast('Per suonare sui deck del socio serve una jam aperta');
+    if (((a && !bank.A) || (b && !bank.B)) && am && am.ctl === false) { can(); return; }
+    const L = ['A', 'B'].filter((s) => bank[s] !== !!(s === 'A' ? a : b)); bank.A = !!a; bank.B = !!b;
+    if (L.length) { hook.a = hook.b = false; hook.x = null; Midi.handover(L); const B = document.body.classList; B.toggle('b2b-mate', any()); B.toggle('b2b-ml', bank.A); B.toggle('b2b-mr', bank.B); xfLook(); if (focusDeck) setFocusDeck(focusDeck); who(); }
+    if (Phone.on) { if (L.length && Phone.mate !== bank.A) Phone.pair(bank.A); } else if (open) grow();
+  }
+  const side2 = (s, m, open) => { later[s] = null; choose(s === 'A' ? m : bank.A, s === 'B' ? m : bank.B, open); };
+  const sel = (on) => { later.A = later.B = null; choose(on, on); }, flip = (s) => { setFocusDeck(decks[s]); side2(s, !bank[s]); say(s); };
+  const say = (s) => toast(`Lato ${s === 'A' ? 'sinistro' : 'destro'}: ora comandi ${label(deck(s))}`, 1800);
+  // ---- carico un brano e quel lato ci va da solo ----
+  // Un brano del socio va su un suo deck, uno mio su un mio deck, uno che abbiamo tutti e due dove sto già suonando. Se in quel momento ho la mano
+  // sul piatto o tengo un tasto, il lato cambia appena lascio.
+  const later = { A: null, B: null }; let laterT = 0;
+  function settle() {
+    clearTimeout(laterT); laterT = 0; let wait = false;
+    for (const s of ['A', 'B']) { const m = later[s]; if (m == null) continue; if (!up || m === bank[s]) later[s] = null; else if (Midi.busy(s)) wait = true; else { side2(s, m); say(s); } }
+    if (wait) laterT = setTimeout(settle, 60);
+  }
+  const owner = (t) => (!up || Phone.on || !t || (am && am.ctl === false) || !linked() ? null : t.peer ? true : shelf.m.has(t.key) ? null : false);
+  const free = (d) => (d.remote ? !d.air : Automix.swaps(d) || !(Guard.mixing(d) || (d.playing && Automix.on && Automix.lead === d) || (Guard.on && Guard.onAir(d))));
+  function dest(t, s) {
+    s = own2(s); const m = owner(t), cur = deck(s), d = m == null ? cur : decks[m ? SIDE[s] : s]; if (d === cur || free(d) || !free(cur)) return d;
+    toast(`${label(d)} è in onda: lo carico su ${label(cur)}`); return cur;
+  }
+  async function place(d, t, opts) {
+    if (!d || !t) return false; if (d.remote && !can()) return false; const s = own2(d.id), ok = free(d), r = d.load(t, opts), go = () => { if (!up || Phone.on) return; setFocusDeck(decks[s]); later[s] = !!d.remote; settle(); };
+    if (ok) go(); const v = await r; if (!ok && v !== false) go(); return v;
+  }
+  const put = (t, s, opts) => place(dest(t, s), t, opts);
+  function grow() { if (big.A === bank.A && big.B === bank.B) return; big.A = bank.A; big.B = bank.B; if (up) fit(true); }
+  // toccato un deck, il suo disco, la sua onda o il suo canale del mixer
+  function touched(e) {
+    if (!up || Phone.on || e.pointerId === 990) return; const el = e.target.closest('.deck,.ch,.wv'); if (!el) return; // 990 = tasto premuto dal socio (run)
+    const id = el.dataset.ch || (el.id || el.querySelector('canvas').id).slice(-1), s = own2(id), m = IDS.includes(id); if (!decks[id]) return;
+    setFocusDeck(decks[s]); side2(s, m, false);
+    // un deck ridotto si apre quando lasci, e solo se non hai premuto un suo tasto
+    if (!(el.classList.contains('mini') && e.target.closest('button,input,canvas,.disc'))) addEventListener('pointerup', () => setTimeout(grow), { once: true });
   }
   function fit(move) {
     if (!decks.C) return; if (Phone.on) return Phone.jam(up); // sul telefono si vede una coppia di deck per volta
     const all = ['A', 'B', ...IDS].map((id) => decks[id].el), y0 = all.map((e) => e.getBoundingClientRect().top), low = innerHeight < 940, lib = document.body.classList.contains('browse');
-    for (const e of all) { const m = up && (lib || (low && e.classList.contains('jd') !== bank)); e.classList.toggle('mini', m); e.classList.toggle('slim', up && !m); const x = m && !lib ? 'Clicca per suonare su questi deck' : ''; if (x) e.title = x; else e.removeAttribute('title'); }
+    for (const e of all) { const m = up && (lib || (low && IDS.includes(e.id.slice(4)) !== big[own2(e.id.slice(4))])); e.classList.toggle('mini', m); e.classList.toggle('slim', up && !m); const x = m && !lib ? 'Clicca per aprirlo e suonarci' : ''; if (x) e.title = x; else e.removeAttribute('title'); }
+    document.body.classList.toggle('b2b-split', up && low && !lib && big.A !== big.B); document.body.classList.toggle('b2b-cbig', big.A);
     if (move && !matchMedia('(prefers-reduced-motion:reduce)').matches) all.forEach((e, i) => {
       const y = y0[i] - e.getBoundingClientRect().top; if (y) e.animate([{ transform: `translateY(${y}px)` }, { transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.34,1.45,.5,1)' });
       if (!e.classList.contains('mini')) [...e.querySelectorAll('.full .row,.pitch')].forEach((q, k) => q.animate([{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }], { duration: 300, delay: 60 + k * 35, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' }));
@@ -129,19 +167,20 @@ const Jam = (() => {
     if (on) {
       sentA = {}; sentUi = {}; sentCov.clear(); libSig = ''; whoK = '';
       const els = [...$$('.jd'), $('#jamWho')]; if (!matchMedia('(prefers-reduced-motion:reduce)').matches) els.forEach((e, i) => e.animate([{ opacity: 0, transform: e.classList.contains('deck') ? `translateX(${e.id === 'deckC' ? -28 : 28}px)` : 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: i * 45, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' }));
-    } else { if (decks.C) for (const id of IDS) decks[id].apply(null); shelf.m.clear(); shelf.list = []; shelf.devs = []; shelf.at.clear(); if (inShelf()) setLibView('all'); anas.clear(); drop('Collegamento chiuso'); am = null; core().paintJam();
+    } else { hands([]); if (decks.C) for (const id of IDS) decks[id].apply(null); shelf.m.clear(); shelf.list = []; shelf.devs = []; shelf.at.clear(); if (inShelf()) setLibView('all'); anas.clear(); drop('Collegamento chiuso'); am = null; core().paintJam();
       // la jam è finita mentre suonava lui: l'Automix si ferma qui, il prossimo lo fa partire il DJ
       if (Automix.on && ((Automix.lead && Automix.lead.remote) || Automix.cross)) { if (Automix.lead.remote) { Automix.stop(); Automix.lead = null; } else if (!Automix.trans) Automix.prepareNext(); }
     }
-    side(); Automix.renderQueue(); AutomixUI.jam(); renderLibrary(true); requestAnimationFrame(() => { for (const d of list()) d.renderOverview(); });
+    side(); Automix.renderQueue(); AutomixUI.jam(); renderLibrary(true); if (Midi.access && !Midi.guide) Midi.renderPanel(); requestAnimationFrame(() => { for (const d of list()) d.renderOverview(); });
   }
+  // sui miei deck si vede quando li sta comandando il socio
+  function hands(bk) { ['A', 'B'].forEach((id, i) => { const on = !!bk[i], e = $('#deck' + id + ' .jd-in'); if (!e || e.hidden === !on) return; if (on) e.innerHTML = Profile.avatar(core().partner || pal || {}, 'sm') + `<span>Lo comanda ${escapeHtml(mate())}</span>`; e.hidden = !on; }); }
   const list = () => (up ? [decks.A, decks.B, decks.C, decks.D] : [decks.A, decks.B]);
   function who() {
-    const c = core(), p = c.partner || pal, st = !c.partner ? (c.away ? 'Aspetto che torni…' : 'Finisce lo switch…') : c.link === 'direct' ? 'Diretto' : c.link === 'relay' ? 'Via internet' : 'Riconnessione…', k = [p.name, st, (p.photo || '').length, (p.photo || '').slice(-20), c.me().name, (c.me().photo || '').slice(-20), bank].join(); if (k === whoK) return; whoK = k; document.body.classList.toggle('b2b-away', !c.partner);
-    const seg = (q, m) => `<button data-bank="${m ? 1 : 0}" class="${bank === m ? 'on' : ''}" aria-pressed="${bank === m}" title="${m ? `Suona sui deck di ${escapeHtml(q.name)}` : 'Suona sui tuoi deck'}: console, tastiera e crossfader vanno lì (freccia ${m ? 'giù' : 'su'})">${Profile.avatar(q, 'sm')}<b>${escapeHtml(q.name)}</b></button>`;
-    $('#jamWho').innerHTML = `<em>Suoni su</em><div class="jw-seg">${seg(c.me(), false)}${seg(p, true)}</div><span><i class="cn-dot ${!c.partner ? 'wait' : c.link === 'direct' ? 'ok' : c.link === 'relay' ? 'ok2' : 'wait'}"></i>${st}</span>`;
+    const c = core(), p = c.partner || pal, st = !c.partner ? (c.away ? 'Aspetto che torni…' : 'Finisce lo switch…') : c.link === 'direct' ? 'Diretto' : c.link === 'relay' ? 'Via internet' : 'Riconnessione…', k = [p.name, st, (p.photo || '').length, (p.photo || '').slice(-20), c.me().name, (c.me().photo || '').slice(-20), bank.A, bank.B].join(); if (k === whoK) return; whoK = k; document.body.classList.toggle('b2b-away', !c.partner);
+    $('#jamWho').innerHTML = `${Profile.avatar(p, 'sm')}<b>${escapeHtml(p.name)}</b><span><i class="cn-dot ${!c.partner ? 'wait' : c.link === 'direct' ? 'ok' : c.link === 'relay' ? 'ok2' : 'wait'}"></i>${st}</span>`;
     for (const id of ['A', 'B', ...IDS]) { const m = IDS.includes(id), a = $('#deck' + id + ' .jd-av'); a.innerHTML = Profile.avatar(m ? p : c.me(), 'sm'); a.title = m ? 'Deck di ' + p.name : 'Il tuo deck';
-      const n = (m ? p : c.me()).name || 'DJ', s = (n.length > 9 ? n.slice(0, 8) + '…' : n) + ' ' + NUM[id], b = $('#deck' + id + ' .jd-nm'); b.textContent = $('#wave' + id).parentNode.querySelector('.jd-tag span').textContent = chOf(id).dataset.nm = s; b.classList.toggle('on', m === bank); b.setAttribute('aria-pressed', m === bank); b.title = m ? `Suona sui deck di ${n}` : 'Suona sui tuoi deck'; }
+      const n = (m ? p : c.me()).name || 'DJ', s = (n.length > 9 ? n.slice(0, 8) + '…' : n) + ' ' + NUM[id], b = $('#deck' + id + ' .jd-nm'); b.textContent = $('#wave' + id).parentNode.querySelector('.jd-tag span').textContent = chOf(id).dataset.nm = s; const on = m === bank[own2(id)]; for (const x of [b, $('#wave' + id).parentNode.querySelector('.jd-tag'), chOf(id), $('#deck' + id)]) x.classList.toggle('mano', on); b.setAttribute('aria-pressed', on); if (m) $('#deck' + id + ' .jd-in').hidden = !on; b.title = on ? `Stai suonando su ${n} ${NUM[id]}` : `Tocca per suonare su ${n} ${NUM[id]}`; }
     side();
   }
 
@@ -160,7 +199,17 @@ const Jam = (() => {
   const far = (d, x, on = true, o) => cmd(Object.assign({ d: d.id, a: 'mi', x, v: on ? 1 : 0 }, o));
   function touch(d, on) { d.hand = on; cmd({ d: d.id, a: on ? 'scr1' : 'scr0' }); }
   const jog = (d, n, sec) => slide(d.hand ? { d: d.id, a: 'scr', v: sec } : { d: d.id, a: 'jog', v: n });
-  let xfT = -1e9; function xfMate(v) { xfT = performance.now(); $('#xfaderJ').value = v; slide({ d: 'C', a: 'xf', v }); }
+  // crossfader: con una riga intera muove il mixer di quel PC. Con un disco mio e uno suo muove tutti e due i mixer, sinistra contro destra;
+  // ognuno si aggancia quando il cursore passa dal suo valore, così nessun volume salta
+  let xfT = -1e9, mxf = 0.5; const hook = { a: false, b: false, x: null };
+  function xfMate(v) { xfT = performance.now(); mxf = v; $('#xfaderJ').value = v; slide({ d: 'C', a: 'xf', v }); }
+  function xfTo(x, now) {
+    if (both2()) return xfMate(x); if (!any()) return setXfader(x);
+    const p = hook.x, near = (c) => now || Math.abs(x - c) < 0.04 || (p != null && (p - c) * (x - c) <= 0); hook.x = x;
+    hook.a = hook.a || near(xfVal); hook.b = hook.b || near(mxf); xfT = performance.now(); if (hook.a) setXfader(x); if (hook.b) xfMate(x); $('#xfaderJ').value = x;
+  }
+  const xfNow = () => (both2() ? mxf : any() ? null : xfVal);
+  function xfLook() { const f = $('.xfade.jd'); if (!f) return; const l = deck('A').id, r = deck('B').id; f.querySelector('.xa').textContent = l; f.querySelector('.xb').textContent = r; f.style.setProperty('--xl', deckVar(l)); f.style.setProperty('--xr', deckVar(r)); $('#xfaderJ').value = both2() ? mxf : xfVal; }
   function rateTo(d, r) { d._rt = { r, t: performance.now() }; const s = d.el.querySelector('.pitchSl'); s.value = clamp((r - 1) / d.range, -1, 1); slide({ d: d.id, a: 'pitch', v: +s.value }); }
   const pick = (d, what, i) => cmd({ d: d.id, a: what === 'fx' ? 'fxi' : 'roli', v: i });
   // valore a schermo di un comando del socio, per l'aggancio morbido della console
@@ -199,7 +248,7 @@ const Jam = (() => {
     const end = () => { if (!on) return; on = false; cmd({ d: id, a: 'scr0' }); }; for (const v of ['pointerup', 'pointercancel', 'lostpointercapture']) D.addEventListener(v, end);
     // un brano lasciato sul suo deck parte dalla mia libreria (o dalla sua) e lo carica il suo PC
     el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drag'); }); el.addEventListener('dragleave', () => el.classList.remove('drag'));
-    el.addEventListener('drop', async (e) => { e.preventDefault(); el.classList.remove('drag'); const t = byId(e.dataTransfer.getData('text/x-track')); if (t) return d.load(t); if (e.dataTransfer.files.length) { const a = await addFiles(e.dataTransfer.files); if (a[0]) d.load(a[0]); } });
+    el.addEventListener('drop', async (e) => { e.preventDefault(); el.classList.remove('drag'); const t = byId(e.dataTransfer.getData('text/x-track')); if (t) return place(d, t); if (e.dataTransfer.files.length) { const a = await addFiles(e.dataTransfer.files); if (a[0]) place(d, a[0]); } });
     // regolazioni del deck
     const b = el.querySelector('.dmoreb'), m = el.querySelector('.dmore'), out = (e) => { if (!m.contains(e.target) && !b.contains(e.target)) shut(); }, shut = () => { m.hidden = true; b.setAttribute('aria-expanded', 'false'); removeEventListener('pointerdown', out, true); };
     b.onclick = () => { if (!m.hidden) return shut(); m.hidden = false; const r = b.getBoundingClientRect(); m.style.left = Math.max(8, r.right - m.offsetWidth) + 'px'; m.style.top = Math.min(r.bottom + 8, innerHeight - m.offsetHeight - 8) + 'px'; b.setAttribute('aria-expanded', 'true'); addEventListener('pointerdown', out, true); };
@@ -438,7 +487,7 @@ const Jam = (() => {
     for (const [S, G] of by) for (const g of G) { const nm = str(g[1], 40), one = G.length < 2 || !nm, v = one ? S.v : `${S.v}/${nm}`, h = one ? S : node(v, nm, [], [], 'fd'), K = grow(g[2], v, 0); if (one) S.kids.push(...K); else { h.kids = K; h.items = mix(h); if (K.length) S.kids.push(h); } }
     shelf.top = src.filter((n) => n.items.length || n.kids.length);
     if (!shelf.list.length && inShelf()) setLibView('all'); else if (inShelf() && !joined() && lib.view !== 'b2b' && !shelf.at.has(lib.view)) setLibView('b2b');
-    side(); if (inShelf()) { renderLibrary(true); updateLibHeader(); } core().paintJam();
+    side(); if (inShelf()) { renderLibrary(true); updateLibHeader(); } else renderLibraryMarks(); core().paintJam();
   }
   // 'shared' = Libreria condivisa: i miei brani e i suoi in un elenco solo
   const inShelf = () => /^(shared$|b2b(:|$))/.test(lib.view || ''), joined = () => lib.view === 'shared';
@@ -469,10 +518,12 @@ const Jam = (() => {
   // ---------- Automix in due ----------
   // am = com'è messo l'Automix del socio, dal suo ultimo stato. count = brani di fila suonati da me; last = mio ultimo deck in onda
   let am = null, amAt = 0, count = 0, last = null, item = null, asked = null, reqN = 0, mixN = 0, airO = null, airT = 0, sent = null, tension = 0, dead = 0, offAt = 0, qT = 0;
+  // brano messo dal DJ su un deck fermo e non ancora suonato (autoT = quello messo dall'Automix): viene prima della coda
+  const loaded = (d) => !d.playing && !!d.buffer && d !== Automix.lead && d.autoT !== d.track && !!Automix.spare(d);
   const both = () => linked() && am && am.on, jobs = () => core().jam.filter((x) => !x.played), own = (it) => it.j[0] === core().role[0];
   // lo switch tra due miei deck, con i suoi tempi: il socio ne vede luci e avanzamento sui deck C e D
   function mixInfo() { const t = Automix.trans; if (!t || t.O.remote || t.I.remote) return null; if (!t.view) { const e = (x) => Math.round(core().epochOf(x)); t.view = { o: t.O.id, i: t.I.id, p: e(t.tPrep), s: e(t.tStart), e: e(t.tEnd), bd: +t.bd.toFixed(4), L: t.L, f: t.style, k: t.kind }; } return t.view; }
-  const amInfo = () => ({ on: Automix.on && !Automix.oneShot, lead: Automix.lead ? Automix.lead.id : null, tr: !!Automix.trans, ctl: opt.ctl, xf: +xfVal.toFixed(3), mx: linked() ? mixInfo() : null });
+  const amInfo = () => ({ on: Automix.on && !Automix.oneShot, lead: Automix.lead ? Automix.lead.id : null, tr: !!Automix.trans, ctl: opt.ctl, bk: [bank.A, bank.B], ld: ['A', 'B'].filter((id) => loaded(decks[id])).length, xf: +xfVal.toFixed(3), mx: linked() ? mixInfo() : null });
   let mix = null, mixK = '';
   function seeMix(m) {
     const k = m ? m.o + m.s : ''; if (k === mixK) return; mixK = k; mix = null; if (!m || !SIDE[m.o] || !SIDE[m.i] || m.o === m.i || !fxById(m.f)) return;
@@ -486,8 +537,13 @@ const Jam = (() => {
   }
   // brano della coda con cui parto io, se è già pronto
   function first() { if (!linked()) return null; const it = jobs().find(own), t = it && ((it.k && byKey(it.k)) || core().mine(it)); if (!t || !t.a || (t.peer && !t.file)) return null; t._jid = it.j; return t; }
-  // chi suona dopo O: prima la coda (ogni brano sul PC di chi l'ha messo), poi due a testa
+  // il deck che riceve può essere rimasto con volume, gain o EQ giù da prima: il brano entrerebbe muto. Si riapre un attimo prima, mentre è ancora zitto
+  function open(d) { const m = mixerState[d.id], low = (k, v) => (m[k] ?? 0) < v; if ((m.fader ?? 0.85) < 0.6) mixerSet(d.id, 'fader', 0.85); if (low('trim', -0.3)) mixerSet(d.id, 'trim', 0); for (const k of ['hi', 'mid', 'low']) if (low(k, -0.5)) mixerSet(d.id, k, 0); if (Math.abs(m.filter ?? 0) > 0.15) mixerSet(d.id, 'filter', 0); }
+  // chi suona dopo O: prima i brani già sui deck (i miei, poi i suoi), poi la coda nell'ordine in cui è stata riempita (ogni brano sul PC di chi l'ha
+  // messo), poi due a testa. Se l'Automix è acceso da uno solo resta sui suoi dischi
   async function turn(O) {
+    if (loaded(O.other)) { item = 'hand'; return { t: O.other.track }; }
+    if (both() && am.ld) { item = 'hand'; const g = await ask(null); if (g) return { cross: g }; if (!Automix.on) return {}; count = 0; }
     const L = jobs().filter((x) => x.j !== O.track._jid); let it = L.find((x) => own(x) || both());
     if (it ? !own(it) : both() && Math.max(1, count) >= 2) {
       item = it ? it.j : null; const g = await ask(it); if (g) return { cross: g };
@@ -515,7 +571,7 @@ const Jam = (() => {
     }
     if (!t || onReq.n !== n || !Automix.on) return no();
     if (I.playing) I = I.other; if (I.playing) return no();
-    if (!(I.track === t && I.buffer)) { Automix._loading = true; let ok; try { ok = await I.load(t, { force: true }); } finally { Automix._loading = false; } if (!ok) return no(); }
+    if (!(I.track === t && I.buffer)) { Automix._loading = true; let ok; I.autoT = t; try { ok = await I.load(t, { force: true }); } finally { Automix._loading = false; } if (!ok) return no(); }
     if (onReq.n !== n || !Automix.on) return;
     t._jid = j; I.stop(); I.rateNow = 1; I.setRate(1); I.ch.resetAuto(); I.ch.autoGain.gain.setValueAtTime(0, ctx.currentTime); I.syncOn = false; I.loop = null; SetPath.next = t; SetPath.sync();
     send('amReady', { n, d: I.id, k: t.key }); Automix.status();
@@ -659,7 +715,7 @@ const Jam = (() => {
     const last = up && !on && !core().away && crossing();
     show(on || last || (up && core().away && performance.now() - lostAt < 60000)); clearTimeout(endT); if (up || grip) onTempo(); if (!up) return;
     if (last) endT = setTimeout(() => tick(remote), 150); who(); if (!on) { letGo(); return watch(); }
-    if (remote.am && remote.at !== amAt) { amAt = remote.at; const a = remote.am; am = { on: !!a.on, lead: SIDE[a.lead] ? a.lead : null, tr: !!a.tr, ctl: a.ctl !== false }; seeMix(a.mx); if (performance.now() - xfT > 500) $('#xfaderJ').value = num(a.xf, 0, 1, 0.5); if (bank && !am.ctl) { sel(false); toast(`${mate()} non lascia usare i suoi deck: torni ai tuoi`); } }
+    if (remote.am && remote.at !== amAt) { amAt = remote.at; const a = remote.am; am = { on: !!a.on, lead: SIDE[a.lead] ? a.lead : null, tr: !!a.tr, ctl: a.ctl !== false, ld: num(a.ld, 0, 2, 0) }; hands(Array.isArray(a.bk) ? a.bk : []); seeMix(a.mx); if (performance.now() - xfT > 500) { mxf = num(a.xf, 0, 1, 0.5); $('#xfaderJ').value = both2() ? mxf : xfVal; } if (any() && !am.ctl) { sel(false); toast(`${mate()} non lascia usare i suoi deck: torni ai tuoi`); } }
     for (const id of IDS) if (remote.at) { const d = decks[id], r = remote[SIDE[id]], t = Automix.trans; d.empty = !r; if (r || !t || (t.O !== d && t.I !== d)) d.apply(r); }
     if (++beat % 5 === 0) ahead();
     for (const d of [decks.A, decks.B]) {
@@ -671,7 +727,7 @@ const Jam = (() => {
   function draw() { if (up) for (const id of IDS) decks[id].draw(); }
   const set = (k, v) => { opt[k] = v; localStorage.mmJam = JSON.stringify(opt); if (k === 'share') { libSig = ''; libT = 0; side(); } };
   return {
-    msg, tick, draw, mirrors() { if (linked()) { mirror(decks.A); mirror(decks.B); } }, onBulk, extra, cleanExtra, amInfo, decks: list, tracks, inShelf, side, sel, deck, label, far, touch, jog, xf: xfMate, rateTo, pick, val, slide, side1: own2, get bank() { return bank; }, get mate() { return mate(); }, get joined() { return joined(); }, byId: (n) => shelf.list.find((t) => t.id === n), pull, byKey, queued, opt, set,
+    msg, tick, draw, mirrors() { if (linked()) { mirror(decks.A); mirror(decks.B); } }, onBulk, extra, cleanExtra, amInfo, decks: list, tracks, inShelf, side, sel, deck, label, far, touch, jog, xf: xfTo, xfNow, flip, put, place, owner, free, open, rateTo, pick, val, slide, side1: own2, get bank() { return both2(); }, get any() { return any(); }, get mate() { return mate(); }, get joined() { return joined(); }, byId: (n) => shelf.list.find((t) => t.id === n), pull, byKey, queued, opt, set,
     turn, plan, ready, lost, wait: hold, follow, passed, first, press: cmd,
     stopped() { if (sent) { send('amStop', { n: sent.n }); sent = null; } asked = null; count = 0; tension = offAt = 0; },
     waiting: () => { const I = SetPath.next && [decks.A, decks.B].find((d) => d.track === SetPath.next && !d.playing); return I ? AutomixUI.card(I.id, I.track, 'Pronto, tocca a te', 'next') : `<div class="am-msg">In onda c'è ${escapeHtml(mate())}. Quando tocca a te, il tuo brano entra a tempo.</div>`; },

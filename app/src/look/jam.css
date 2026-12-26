@@ -8,11 +8,6 @@ body:not(.deckbg-solid):not(.deckbg-clear):not(.deckbg-tint) #deckC{background-i
 body:not(.deckbg-solid):not(.deckbg-clear):not(.deckbg-tint) #deckD{background-image:radial-gradient(420px 260px at 100% 0,color-mix(in srgb,var(--jd) 9%,transparent),transparent 72%)}
 /* con chi suoni, in alto */
 .jam-who{display:flex;align-items:center;gap:9px;font-family:var(--num);font-stretch:92%;font-size:14px;white-space:nowrap;min-width:0}
-/* su quali dischi suono: i miei o quelli del socio. Quella scelta è piena */
-.jam-who em{font-style:normal;color:var(--dim);font-size:13px}.jw-seg{display:flex;gap:3px;padding:3px;border-radius:999px;background:#0b0c10;box-shadow:inset 0 0 0 1px var(--line)}
-.jw-seg button{display:flex;align-items:center;gap:8px;height:32px;min-width:0;padding:0 13px 0 4px;border-radius:999px;color:var(--dim);transition:background-color .18s,color .18s}.jw-seg button:hover{color:#fff}
-.jw-seg button.on{color:#0b0c10;background:var(--a)}.jw-seg button.on[data-bank="1"]{background:var(--jc)}
-@media (max-width:1400px){.jam-who em{display:none}.jam-who b{max-width:92px}}
 .jam-who b{font-weight:700;max-width:130px;overflow:hidden;text-overflow:ellipsis}.jam-who>span:last-child{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:13px}
 .jam-who .mm-av{width:24px;height:24px;font-size:10px}
 /* foto di chi suona su ogni deck */
@@ -21,11 +16,11 @@ body:not(.deckbg-solid):not(.deckbg-clear):not(.deckbg-tint) #deckD{background-i
 html:not(.phone) .b2b-on .waves{grid-template-rows:repeat(4,minmax(0,1fr));height:128px!important}
 @media (max-height:849px){html:not(.phone) .b2b-on .waves{height:100px!important}}
 .jd-nm{float:left;max-width:60%;height:20px;margin-right:9px;padding:0 9px;border-radius:999px;font:700 13px/20px var(--num);font-stretch:92%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dc);background:color-mix(in srgb,var(--dc) 15%,transparent)}
-.jd-nm.on{color:#0b0c10;background:var(--dc)}.deck:has(.jd-nm) .artist{line-height:20px}
+.jd-nm.mano{color:#0b0c10;background:var(--dc)}.deck:has(.jd-nm) .artist{line-height:20px}
 body:not(.b2b-on) .jd-nm,.xfade.jd,.b2b-mate .xfade:not(.jd){display:none}.b2b-mate .xfade.jd{display:flex}
-.xfade.jd .xa{color:var(--jc)}.xfade.jd .xb{color:var(--jd)}#xfaderJ#xfaderJ::-webkit-slider-runnable-track{background:linear-gradient(90deg,var(--jc),#fff8 50%,var(--jd))}
-/* in libreria, mentre suono sui suoi deck, A e B caricano su C e D */
-html:not(.phone) .b2b-mate .rowact :is([data-act=A],[data-act=B]){font-size:0}html:not(.phone) .b2b-mate .rowact :is([data-act=A],[data-act=B])::after{font:700 13px/1 var(--num);content:"C";color:var(--jc)}html:not(.phone) .b2b-mate .rowact [data-act=B]::after{content:"D";color:var(--jd)}
+.xfade.jd .xa{color:var(--xl)}.xfade.jd .xb{color:var(--xr)}#xfaderJ#xfaderJ::-webkit-slider-runnable-track{background:linear-gradient(90deg,var(--xl),#fff8 50%,var(--xr))}
+/* in libreria i tasti A e B dicono dove va il brano: suo su C e D, mio su A e B, di tutti e due (both) sul lato dove sto suonando */
+html:not(.phone) :is(.b2b-on .peer .rowact :is([data-act=A],[data-act=B]),.b2b-ml .both .rowact [data-act=A],.b2b-mr .both .rowact [data-act=B]){font-size:0}html:not(.phone) :is(.b2b-on .peer .rowact [data-act=A],.b2b-ml .both .rowact [data-act=A])::after{font:700 13px/1 var(--num);content:"C";color:var(--jc)}html:not(.phone) :is(.b2b-on .peer .rowact [data-act=B],.b2b-mr .both .rowact [data-act=B])::after{font:700 13px/1 var(--num);content:"D";color:var(--jd)}
 .jd-tag u{display:none}html:not(.phone) .jd-tag{white-space:nowrap}
 .jd-tag{position:absolute;left:0;top:0;bottom:0;width:86px;display:grid;place-items:center;font:700 13px/1 var(--num);font-style:normal;color:var(--dc);background:#07080b;border-right:1px solid var(--line);z-index:1}
 :where(html:not(.phone)) .b2b-on .waves canvas{left:86px;width:calc(100% - 86px)}
@@ -77,3 +72,18 @@ html:not(.phone) .b2b-on.browse .mixer{grid-template-columns:minmax(0,1fr);grid-
 
 /* sotto "Libreria condivisa", allineato al suo nome */
 #jamLib .libsw{padding-left:35px}.phone #jamLib .libsw{padding-left:10px}
+
+/* il deck su cui hai le mani, uno per lato: bordo pieno sul deck, nome pieno sull'onda e sul mixer. Gli altri suonano, ma restano più scuri */
+html:not(.phone) .jd-tag.mano{color:#0b0c10;background:var(--dc)}
+html:not(.phone) .b2b-on .ch.mano::before{color:#0b0c10!important;background:var(--dc);border-radius:99px;padding:0 7px}
+html:not(.phone) .b2b-on .ch[data-ch=A]{--dc:var(--a)}html:not(.phone) .b2b-on .ch[data-ch=B]{--dc:var(--b)}html:not(.phone) .b2b-on .ch[data-ch=C]{--dc:var(--jc)}html:not(.phone) .b2b-on .ch[data-ch=D]{--dc:var(--jd)}
+/* schermi bassi, un disco mio e uno suo aperti insieme: ogni lato ha il suo deck intero e l'altro ridotto */
+html:not(.phone) .b2b-split .console{grid-template-rows:auto minmax(0,1fr) auto}html:not(.phone) .b2b-split .mixer{grid-row:1/4}
+html:not(.phone) .b2b-split #deckA{grid-row:1/3}html:not(.phone) .b2b-split #deckC{grid-row:3}html:not(.phone) .b2b-split #deckB{grid-row:1}html:not(.phone) .b2b-split #deckD{grid-row:2/4}
+html:not(.phone) .b2b-split.b2b-cbig #deckA{grid-row:1}html:not(.phone) .b2b-split.b2b-cbig #deckC{grid-row:2/4}html:not(.phone) .b2b-split.b2b-cbig #deckB{grid-row:1/3}html:not(.phone) .b2b-split.b2b-cbig #deckD{grid-row:3}
+
+/* chi comanda: sul mio deck si vede quando ci sta suonando il socio */
+.jd-in{float:left;display:flex;align-items:center;gap:6px;height:20px;margin-right:9px;font:700 13px/20px var(--num);font-stretch:88%;font-style:normal;color:var(--text);white-space:nowrap}.jd-in[hidden]{display:none}.jd-in .mm-av{width:18px;height:18px;font-size:8px}
+.phone .jd-in,body:not(.b2b-on) .jd-in{display:none}.deck.jd .jd-in{color:var(--dc)}
+/* il bordo acceso resta alla musica: gira con l'Automix. Chi comanda lo dicono il nome pieno e la scritta */
+.am-t[data-d="C"]{--c:var(--jc)}.am-t[data-d="D"]{--c:var(--jd)}.am-t em.nm{width:auto;height:24px;padding:0 9px;border-radius:999px;font-family:var(--num);font-stretch:88%;white-space:nowrap}
