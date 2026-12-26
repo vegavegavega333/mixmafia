@@ -76,4 +76,28 @@ const tab = async () => {
   r = await p.evaluate(async () => { __dj.Automix.start(); await new Promise((r) => setTimeout(r, 1500)); const h = document.querySelector('.pairhud').hidden; __dj.Automix.stop(); return h; }); ok(r, 'con l\'Automix il riquadro non c\'è');
   ok(!errs.length, 'nessun errore', errs); await b.close();
 };
-(async () => { await Promise.all([mix(), tab()]); console.log('bad', bad); process.exit(bad ? 1 : 0); })().catch((e) => { console.error(e); process.exit(1); });
+const extra = async () => {
+  const { b, p, errs } = await open(); let r;
+  // 7. in uscita stop vinile su A, dopo aver lasciato andare il tempo di B: resta un mix a tempo, sulla linea di prima
+  r = await p.evaluate(async () => {
+    await start(66); await wait(() => beat(D.A) > 91); D.B.sync(); await wait(() => beat(D.A) >= 95.98); D.B.play(); vol('B', 0.85); await wait(() => beat(D.A) >= 108); const off = beat(D.A) - beat(D.B), k = D.A.rate / D.B.rate;
+    D.B.syncOn = false; D.B.rateNow = 1.03; D.B.setRate(1.03); await new Promise((r) => setTimeout(r, 1000)); __dj.Hands.setBrake(D.A, 2); __dj.Hands.brakeStart(D.A, () => D.A.pause()); await wait(() => P.last); const m = P.last; __dj.Hands.setBrake(D.A, 0);
+    return { off, m, dk: m && Math.abs(m.k - k), ka: m && D.A.beatOf(m.pa), kb: m && D.B.beatOf(m.pb) };
+  });
+  ok(r.m && r.m.sync && near(r.ka - r.kb, r.off, 0.12) && r.dk < 0.001, 'stop vinile e tempo lasciato andare: resta la linea giusta', r);
+  // 8. mix chiuso con un loop lungo: rifacendolo non si conta oltre la fine del brano. L'Automix toglie la partenza pronta
+  r = await p.evaluate(async () => {
+    await start(10); const bl = D.A.a.beatLen, dur = D.A.a.duration, m = { a: T('house1').key, b: T('house2').key, ta: 'a', tb: 'b', pa: dur - 40 * bl, pb: 0.426, ia: dur - 32 * bl, beats: 200, sync: true, k: 1, n: 1, at: 1 };
+    P.keep(m); D.A.seek(m.pa - 6 * bl); await new Promise((r) => setTimeout(r, 300)); P.go(m, D.A, D.B); await wait(() => D.B.playing && D.A.pos > m.ia + bl); await new Promise((r) => setTimeout(r, 200)); const h = hud();
+    D.B.stop(); D.A.seek(30); await new Promise((r) => setTimeout(r, 300)); P.go(m, D.A, D.B); const arm = !!P.arm; __dj.Automix.start(); await new Promise((r) => setTimeout(r, 400)); const off = !P.arm && !hud(); __dj.Automix.stop(); return { h, arm, off };
+  });
+  ok(/Chiudi A/.test(r.h) && +(/tra (\d+) beat/.exec(r.h) || [])[1] <= 32, 'loop in uscita: il conto finisce col brano', r.h); ok(r.arm && r.off, 'Automix acceso: la partenza pronta si toglie');
+  // 9. ignorata tre volte di fila, non chiede più; ricordandone uno ricomincia
+  r = await p.evaluate(async () => {
+    await start(10); P.list.length = 0; P.rev(); const q = () => ({ a: 'k' + Math.random(), b: 'z|1', ta: 'a', tb: 'b', pa: 1, pb: 1, ia: 1, beats: 8, sync: true, k: 1, n: 1, at: Date.now() }), o = [], one = () => { P.offer(q(), D.A, D.B); P.hud(); o.push(/^ask/.test(hud())); };
+    P.last = null; P.skip = 0; for (let i = 0; i < 5; i++) one(); P.yes(P.last); one(); return o;
+  });
+  ok(r.join() === 'true,true,true,false,false,true', 'ignorata tre volte: smette di chiedere', r);
+  ok(!errs.length, 'nessun errore', errs); await b.close();
+};
+(async () => { await Promise.all([mix(), tab(), extra()]); console.log('bad', bad); process.exit(bad ? 1 : 0); })().catch((e) => { console.error(e); process.exit(1); });

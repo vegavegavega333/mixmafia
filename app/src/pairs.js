@@ -7,8 +7,8 @@
 // Un mix: { a, b: chiavi dei brani, ta, tb: titoli, pa, pb: secondi di A e di B alla partenza di B, ia: secondi di A quando B si comincia a sentire,
 //           beats: quanti beat di A hanno suonato insieme, sync: a tempo, k: secondi di A per ogni secondo di B, n: quante volte, at }
 const Pairs = {
-  ALONE: 10000, HEARD: 8000, GONE: 1500, LEAD: 32, SHOW: 20000,
-  list: [], last: null, all: false, arm: null, run: null, no: null, on: { A: 0, B: 0 }, c: null,
+  ALONE: 10000, HEARD: 8000, GONE: 1500, LEAD: 32, SHOW: 20000, SKIPS: 3,
+  list: [], last: null, skip: 0, all: false, arm: null, run: null, no: null, on: { A: 0, B: 0 }, c: null,
 
   // ---------- memoria ----------
   load() { return (this.ready = this.read()); },
@@ -22,10 +22,10 @@ const Pairs = {
   // una coppia una volta sola, in quel verso: vale il mix fatto per ultimo
   merge(x, y) { const M = new Map(); for (const m of [...x, ...y]) { const k = Votes.id(m.a) + '\n' + Votes.id(m.b), o = M.get(k); if (!o || o.at <= m.at) M.set(k, m); } return [...M.values()]; },
   // qualcosa è cambiato: elenco, libreria e segni sulle onde si rifanno
-  rev() { this._r = (this._r || 0) + 1; this.set = new Map(); for (const m of this.list) { const k = Votes.id(m.a); if (!this.set.has(k)) this.set.set(k, new Set()); this.set.get(k).add(Votes.id(m.b)); } this.box(); this.lit(true); },
+  rev() { this._r = (this._r || 0) + 1; this.set = new Map(); for (const m of this.list) { const k = Votes.id(m.a); if (!this.set.has(k)) this.set.set(k, new Map()); this.set.get(k).set(Votes.id(m.b), m); } this.box(); this.lit(true); },
   vid(t) { return t._vid || (t._vid = Votes.id(t.key)); },
   has(a, b) { const s = a && b && this.set && this.set.get(this.vid(a)); return !!s && s.has(this.vid(b)); },
-  get(a, b) { return this.has(a, b) ? this.list.find((m) => Votes.id(m.a) === this.vid(a) && Votes.id(m.b) === this.vid(b)) : null; },
+  get(a, b) { return this.has(a, b) ? this.set.get(this.vid(a)).get(this.vid(b)) : null; },
   of(t) { const k = this.vid(t); return this.list.filter((m) => Votes.id(m.a) === k).sort((x, y) => y.n - x.n || y.at - x.at); },
   // stesso mix: i due brani scorrono allineati nello stesso modo, anche se il secondo è partito qualche battuta prima o dopo
   same(x, y) { return x.sync === y.sync && Math.abs(x.pb - y.pb) < 40 && Math.abs(x.pa - y.pa - (x.pb - y.pb) * (y.k || 1)) < 0.4; },
@@ -52,7 +52,7 @@ const Pairs = {
     } else {
       const { O, I } = c, back = O.track === c.tO && hear[O.id];
       // il secondo è stato rimesso da un altro punto mentre già si sentiva: vale l'ultima partenza
-      if (!c.gone) { if (I._pF && I._pF !== c.pf) { c.pf = I._pF; c.ib = I._pF.from; c.ia = O.pos; c.th = now; } this.measure(c); }
+      if (!c.gone) { if (I._pF && I._pF !== c.pf) { c.pf = I._pF; c.ib = I._pF.from; c.ia = O.pos; c.th = now; c.sy = 0; } this.measure(c); }
       if (!back && !c.gone) { c.gone = now; c.m = this.make(c, now); } else if (back && c.gone) c.gone = 0;
       // il secondo è uscito prima di restare solo: era una prova
       if (!hear[I.id]) { c.out = c.out || now; if (now - c.out > this.GONE) this.c = null; } else c.out = 0;
@@ -67,11 +67,16 @@ const Pairs = {
     const p = d.pos, bl = d.a ? d.a.beatLen : 0.5;
     if (!f || Math.abs(p - (f.p + (now - f.t) * d.rate)) > bl * 0.6) d._pF = { from: !d.loop && s.pos <= p && p - s.pos < 2 ? s.pos : p, t: now, p }; else { f.t = now; f.p = p; }
   },
-  // i due brani nello stesso istante, in beat. In loop non si misura: resta l'ultima volta buona
+  // mano sul disco, stop vinile, roll e simili: la posizione non dice dove va il brano
+  odd(d) { return !!(d.loop || d.scr || d._brk || d._roll || d._slice || d._cen); },
+  // i due brani nello stesso istante, in beat. In loop o con un effetto che sposta il brano non si misura: resta l'ultima volta buona
   measure(c) {
-    const { O, I } = c; if (!O.playing || !I.playing || O.loop || I.loop || !O.a || !I.a) return;
+    const { O, I } = c; if (!O.playing || !I.playing || this.odd(O) || this.odd(I) || !O.a || !I.a) return;
     const t = ctx.currentTime, pO = O.posAt(t), pI = I.posAt(t), q = bestTempoRatio(O.a.bpm, I.a.bpm).mult;
-    c.line = { a: O.beatOf(pO), b: I.beatOf(pI), q, sync: Math.abs(O.effBpm() / (I.effBpm() * q) - 1) < 0.006, from: I._pF ? I._pF.from : pI, ib: c.ib, th: c.th };
+    const sync = Math.abs(O.effBpm() / (I.effBpm() * q) - 1) < 0.006;
+    // a tempo per almeno 4 secondi, poi il DJ lascia andare uno dei due mentre l'altro sfuma: resta un mix a tempo
+    if (sync) c.sy = (c.sy || 0) + 1; else if (c.sy >= 40) return;
+    c.line = { a: O.beatOf(pO), b: I.beatOf(pI), q, k: O.rate / I.rate, sync, from: I._pF ? I._pF.from : pI, ib: c.ib, th: c.th };
   },
   make(c, now) {
     const { O, I, line: l } = c; if (!O.a || !I.a || O.track !== c.tO || I.track !== c.tI) return null;
@@ -81,7 +86,8 @@ const Pairs = {
       if (sync) {
         // partenza sul beat; se girava muto da tanto si accorcia l'attesa a pezzi di frase, così l'allineamento non cambia
         let n = Math.ceil(I.beatOf(l.from) - 0.25); while (heard - n > this.LEAD) n += 16; while (I.posOfBeat(n) < 0) n++;
-        const st = l.q < 1 ? 2 : 1; pb = I.posOfBeat(n); pa = O.posOfBeat(Math.round((l.a + (n - l.b) * l.q) * st) / st);
+        const st = l.q < 1 ? 2 : 1, at = () => O.posOfBeat(Math.round((l.a + (n - l.b) * l.q) * st) / st); while (at() < 0 && n < l.b) n += 4; // dopo un loop la linea può cominciare prima del brano
+        pb = I.posOfBeat(n); pa = at();
       }
       // taglio o tempi diversi: se è partito in quel momento conta da dove è partito, e il primo si aggancia al beat più vicino
       else if (l.from <= l.ib && l.ib - l.from < I.a.beatLen) { pb = l.from; pa = ia = O.posOfBeat(Math.round(O.beatOf(ia - (l.ib - l.from) * O.rate / I.rate))); }
@@ -89,16 +95,19 @@ const Pairs = {
     }
     if (!(pb >= 0) || !(pa >= 0) || pa > O.a.duration - 1) return null;
     const r = (x) => +x.toFixed(3), beats = (now - (l ? l.th : c.th)) / 1000 * O.effBpm() / 60;
-    return { a: O.track.key, b: I.track.key, ta: O.track.title, tb: I.track.title, pa: r(pa), pb: r(pb), ia: r(Math.max(pa, ia)), beats: Math.max(0, Math.round(beats)), sync, k: +(O.rate / I.rate).toFixed(5), n: 1, at: Date.now() };
+    return { a: O.track.key, b: I.track.key, ta: O.track.title, tb: I.track.title, pa: r(pa), pb: r(pb), ia: r(Math.max(pa, ia)), beats: Math.max(0, Math.round(beats)), sync, k: +(l ? l.k : O.rate / I.rate).toFixed(5), n: 1, at: Date.now() };
   },
   // rifatto uguale: si conta e basta. Nuovo, o fatto in un altro punto: si chiede
   offer(m, O, I) {
     const o = this.list.find((x) => Votes.id(x.a) === Votes.id(m.a) && Votes.id(x.b) === Votes.id(m.b)); if (this.run) this.run = null;
     if (o && this.same(o, m)) { o.n++; o.at = m.at; this.save(); return; }
     if (o) { m.n = o.n + 1; m.old = 1; }
-    this.last = m; this.dir = [O, I]; this.until = performance.now() + this.SHOW; this.box();
+    // lasciata cadere tre volte di fila: per questa serata non chiede più, l'ultimo mix resta nella scheda Brano
+    if (this.last) this.skip++;
+    const quiet = this.skip >= this.SKIPS; if (quiet && !this.told) { this.told = true; toast('Non te lo chiedo più: se un mix ti piace lo ricordi dalla scheda Brano', 4000); }
+    this.last = m; this.dir = [O, I]; this.until = quiet ? 0 : performance.now() + this.SHOW; this.box();
   },
-  yes(m) { const again = m.old; delete m.old; this.keep(m); this.until = 0; toast(again ? 'Aggiornato: vale il punto di adesso' : `Ricordato: quando suoni "${m.ta}" te lo ripropongo`, 3200); },
+  yes(m) { const again = m.old; delete m.old; this.keep(m); this.until = this.skip = 0; this.told = false; toast(again ? 'Aggiornato: vale il punto di adesso' : `Ricordato: quando suoni "${m.ta}" te lo ripropongo`, 3200); },
 
   // ---------- rifarlo ----------
   // il mix ricordato tra i due brani che ci sono adesso sui deck: chi suona e chi aspetta
@@ -108,11 +117,13 @@ const Pairs = {
   },
   air() { const { A, B } = decks, h = (d) => d.playing && d.track && SetHistory.audible(d); return h(A) && h(B) ? null : h(A) ? A : h(B) ? B : null; },
   bpmSync(O, I) { const r = bestTempoRatio(O.effBpm(), I.a.bpm).r; if (Math.abs(r - 1) > I.range) { I.range = Math.abs(r - 1) > 0.16 ? 0.5 : 0.16; I.el.querySelector('.range').value = String(I.range); } I.rateNow = r; I.setRate(r); I.syncOn = true; },
+  // dove si chiude il primo: con un loop in uscita può aver suonato più beat di quanti ne restano nel brano
+  end(m, O) { return Math.min(m.ia + m.beats * O.a.beatLen, O.a.duration); },
   // il prossimo momento buono: il punto ricordato oppure, se è già passato, una battuta più avanti sulla stessa linea
   at(m, O, I) {
     const p = O.pos, bl = O.a.beatLen; if (p < m.pa - 0.02) return { a: m.pa, b: m.pb };
     if (!m.sync) return null;
-    const n = Math.ceil((p - m.pa + bl * 0.5) / (bl * 4)) * 4, end = m.ia + Math.max(16, m.beats - 16) * bl; if (m.pa + n * bl > end) return null;
+    const n = Math.ceil((p - m.pa + bl * 0.5) / (bl * 4)) * 4, end = Math.min(m.ia + Math.max(16, m.beats - 16) * bl, O.a.duration - 16 * bl); if (m.pa + n * bl > end) return null;
     return { a: m.pa + n * bl, b: m.pb + n / bestTempoRatio(O.a.bpm, I.a.bpm).mult * I.a.beatLen, late: true };
   },
   go(m, O, I) {
@@ -158,7 +169,7 @@ const Pairs = {
     if (!this.off) {
       const r = this.run; if (r && (O_(r) || r.O.pos > r.m.ia + (r.m.beats + 2) * r.O.a.beatLen)) this.run = null;
       if (this.arm) { const { m, O, I } = this.arm, x = this.at(m, O, I); if (x) s = { k: 'arm', O, I, name: `Parte ${I.id}`, ph: O.loop && x.a > O.loop.end ? 'quando esci dal loop' : O.playing ? left(O, x.a) : 'quando riparte ' + O.id, go: '', bar: clamp(1 - beats(O, x.a) / 64, 0, 1) }; }
-      else if (this.run) { const { m, O, I } = this.run, e = m.ia + m.beats * O.a.beatLen, inn = O.pos < m.ia - 0.1; s = { k: 'run', O, I, name: inn ? `Apri ${I.id}` : `Chiudi ${O.id}`, ph: inn || O.pos < e ? left(O, inn ? m.ia : e) : 'adesso', go: '', bar: inn ? clamp(1 - beats(O, m.ia) / 32, 0, 1) : clamp((O.pos - m.ia) / Math.max(1, e - m.ia), 0, 1) }; }
+      else if (this.run) { const { m, O, I } = this.run, e = this.end(m, O), inn = O.pos < m.ia - 0.1; s = { k: 'run', O, I, name: inn ? `Apri ${I.id}` : `Chiudi ${O.id}`, ph: inn || O.pos < e ? left(O, inn ? m.ia : e) : 'adesso', go: '', bar: inn ? clamp(1 - beats(O, m.ia) / 32, 0, 1) : clamp((O.pos - m.ia) / Math.max(1, e - m.ia), 0, 1) }; }
       else {
         const q = this.now(), x = q && this.at(q.m, q.O, q.I), key = q && q.O.loadToken + ':' + q.I.loadToken;
         if (x && this.no !== key) s = { k: 'ready', key, m: q.m, O: q.O, I: q.I, name: 'Il tuo mix', ph: x.late ? 'dalla prossima battuta' : left(q.O, x.a), go: 'Rifallo' };
@@ -185,7 +196,7 @@ const Pairs = {
   // segni sulle onde del brano che esce: dove parte l'altro e dove si apre
   marks(d) {
     if (!this.list.length || this.off) return null; const r = this.arm || this.run || this.now(); if (!r || r.O !== d || (!this.arm && !this.run && this.no === r.O.loadToken + ':' + r.I.loadToken)) return null;
-    const m = r.m, L = [[m.pa, `Parte ${r.I.id}`]]; if (m.ia - m.pa > d.a.beatLen * 3) L.push([m.ia, `Apri ${r.I.id}`]); return { L, end: m.ia + m.beats * d.a.beatLen, from: m.ia, id: r.I.id };
+    const m = r.m, L = [[m.pa, `Parte ${r.I.id}`]]; if (m.ia - m.pa > d.a.beatLen * 3) L.push([m.ia, `Apri ${r.I.id}`]); return { L, end: this.end(m, d), from: m.ia, id: r.I.id };
   },
   key(d) { const k = this.marks(d); return k ? k.L.join() + k.end : ''; },
   draw(d, g, W, H, t0, pps) {
