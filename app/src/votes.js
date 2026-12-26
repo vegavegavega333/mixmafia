@@ -25,13 +25,13 @@ const Votes = {
   downs(a, b) { const r = this.get(this.id(a), this.id(b)); return r ? Object.values(r.s).filter((x) => x < 0).length : 0; },
   // quanto la coppia va cercata (1) o evitata (-1), in questo verso
   value(a, b) {
-    if (!this.from.size) return 0;
+    if (!this.from.size || !SetMemory.on) return 0; // Soul spenta: come senza voti
     const m = this.from.get(a._vid || (a._vid = this.id(a.key))), r = m && m.get(b._vid || (b._vid = this.id(b.key))); if (!r) return 0;
     const L = Object.values(r.s); return L.includes(1) ? 1 : L.length > 1 ? -1 : -0.4;
   },
   // per il piano: tipi da non usare e, se c'è un cuore, lo switch da rifare
   plan(a, b) {
-    const r = this.from.size && this.get(this.id(a.key), this.id(b.key)); if (!r) return { no: null, how: null };
+    const r = this.from.size && SetMemory.on && this.get(this.id(a.key), this.id(b.key)); if (!r) return { no: null, how: null };
     return { no: new Set(Object.keys(r.s).filter((k) => k && r.s[k] < 0)), how: r.how && r.how.style && r.s[r.how.style] > 0 ? r.how : null };
   },
   grid(a) { return [+a.bpm.toFixed(3), +a.firstBeat.toFixed(3)]; },

@@ -47,13 +47,14 @@ const Soul = {
   },
   // un fotogramma nei pixel del canvas. grow 0…1 = i punti si radunano da una nuvola sparsa;
   // hot = lampo; ripe = quanti punti ha già (pochi voti, pochi punti)
-  draw(g, W, H, P, t, { grow = 1, hot = 0, ripe = 1 } = {}) {
+  draw(g, W, H, P, t, { grow = 1, hot = 0, ripe = 1, life = null } = {}) {
     const I = g._im && g._im.width === W && g._im.height === H ? g._im : (g._im = g.createImageData(W, H)), D = I.data, A = P.A, T = t * P.slow, F = this.F, RGB = this.RGB; D.fill(0);
     const G = this.place(W, H, P, T), { S, bx, by, cy, sy } = G, big = H > 200 ? 2 : 1;
     const dot = (x, y, r, gg, b, k, z) => {
       if (k <= 0.02) return; x |= 0; y |= 0; if (x < 0 || y < 0 || x + z > W || y + z > H) return; k = k > 1 ? 255 : k * 255;
       for (let j = 0; j < z; j++) for (let i = 0; i < z; i++) { const o = ((y + j) * W + x + i) * 4, a = D[o + 3]; if (a) { const q = k / (a + k); D[o] += (r - D[o]) * q + 26; D[o + 1] += (gg - D[o + 1]) * q + 26; D[o + 2] += (b - D[o + 2]) * q + 26; } else { D[o] = r; D[o + 1] = gg; D[o + 2] = b; } D[o + 3] = a + k; }
     };
+    const LV = life ? clamp(life.f, 0, 1) * life.lo + (1 - clamp(life.f, 0, 1)) * life.hi : 1; // life: l'onda che spegne o riaccende (vedi life sotto)
     const back = grow < 1, be = 1 - (1 - clamp(grow * 1.5, 0, 1)) ** 3;
     for (let i = 0, o = 0; i < P.n; i++, o += F) {
       const x = A[o], y = A[o + 1], z = A[o + 2], w = A[o + 7], v = A[o + 8], ph = A[o + 9], zi = A[o + 10]; let a = A[o + 6], X, Y, s = big, r = A[o + 3], gg = A[o + 4], b = A[o + 5];
@@ -65,10 +66,11 @@ const Soul = {
         // onde lente di attività che attraversano la corteccia, ogni zona col suo ritmo
         a *= 2.1 * (lit + hot * 0.7) * (0.62 + 0.5 * Math.sin(T * (1.1 + zi * 0.23) - x * 4.2 + y * 2.6 + zi * 1.7) ** 2 + 0.16 * Math.sin(T * 3 + ph * 40)); if (ripe < 1 && ph > ripe) a *= 0.12; if (ph < 0.72) s = 1; a *= 0.34 + 0.66 * Math.min(1, ((X - bx) / S) ** 2 * 1.3 + ((Y - by) / S / 0.72) ** 2 * 1.3); // al centro più rado: si vede che dentro c'è altro
       }
+      if (life) { const e = (1.3 - y) / 2.2 - life.f, l = e < 0 ? life.lo : life.hi, c = Math.exp(-e * e / 0.006), m = 58 + 0.3 * (r + gg + b) / 3, u = Math.min(1, l + c); r = m + (r - m) * u + 120 * c; gg = m + (gg - m) * u + 120 * c; b = m + 8 + (b - m - 8) * u + 120 * c; a *= (w === -2 ? l : 0.5 + 0.5 * l) + 2 * c; }
       if (back) { const q = 1 - be; X += Math.cos(ph * 97) * S * 2.4 * q * (0.4 + ph); Y += Math.sin(ph * 61) * S * 1.7 * q * (0.4 + ph); a *= 0.25 + 0.75 * be; }
       dot(X, Y, r, gg, b, a, s);
     }
-    g.putImageData(I, 0, 0); g.globalCompositeOperation = 'destination-over'; g.globalAlpha = Math.min(1, 0.42 * be * ripe * (1 + hot)); { const q = S * 1.05; g.drawImage(this.halo(P.tint), bx - q, by - q * 0.85, q * 2, q * 1.7); } g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; { g.globalCompositeOperation = 'lighter'; P.R.forEach((v, i) => { const Z = this.SPOT[i], [x, y] = G.brain(Z[0] * 0.8, Z[1] * 0.84, Z[2]), q = S * (0.12 + 0.3 * v) * (0.85 + 0.15 * Math.sin(T * 1.9 + i * 2)); g.globalAlpha = clamp((0.25 + 0.75 * v) * ripe * be + hot, 0, 1); g.drawImage(this.halo(P.col[i]), x - q, y - q, q * 2, q * 2); }); if (be === 1) this.links(g, G, P, T, ripe, hot); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; } return G;
+    g.putImageData(I, 0, 0); g.globalCompositeOperation = 'destination-over'; g.globalAlpha = Math.min(1, 0.42 * be * ripe * (1 + hot) * LV); { const q = S * 1.05; g.drawImage(this.halo(P.tint), bx - q, by - q * 0.85, q * 2, q * 1.7); } g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; if (LV > 0.01) { g.globalCompositeOperation = 'lighter'; P.R.forEach((v, i) => { const Z = this.SPOT[i], [x, y] = G.brain(Z[0] * 0.8, Z[1] * 0.84, Z[2]), q = S * (0.12 + 0.3 * v) * (0.85 + 0.15 * Math.sin(T * 1.9 + i * 2)); g.globalAlpha = clamp((0.25 + 0.75 * v) * ripe * be + hot, 0, 1) * LV; g.drawImage(this.halo(P.col[i]), x - q, y - q, q * 2, q * 2); }); if (be === 1) this.links(g, G, P, T, ripe * LV, hot); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; } return G;
   },
 
   // le connessioni della piccola: ognuna si accende, lascia passare un impulso, si spegne e torna più tardi con un altro colore. Accese insieme sono sei o sette
@@ -89,8 +91,12 @@ const Soul = {
     this.io.observe(el); this.paint(el, t);
   },
   get still() { return VoteUI.still; },
+  // spenta: grigia e ferma, senza connessioni. Un'onda sale dalla spina al cervello e porta via la vita, o la riporta. f = dov'è l'onda, lo e hi = vita sotto e sopra
+  WAVE: 1500, DEAD: { f: 2, lo: 0, hi: 0 },
+  life(el, on, now) { const d = this.data.get(el); if (!d || !d.g || !d.dead === on) return; d.dead = !on; d.wave = now || this.still || !this.vis.has(el) ? 0 : performance.now(); d.hot = 0; d.next = 0; this.paint(el, performance.now()); this.run(); },
+  lifeOf(d, now) { const f = d.wave ? (now - d.wave) / this.WAVE * 1.3 - 0.15 : 2; if (f >= 1.15) d.wave = 0; return d.wave ? { f, lo: d.dead ? 0 : 1, hi: d.dead ? 1 : 0 } : d.dead ? this.DEAD : null; },
   // lampo: si illumina e pensa più in fretta, poi si calma
-  rush(el) { const d = this.data.get(el); if (d) { d.hot = performance.now(); d.next = 0; } },
+  rush(el) { const d = this.data.get(el); if (d && !d.dead) { d.hot = performance.now(); d.next = 0; } },
   // il battito del brano in onda, 0…1 (senza musica, uno ogni tanto)
   pulse(now) {
     const d = [decks.A, decks.B].filter((x) => x.a && Guard.onAir(x)).sort((x, y) => Guard.level(y) - Guard.level(x))[0]; this.live = !!d; if (!d) return (now / 3200) % 1.4;
@@ -98,14 +104,14 @@ const Soul = {
   },
   paint(el, now, run = -1) {
     const d = this.data.get(el); if (!d) return; const still = this.still, hot = d.hot && !still ? Math.max(0, 1 - (now - d.hot) / 1300) : 0; if (hot) d.extra += hot * 0.05;
-    const beat = this.live && run >= 0 ? (1 - run) ** 3 * 0.35 : 0; this.draw(d.g, el.width, el.height, d.P, (still ? 3 : now / 1000) + d.extra, { grow: d.born ? clamp((now - d.born) / 1250, 0, 1) : 1, hot: Math.max(hot ** 2, beat), ripe: d.ripe });
+    const beat = this.live && run >= 0 ? (1 - run) ** 3 * 0.35 : 0; this.draw(d.g, el.width, el.height, d.P, (still ? 3 : now / 1000) + d.extra, { grow: d.born ? clamp((now - d.born) / 1250, 0, 1) : 1, hot: d.dead ? 0 : Math.max(hot ** 2, beat), ripe: d.ripe, life: this.lifeOf(d, now) });
   },
   // un giro solo: 24 fotogrammi al secondo nelle schede; la piccola sempre in vista ne fa 14 con la musica e 9 da ferma, così il PC non scalda
   run() {
-    if (this.timer || !this.vis.size || this.still || document.hidden) return; let fast = 0; for (const el of this.vis) { const d = this.data.get(el); if (d && (!d.calm || d.hot)) fast = 42; }
+    if (this.timer || !this.vis.size || this.still || document.hidden) return; let fast = 0, any = false; for (const el of this.vis) { const d = this.data.get(el); if (!d || (d.dead && !d.wave)) continue; any = true; if (!d.calm || d.hot || d.wave) fast = 42; } if (!any) return;
     this.timer = setTimeout(() => {
       this.timer = 0; const now = performance.now(); let n = 0, r = -1; try { r = this.pulse(now); } catch (e) { }
-      for (const el of this.vis) { if (!el.isConnected) { this.vis.delete(el); this.io.unobserve(el); continue; } const d = this.data.get(el); if (d.hot && now - d.hot > 1300) d.hot = 0; if (now + 8 < d.next || n++ >= this.MAX) continue; d.next = now + (d.calm && !d.hot ? (this.live ? 70 : 110) : 40); this.paint(el, now, r); }
+      for (const el of this.vis) { if (!el.isConnected) { this.vis.delete(el); this.io.unobserve(el); continue; } const d = this.data.get(el); if (d.hot && now - d.hot > 1300) d.hot = 0; if ((d.dead && !d.wave) || now + 8 < d.next || n++ >= this.MAX) continue; d.next = now + (d.calm && !d.hot && !d.wave ? (this.live ? 70 : 110) : 40); this.paint(el, now, r); }
       this.run();
     }, fast || (this.live ? 70 : 110));
   },

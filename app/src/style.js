@@ -7,7 +7,7 @@
 // Come arriva: in chat (Friends) o da un file .automix. Una scheda: { v, id, name, by, photo, at, n: [voti, mix], w: { tipo: { 'BPM|genere': [su, giù] } }, len, hand, air }
 const Styles = {
   V: 1, K: 'mmStyle', MIN: 8, FORCE: 1.7, MAX: 40, EXT: '.automix',
-  id: null, list: [], cur: null, _n: 0,
+  id: null, list: [], cur: null, held: null, _n: 0, // held: la Soul di un amico scelta ma spenta
   FAM: [['bassswap', 'eqblend', 'xfilter', 'breakdown'], ['vocalswap', 'weave', 'hook'], ['looproll', 'roll'], ['echo', 'reverb', 'filter'], ['slam', 'silence'], ['scratch', 'backspin', 'brake', 'tapestop']],
   FAMN: ['Fusioni', 'Voce', 'Loop', 'Eco e filtri', 'Tagli', 'Vinile'],
   I: { in: 'M12 6v12M6 12h12', out: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z', send: 'M21 3L10 14M21 3l-7 18-4-7-7-4z', save: 'M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14', open: 'M12 15V4M7.5 8.5L12 4l4.5 4.5M5 20h14', ear: 'M4 15v-2a8 8 0 0 1 16 0v2M4 14h3v6H5a1 1 0 0 1-1-1zM20 14h-3v6h2a1 1 0 0 0 1-1z', back: 'M15 5l-7 7 7 7', rm: 'M7 7l10 10M17 7L7 17' },
@@ -16,7 +16,7 @@ const Styles = {
   load() { return (this.ready = this.read()); },
   async read() {
     try { const d = await DB.get('meta', '__styles'), c = this.stored(d); if (c.id) this.id = c.id; this.list = this.merge(c.list, this.list); } catch (e) { }
-    const k = localStorage.getItem(this.K); if (k) this.cur = this.list.find((x) => this.key(x) === k) || null;
+    const k = localStorage.getItem(this.K); if (k) this[SetMemory.on ? 'cur' : 'held'] = this.list.find((x) => this.key(x) === k) || null;
     this.shrink(); this.changed();
   },
   async save() { await this.ready; DB.put('meta', '__styles', { id: this.id, list: this.list }); },
@@ -104,16 +104,27 @@ const Styles = {
   add(o, from) {
     const c = this.valid(o); if (!c) { toast('Questo Automix non si legge'); return null; } c.from = String(from || '').slice(0, 40);
     const old = this.has(c, c.from), was = old && this.cur === old; if (old && old.at > c.at) return old;
-    this.list = [c, ...this.list.filter((x) => x !== old)].slice(0, this.MAX); if (was) this.cur = c; this.save(); return c;
+    this.list = [c, ...this.list.filter((x) => x !== old)].slice(0, this.MAX); if (was) this.cur = c; if (old && this.held === old) this.held = c; this.save(); return c;
   },
+  // la Soul scelta, accesa o spenta (null = la mia)
+  get sel() { return SetMemory.on ? (this.trial ? null : this.cur) : this.held; },
+  chosen(c, mine, from = c.from || '') { const s = this.sel; return mine ? !s : !!s && s.id === c.id && (s.from || '') === String(from); },
+  // Un interruttore solo per tutto: tasto Accesa, "La tua Soul" e Impostazioni. Spenta = l'Automix di MixMafia e basta: né voti, né mix, né scelte imparate,
+  // né la Soul di un amico, e intanto non impara. Non cancella niente: riaccesa riparte da dov'era
+  power(on) {
+    if (on) { if (!SetMemory.on) this.use(this.held); this.sync(); return; } if (!SetMemory.on) return;
+    this.held = this.trial ? null : this.cur; this.cur = null; this.trial = false; SetMemory.on = false; localStorage.setItem('mmLearn', '0'); if (Automix.on) Automix.replan(true); this.sync();
+    toast('Soul spenta: l\'Automix usa lo stile di MixMafia');
+  },
+  sync() { for (const id of ['#amLearn', '#stLearn']) { const e = $(id); if (e) e.checked = SetMemory.on; } SetMemory.render(); this.changed(); },
   use(c, trial) {
     if (c && !PLAN.has('automix')) { requirePro('automix'); return; }
-    this.cur = c || null; this.trial = !!(c && trial);
+    this.cur = c || null; this.trial = !!(c && trial); this.held = null; const was = SetMemory.on; if (!was) { SetMemory.on = true; localStorage.setItem('mmLearn', '1'); }
     try { c && !trial ? localStorage.setItem(this.K, this.key(c)) : localStorage.removeItem(this.K); } catch (e) { }
-    if (Automix.on) Automix.replan(true); this.changed();
+    if (Automix.on) Automix.replan(true); if (was) this.changed(); else this.sync();
     toast(!c ? 'Nel tuo Automix c\'è la tua soul' : trial ? 'In prova: così ti sente chi riceve la tua soul' : `Nel tuo Automix c'è la soul di ${c.by}`);
   },
-  remove(c) { this.list = this.list.filter((x) => x !== c); this.save(); if (this.cur === c) this.use(null); else this.changed(); },
+  remove(c) { this.list = this.list.filter((x) => x !== c); this.save(); if (this.held === c) { this.held = null; localStorage.removeItem(this.K); } if (this.cur === c) this.use(null); else this.changed(); },
   changed() { this.paint(); for (const el of document.querySelectorAll('.sty-b')) if (el._sty) el._sty(); },
 
   // ---------- mandare ----------
@@ -186,7 +197,7 @@ const Styles = {
     el.querySelector('.sty-eye').onclick = () => this.explore(c, { mine, from }); if (!b) return el;
     const state = () => { const h = this.has(c, from); return this.isOn(c, from) ? (this.cur.at < c.at ? 'Aggiorna' : 'Spegni') : h && h.at < c.at ? 'Aggiorna' : 'Accendi'; };
     el._sty = () => { const s = state(); if (b.textContent !== s) b.textContent = s; b.classList.toggle('on', s === 'Spegni'); }; el._sty();
-    b.onclick = () => { if (state() === 'Spegni') return this.use(null); const x = this.add(c, from); if (x) this.enter(x, soul); }; return el;
+    b.onclick = () => { if (state() === 'Spegni') return this.power(false); const x = this.add(c, from); if (x) this.enter(x, soul); }; return el;
   },
 
   // ---------- aperta in grande: cervello, spina e nervi, con i punti luminosi da toccare ----------
@@ -202,8 +213,8 @@ const Styles = {
       <div class="so-h">${this.face(c)}<div><small>Automix Soul</small><b>${escapeHtml(c.by)}</b></div></div><ul class="so-n">${know}</ul><div class="so-t" aria-live="polite">${rest}</div><div class="so-a">${mine ? (few ? '' : act('ear', 'Senti come suona a chi la riceve') + (this.chat ? act('send', 'Manda a un amico') : '') + act('save', 'Salva il file da passare a un amico')) : ''}<button class="so-go"></button></div>
       <div class="so-z">${act('in', 'Entra')}${act('out', 'Vedi tutta')}</div><button class="so-x" aria-label="Chiudi" title="Chiudi">${AutomixUI.svg(this.I.rm)}</button></div>`;
     document.body.append(ov); const q = (x) => ov.querySelector(x), box = q('.so-box'), T = q('.so-t'), pts = [...ov.querySelectorAll('.so-p')], go = q('.so-go'), out = q('[data-so=out]'), zin = q('[data-so=in]');
-    const isOn = () => (mine ? !this.cur || !!this.trial : this.isOn(c, from)), label = () => { const s = isOn(); go.textContent = s ? 'Accesa' : 'Accendi'; go.disabled = s; go.classList.toggle('on', s); const e = q('[data-so=ear]'); if (e) e.classList.toggle('on', !!this.trial); }; label();
-    const V = Soul3.open(q('.so-cv'), c, this.rays(c), hubs, { ripe: mine ? this.ripe() : 1, each: () => labels() }), at = N.map((n) => (n.at ? n.at.p : hubs[n.z].p)); Soul.data.set(V.cv, V); let hold = -1, hover = -1, turn = 0;
+    const sel = () => this.chosen(c, mine, from), label = () => { const s = sel(), t = !s ? 'Accendi' : V.k > 0.5 ? 'Accesa' : 'Spenta'; if (go.textContent !== t) go.textContent = t; go.classList.toggle('on', s); go.setAttribute('aria-pressed', s && SetMemory.on); go.title = !s ? '' : SetMemory.on ? 'Spegni la Soul: resta lo stile di MixMafia' : 'Riaccendi la Soul'; box.style.setProperty('--life', V.k.toFixed(3)); const e = q('[data-so=ear]'); if (e) { e.classList.toggle('on', !!this.trial); e.disabled = !SetMemory.on; } };
+    let lk = -1; const V = Soul3.open(q('.so-cv'), c, this.rays(c), hubs, { ripe: mine ? this.ripe() : 1, life: !sel() || SetMemory.on, each: () => { labels(); if (V.k !== lk) { lk = V.k; label(); } } }), at = N.map((n) => (n.at ? n.at.p : hubs[n.z].p)); Soul.data.set(V.cv, V); label(); let hold = -1, hover = -1, turn = 0;
     // le etichette seguono i nodi: quelle interne si vedono solo da vicino, e due non si coprono mai (resta il punto, il nome torna passandoci sopra)
     const wid = pts.map(() => 0), labels = () => {
       const D = V.cam.D, w = box.clientWidth, h = box.clientHeight, low = h < 480, put = [], on = hover >= 0 ? hover : hold, seen = [], free = (turn++ % 3) === 0 || !V.moving; V.nodes = [];
@@ -226,7 +237,7 @@ const Styles = {
     const KEY = { ArrowLeft: () => V.turn(-40, 0), ArrowRight: () => V.turn(40, 0), ArrowUp: () => V.turn(0, -40), ArrowDown: () => V.turn(0, 40), '+': () => inn(1.35), '-': () => inn(0.74), 0: start }, key = (e) => { const esc = e.key === 'Escape'; if (!esc && (!KEY[e.key] || e.ctrlKey || e.metaKey)) return; e.stopPropagation(); e.preventDefault(); if (!esc) KEY[e.key](); else if (V.to.D < V.D0 * 0.9) start(); else this.shut(); };
     this.shut = () => { V.close(); ov.remove(); document.removeEventListener('keydown', key, true); document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up); removeEventListener('resize', resize); this.shut = null; if (back && back.isConnected) back.focus({ preventScroll: true }); };
     document.addEventListener('keydown', key, true); addEventListener('resize', resize); ov.onclick = (e) => { if (moved) return; if (e.target === ov) this.shut(); else if (!e.target.closest('button,.so-t') && hold >= 0) pin(-1); }; box.ondblclick = (e) => { if (!e.target.closest('button') && !moved) start(); };
-    q('.so-x').onclick = () => this.shut(); go.onclick = () => { const x = mine ? null : this.add(c, from); if (mine || x) { this.enter(x, V.cv); this.shut(); } }; zin.onclick = () => inn(1.45); out.onclick = start;
+    q('.so-x').onclick = () => this.shut(); go.onclick = () => { if (V.wv) return; if (sel()) { this.power(!SetMemory.on); if (hold >= 0) pin(-1); V.wave(SetMemory.on); label(); return; } const x = mine ? null : this.add(c, from); if (mine || x) { this.enter(x, V.cv); this.shut(); } }; zin.onclick = () => inn(1.45); out.onclick = start;
     q('.so-a').addEventListener('click', (e) => { const a = e.target.closest('[data-so]'); if (!a) return; const s = a.dataset.so; if (s === 'save') this.file(); else if (s === 'send') this.send(a); else if (this.trial) { this.use(null); label(); } else { const m = this.mine(); if (!m) return this.ask(this.need()); this.use(m, true); label(); } });
     resize(); q('.so-x').focus({ preventScroll: true });
   },
@@ -248,18 +259,18 @@ const Styles = {
     return `<div class="sty-r" data-k="${escapeHtml(k)}"><button class="sty-p">${this.emblem(c, '', ripe)}<span class="sty-t"><b>${this.face(c)}<span>${escapeHtml(name)}</span></b><span class="sty-s">${sub}</span></span></button><span class="sty-a">${acts}</span></div>`;
   },
   paint() {
-    const b = $('#amBy'); if (!b) return; const me = this.valid(this.make()), p = Profile.get(), blank = { v: 1, id: this.id || '0'.repeat(12), w: {}, by: p.name.trim() || 'La tua', photo: this.small(p.photo), n: [0, 0], len: 0, hand: null, air: 0 }, face = this.cur || me || blank, ripe = this.cur && !this.trial ? 1 : this.ripe(), who = p.name.trim() || 'La tua'; this._me = me || blank;
-    const t = this.cur && !this.trial ? 'by ' + this.cur.by : this.trial ? 'la tua, in prova' : p.name.trim() ? 'by ' + who : 'la tua', h = JSON.stringify([face.id, face.w, t, ripe]);
-    if (b._h !== h) { const was = b._h; b._h = h; b.innerHTML = this.emblem(face, 'soulbar', ripe); this.wake(b); b.title = `Automix Soul: ${t}`; b.setAttribute('aria-label', b.title); b.classList.toggle('on', !!this.cur); if (was) Soul.rush(b.firstChild); }
+    const b = $('#amBy'); if (!b) return; const me = this.valid(this.make()), p = Profile.get(), blank = { v: 1, id: this.id || '0'.repeat(12), w: {}, by: p.name.trim() || 'La tua', photo: this.small(p.photo), n: [0, 0], len: 0, hand: null, air: 0 }, sel = this.sel, lit = SetMemory.on, face = this.cur || sel || me || blank, ripe = sel ? 1 : this.ripe(), who = p.name.trim() || 'La tua'; this._me = me || blank;
+    const t = sel ? 'by ' + sel.by : this.trial ? 'la tua, in prova' : p.name.trim() ? 'by ' + who : 'la tua', h = JSON.stringify([face.id, face.w, t, ripe]);
+    if (b._h !== h) { const was = b._h; b._h = h; b.innerHTML = this.emblem(face, 'soulbar', ripe); this.wake(b); Soul.life(b.firstChild, lit, true); if (was) Soul.rush(b.firstChild); } b.title = `Automix Soul: ${lit ? t : 'spenta'}`; b.setAttribute('aria-label', b.title); b.classList.toggle('on', !!this.cur); Soul.life(b.firstChild, lit);
     AutomixUI.sum(); if (!this.open) return;
     const act = (a, tt, x) => `<button class="qb" data-sa="${a}" title="${tt}" aria-label="${tt}">${AutomixUI.svg(this.I[x || a])}</button>`, eye = act('eye', 'Guarda com\'è fatta'), n = this.left(), few = n > 0;
     const html = `<div class="sty-h"><button class="qb sty-x" data-sa="back" title="Torna all'Automix" aria-label="Torna all'Automix">${AutomixUI.svg(this.I.back)}</button><b>Automix Soul</b>${act('open', 'Apri un file .automix')}</div>` +
-      this.row('', me || blank, who, this.trial ? 'In prova, come la sente un amico' : few ? `Sta nascendo: impara da sola mentre mixi. Ancora ${n === 1 ? 'un mix o un voto' : n + ' tra mix e voti'}` : this.desc(me), eye + (few || !this.chat ? '' : act('send', 'Manda a un amico')), this.ripe()) +
+      this.row('', me || blank, who, !lit && !sel ? 'Spenta: l\'Automix usa lo stile di MixMafia' : this.trial ? 'In prova, come la sente un amico' : few ? `Sta nascendo: impara da sola mentre mixi. Ancora ${n === 1 ? 'un mix o un voto' : n + ' tra mix e voti'}` : this.desc(me), eye + (few || !this.chat ? '' : act('send', 'Manda a un amico')), this.ripe()) +
       this.list.map((c) => this.row(this.key(c), c, c.by, this.desc(c), eye + act('rm', 'Togli'))).join('') + (this.list.length ? '' : '<div class="hint">Qui arrivano le soul che ti mandano gli amici. Ne tocchi una, entra in MixMafia e i tuoi brani si mixano come farebbe chi te l\'ha mandata.</div>');
     const flat = html.replace(/data-soul="s\d+"/g, '') + (this.id || '');
-    if (this._h !== flat) { this._h = flat; const f = document.activeElement, r = f && this.pane.contains(f) && f.closest('.sty-r'), k = r && r.dataset.k, a = f && f.dataset.sa; this.pane.innerHTML = html; this.wake(this.pane); if (r || a) { const q = [...this.pane.querySelectorAll('.sty-r')].find((x) => x.dataset.k === k) || this.pane, z = q.querySelector(a ? `[data-sa=${a}]` : '.sty-p'); if (z) z.focus({ preventScroll: true }); } }
+    const old = this._h === flat; if (!old) { this._h = flat; const f = document.activeElement, r = f && this.pane.contains(f) && f.closest('.sty-r'), k = r && r.dataset.k, a = f && f.dataset.sa; this.pane.innerHTML = html; this.wake(this.pane); if (r || a) { const q = [...this.pane.querySelectorAll('.sty-r')].find((x) => x.dataset.k === k) || this.pane, z = q.querySelector(a ? `[data-sa=${a}]` : '.sty-p'); if (z) z.focus({ preventScroll: true }); } }
     // quella accesa ha il bordo verde
-    const now = this.cur && !this.trial ? this.key(this.cur) : ''; for (const r of this.pane.querySelectorAll('.sty-r')) { const on = r.dataset.k === now; r.classList.toggle('on', on); r.querySelector('.sty-p').setAttribute('aria-pressed', on); }
+    const now = sel ? this.key(sel) : ''; for (const r of this.pane.querySelectorAll('.sty-r')) { const pick = r.dataset.k === now, on = pick && lit; Soul.life(r.querySelector('.sty-em'), !pick || lit, !old); r.classList.toggle('on', on); r.querySelector('.sty-p').setAttribute('aria-pressed', on); }
   },
   click(e) {
     const r = e.target.closest('.sty-r'), a = e.target.closest('[data-sa]'), mine = !!r && r.dataset.k === '', c = r && this.list.find((x) => this.key(x) === r.dataset.k);
@@ -268,6 +279,6 @@ const Styles = {
       else if (s === 'rm' && c) { if (a.dataset.sure) return this.remove(c); a.dataset.sure = 1; a.textContent = 'Togli?'; setTimeout(() => { if (a.isConnected) { delete a.dataset.sure; a.innerHTML = AutomixUI.svg(this.I.rm); } }, 3000); }
       return;
     }
-    if (r && e.target.closest('.sty-p') && (mine ? this.cur : this.cur !== c)) this.enter(mine ? null : c, r.querySelector('.sty-em'));
+    if (r && e.target.closest('.sty-p') && (!SetMemory.on || (mine ? this.cur : this.cur !== c))) this.enter(mine ? null : c, r.querySelector('.sty-em'));
   },
 };

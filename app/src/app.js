@@ -3724,7 +3724,7 @@ const SetMemory = {
     Styles.paint(); const el = $('#amLearnInfo'); if (!el) return;
     const all = {}; for (const bk of ['near', 'mid', 'far']) for (const [k, n] of Object.entries(this.data[bk] || {})) all[k] = (all[k] || 0) + n;
     const top = Object.entries(all).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([k]) => STYLE_NAMES[k]).join(', ');
-    const liked = Taste.top(); el.textContent = this.sum() ? [this.sum(), liked.length ? liked.join(', ') : top].filter(Boolean).join(' · ') : 'Suona: imparo da te';
+    const liked = Taste.top(); el.textContent = !this.on ? 'Spenta' : this.sum() ? [this.sum(), liked.length ? liked.join(', ') : top].filter(Boolean).join(' · ') : 'Suona: imparo da te';
     el.title = this.data.n || Learn.n ? 'Clic per dimenticare lo stile imparato' : '';
   }
 };
@@ -3927,7 +3927,7 @@ const Settings = {
       h += `<div class="st-sub">Scritta al centro</div><div class="st-words">${WORDMARKS.map(w => `<button class="st-word ${s.word === w.id ? 'on' : ''}" data-word="${w.id}"><span class="brandname-demo wm-${w.id}">${w.text}</span><small>${w.name}</small></button>`).join('')}</div>`;
     } else if (this.sec === 'fx') {
       h += `<h3>Switch</h3>`;
-      h += this.row('La tua Soul', `<label class="toggle"><input type="checkbox" id="stLearn" ${SetMemory.on ? 'checked' : ''}><span class="sw"></span><span style="white-space:nowrap">${SetMemory.sum() || 'Ancora niente'}</span></label><button id="stForget" title="Cancella da questo computer quello che ha imparato da come mixi">Dimentica</button>`, 'Impara da sola mentre suoni: brani che scegli, momento, mani, effetti. Tutto resta qui; a un amico mandi solo le regole, mai i titoli' + (Taste.top().length ? '. Ti piacciono: ' + Taste.top().join(', ') : ''));
+      h += this.row('La tua Soul', `<label class="toggle"><input type="checkbox" id="stLearn" ${SetMemory.on ? 'checked' : ''}><span class="sw"></span><span style="white-space:nowrap">${SetMemory.sum() || 'Ancora niente'}</span></label><button id="stForget" title="Cancella da questo computer quello che ha imparato da come mixi">Dimentica</button>`, 'Impara da sola mentre suoni: brani che scegli, momento, mani, effetti. Tutto resta qui; a un amico mandi solo le regole, mai i titoli. Da spenta non impara e l\'Automix usa lo stile di MixMafia' + (Taste.top().length ? '. Ti piacciono: ' + Taste.top().join(', ') : ''));
       h += `<div class="st-sub">Quali usare</div><div class="st-hint">Quelli spenti spariscono dalla scheda Switch e l'Automix non li sceglie.</div>
         <div class="st-actions"><button data-fxall="1">Tutti</button><button data-fxall="blend">Solo fusi</button><button data-fxall="fx">Solo a effetto</button></div>` +
         [['blend', 'Fusi'], ['fx', 'A effetto']].map(([k, t]) => `<div class="st-sub">${t}</div><div class="st-fx">${FX.filter(f => f.kind === k).map(f => `<label class="st-fxi toggle" title="${f.desc}">${AutomixUI.fxGlyph(f.id)}<b>${f.name}</b><input type="checkbox" data-fxon="${f.id}" ${s.fxOff.includes(f.id) ? '' : 'checked'}><span class="sw"></span></label>`).join('')}</div>`).join('');
@@ -3999,7 +3999,7 @@ const Settings = {
       if (t.id === 'stCutEcho') { this.s.cutEcho = t.checked; return this.save(); }
       if (t.id === 'stCoach') { if (Coach.on !== t.checked) Coach.toggle(); }
       if (t.id === 'stVoteOn') { const v = t.checked; t.disabled = true; VoteSync.set(v).then((ok) => { t.disabled = false; if (!ok) toast('Server non raggiungibile, riprova'); VoteSync.paint(); }); return; }
-      if (t.id === 'stLearn') { SetMemory.on = t.checked; localStorage.setItem('mmLearn', t.checked ? '1' : '0'); const a = $('#amLearn'); if (a) a.checked = t.checked; }
+      if (t.id === 'stLearn') Styles.power(t.checked);
     });
     ov.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.id === 'pfForm') this.profSave(); });
     ov.addEventListener('input', (e) => { const t = e.target; if (t.id === 'pfName') { this.prof = { ...this.prof, name: t.value }; return this.profPaint(); } if (t.dataset.col) { this.s[t.dataset.col] = t.value; this.save(); } });
@@ -4803,7 +4803,7 @@ function init() {
   $('#lvMatch').onclick = () => setLibView(decks.B.playing && !decks.A.playing ? 'B' : 'A');
   $('#rec').onclick = () => Rec.toggle(); Rec.init();
   $('#helpBtn').onclick = () => Settings.open('help');
-  Votes.load().then(() => SetMemory.render()); SetMemory.load(); $('#amLearn').checked = SetMemory.on; $('#amLearn').onchange = (e) => { SetMemory.on = e.target.checked; localStorage.setItem('mmLearn', SetMemory.on ? '1' : '0'); };
+  Votes.load().then(() => SetMemory.render()); SetMemory.load(); $('#amLearn').checked = SetMemory.on; $('#amLearn').onchange = (e) => Styles.power(e.target.checked);
   document.addEventListener('click', (e) => { const b = e.target; if (b.id !== 'stForget') return; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Sicuro?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Dimentica'; } }, 3000); return; } SetMemory.reset(); Settings.render(); });
   $('#amLearnInfo').onclick = (e) => { e.preventDefault(); if (!SetMemory.data.n && !Learn.n) return; const n = Date.now(); if (n - (SetMemory._rc || 0) < 3000) { SetMemory._rc = 0; SetMemory.reset(); } else { SetMemory._rc = n; toast('Clicca di nuovo per dimenticare lo stile imparato'); } };
   Settings.init(); SetHistory.bind(); Usb.init(); Phones.init();
