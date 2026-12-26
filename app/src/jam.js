@@ -494,7 +494,7 @@ const Jam = (() => {
     const e = steady(tr.tStart) - tr.pact - g.done, off = Math.abs(e), top = off > 60 ? 0.04 : 0.02, push = off > 2 && off < 600 ? clamp(e / 800, -top, top) : 0, to = g.base * (1 + push); tr.err = e;
     if (Math.abs(to - g.set) > 1e-5) { d.setRate(to); g.set = d.rateNow; }
   }
-  const NUMS = ['m', 'L', 'R', 'inBeat', 'land', 'rO', 'mult', 'oBpm', 'iBpm', 'diff', 'drop', 'keyS'], FLAGS = ['cont', 'ib', 'liked', 'share'];
+  const NUMS = ['m', 'L', 'R', 'inBeat', 'land', 'rO', 'mult', 'oBpm', 'iBpm', 'diff', 'drop', 'keyS'], FLAGS = ['cont', 'ib', 'liked', 'share', 'flow'];
   // true = il socio è pronto a partire allo stesso istante, si può eseguire
   function ready(O, p, tPrep, now) {
     const left = tPrep - now; if (!both()) { lost(); return false; }

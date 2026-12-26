@@ -31,10 +31,10 @@ const Taste = {
     for (const x of this.list()) if (x.st === st) { const q = (x.b === bk ? 1 : x.b ? 0.35 : 0.5) * (x.g && Automix.family(this.genre(x)) === fam ? 1 : 0.7); if (x.v > 0) up += q; else dn += q; }
     return clamp((1 + 0.9 * up) / (1 + 0.9 * dn), 0.12, 6);
   },
-  // a sorte, ma pesata. Con pesi tutti uguali è la scelta di prima
-  pick(L, diff, g) {
+  // a sorte, ma pesata. suit: quanto ogni tipo sta bene ai due brani di adesso (Automix.fit). Con pesi tutti uguali è la scelta di prima
+  pick(L, diff, g, suit) {
     if (!L.length) return undefined;
-    const W = L.map((st) => this.w(st, diff, g)); let r = Math.random() * W.reduce((s, x) => s + x, 0); for (let i = 0; i < L.length; i++) { r -= W[i]; if (r < 0) return L[i]; } return L[L.length - 1];
+    const W = L.map((st) => this.w(st, diff, g) * (suit ? suit(st) : 1)); let r = Math.random() * W.reduce((s, x) => s + x, 0); for (let i = 0; i < L.length; i++) { r -= W[i]; if (r < 0) return L[i]; } return L[L.length - 1];
   },
   // i tipi che piacciono in questa situazione, tra quelli che a questa distanza di BPM suonano bene
   liked(diff, g) { if (!this.on || !Votes.from.size) return []; const k = SetMemory.bucket(diff); return [...new Set([...RANDOM_POOLS[k], ...FAST_POOLS[k]])].filter((st) => this.w(st, diff, g) >= this.LIKED); },
