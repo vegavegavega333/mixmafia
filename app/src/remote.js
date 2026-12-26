@@ -189,10 +189,10 @@ const Remote = {
   },
   // ---------- comandi dal telefono ----------
   find(q, n = 40) {
-    const w = String(q || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter(Boolean);
+    const w = String(q || '').trim();
     const cur = (Automix.lead && Automix.lead.track) || (decks.A.playing ? decks.A.track : decks.B.playing ? decks.B.track : null);
     let list = Usb.pool();
-    if (w.length) list = list.filter((t) => { const s = (t.title + ' ' + t.artist).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); return w.every((x) => s.includes(x)); });
+    if (w.length) list = list.filter(finds(w));
     else if (cur && cur.a) {
       const used = new Set([...Automix.played, ...Automix.queue.map((t) => t.id), decks.A.track && decks.A.track.id, decks.B.track && decks.B.track.id]);
       const g = Same.group(Same.ids(used)); list = list.filter((t) => t.a && !used.has(t.id) && !g.has(t)).map((t) => ({ t, s: Automix.pairScore(cur, t, 0) })).sort((a, b) => b.s - a.s).map((x) => x.t);

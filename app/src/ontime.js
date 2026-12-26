@@ -163,7 +163,7 @@ const OnTime = {
     const $o = (s) => ov.querySelector(s), q = $o('input[type=search]'), res = $o('.ot-res'), ti = $o('input[type=time]'), go = $o('.primary'), msg = $o('.sm-n small');
     const row = (y, on) => `<button type="button" class="ot-r${on ? ' on' : ''}" data-id="${y.id}" data-cov="${y.id}">${covHtml(y)}<span><b>${escapeHtml(y.title)}</b><small>${escapeHtml(y.artist || y.name)}</small></span>${y.a ? `<em>${trackBpm(y).toFixed(0)}</em>` : ''}</button>`;
     const find = () => {
-      const s = q.value.trim().toLowerCase(), L = s ? Usb.pool().filter((y) => (y.title + ' ' + y.artist + ' ' + y.name).toLowerCase().includes(s)).slice(0, 5) : t ? [t] : [];
+      const s = q.value.trim(), L = s ? Usb.pool().filter(finds(s)).slice(0, 5) : t ? [t] : [];
       res.innerHTML = L.map((y) => row(y, y === t)).join('') || `<p class="hint">${s ? 'Nessun brano trovato' : 'Scrivi il titolo o l\'artista'}</p>`; AutomixUI.covers(res);
     };
     const paint = () => {

@@ -64,7 +64,8 @@ const DB = (() => {
     });
     return dbp;
   }
-  async function op(store, mode, fn) { if (closed && store === 'meta' && mode !== 'readonly') return null; const d = await open(); if (!d) return null; return new Promise((res) => { try { const tx = d.transaction(store, mode); const q = fn(tx.objectStore(store)); q.onsuccess = () => res(q.result); q.onerror = () => res(null); } catch (e) { res(null); } }); }
+  // una scrittura è fatta solo quando si chiude tutta: a disco pieno la richiesta riesce ma poi il browser annulla
+  async function op(store, mode, fn) { if (closed && store === 'meta' && mode !== 'readonly') return null; const d = await open(); if (!d) return null; return new Promise((res) => { try { const tx = d.transaction(store, mode); const q = fn(tx.objectStore(store)); if (mode === 'readonly') q.onsuccess = () => res(q.result); else tx.oncomplete = () => res(q.result); tx.onabort = tx.onerror = q.onerror = () => res(null); } catch (e) { res(null); } }); }
   return { get: (s, k) => op(s, 'readonly', st => st.get(k)), put: (s, k, v) => op(s, 'readwrite', st => st.put(v, k)), del: (s, k) => op(s, 'readwrite', st => st.delete(k)), all: (s) => op(s, 'readonly', st => st.getAll()), keys: (s) => op(s, 'readonly', st => st.getAllKeys()),
     // tanti dati insieme, per il backup: letture in una volta, scritture tutte o nessuna. shut = poi "meta" non si tocca più fino alla riapertura
     async getMany(s, keys) { const d = await open(); if (!d) return null; return new Promise((res) => { const tx = d.transaction(s, 'readonly'), st = tx.objectStore(s), q = keys.map(k => st.get(k)); tx.oncomplete = () => res(q.map(x => x.result)); tx.onabort = tx.onerror = () => res(null); }); },
@@ -72,34 +73,43 @@ const DB = (() => {
 })();
 
 // ======================= Tag ID3 (MP3) =======================
+// ID3v2.2, 2.3 e 2.4. Una copertina grande può stare prima del titolo: in quel caso si legge tutto il tag e non solo l'inizio
+const TAG_IDS = { TIT2: 'title', TPE1: 'artist', TKEY: 'key', TBPM: 'bpm', TCON: 'genre', TT2: 'title', TP1: 'artist', TKE: 'key', TBP: 'bpm', TCO: 'genre' };
 async function readTags(file) {
   const out = {};
   try {
     const head = new Uint8Array(await file.slice(0, 10).arrayBuffer());
     if (head[0] !== 0x49 || head[1] !== 0x44 || head[2] !== 0x33) return out;
-    const ver = head[3];
-    const size = (head[6] << 21) | (head[7] << 14) | (head[8] << 7) | head[9];
-    const buf = new Uint8Array(await file.slice(10, 10 + Math.min(size, 512 * 1024)).arrayBuffer());
-    let p = 0;
+    const ver = head[3], old = ver === 2, hl = old ? 6 : 10, idl = old ? 3 : 4, okId = old ? /^[A-Z0-9]{3}$/ : /^[A-Z0-9]{4}$/;
+    const u28 = (b, o) => (b[o] << 21) | (b[o + 1] << 14) | (b[o + 2] << 7) | b[o + 3], u32 = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+    const size = u28(head, 6), plain = (b) => { const o = new Uint8Array(b.length); let n = 0; for (let i = 0; i < b.length; i++) { o[n++] = b[i]; if (b[i] === 0xFF && b[i + 1] === 0) i++; } return o.subarray(0, n); };
+    const read = async (max) => { const b = new Uint8Array(await file.slice(10, 10 + Math.min(size, max)).arrayBuffer()); return (head[5] & 0x80) && ver < 4 ? plain(b) : b; };
+    let buf = await read(512 * 1024), part = size > 512 * 1024, p = 0;
     const dec = (enc, bytes) => {
       try {
         if (enc === 0) return new TextDecoder('latin1').decode(bytes);
-        if (enc === 1) return new TextDecoder('utf-16').decode(bytes);
+        if (enc === 1) return new TextDecoder(bytes[0] === 0xFE && bytes[1] === 0xFF ? 'utf-16be' : 'utf-16').decode(bytes);
         if (enc === 2) return new TextDecoder('utf-16be').decode(bytes);
         return new TextDecoder('utf-8').decode(bytes);
       } catch (e) { return ''; }
     };
-    while (p + 10 < buf.length) {
-      const id = String.fromCharCode(buf[p], buf[p + 1], buf[p + 2], buf[p + 3]);
-      if (!/^[A-Z0-9]{4}$/.test(id)) break;
-      const fs = ver === 4 ? (buf[p + 4] << 21) | (buf[p + 5] << 14) | (buf[p + 6] << 7) | buf[p + 7] : (buf[p + 4] << 24) | (buf[p + 5] << 16) | (buf[p + 6] << 8) | buf[p + 7];
-      if (fs <= 0 || p + 10 + fs > buf.length) break;
-      if (id === 'TIT2' || id === 'TPE1' || id === 'TKEY' || id === 'TBPM' || id === 'TCON') {
-        const body = buf.subarray(p + 10, p + 10 + fs);
+    const idAt = (o) => String.fromCharCode(...buf.subarray(o, o + idl)), good = (o) => o === buf.length || (o < buf.length && (!buf[o] || okId.test(idAt(o))));
+    if (!old && (head[5] & 0x40)) p = ver === 4 ? u28(buf, 0) : u32(buf, 0) + 4;
+    while (p + hl < buf.length || part) {
+      const id = p + hl < buf.length ? idAt(p) : ''; if (id && !okId.test(id)) break;
+      let fs = !id ? Infinity : old ? (buf[p + 3] << 16) | (buf[p + 4] << 8) | buf[p + 5] : ver === 4 ? u28(buf, p + 4) : u32(buf, p + 4);
+      if (fs <= 0) break;
+      if (part && p + hl + fs >= buf.length) { buf = await read(16e6); part = false; continue; }
+      // alcuni programmi scrivono la 2.4 con le misure della 2.3: vale quella che porta a un altro pezzo
+      if (ver === 4 && fs > 127 && !good(p + 10 + fs) && good(p + 10 + u32(buf, p + 4))) fs = u32(buf, p + 4);
+      if (p + hl + fs > buf.length) break;
+      if (TAG_IDS[id]) {
+        let body = buf.subarray(p + hl, p + hl + fs);
+        if (ver === 4) { if (buf[p + 9] & 1) body = body.subarray(4); if (buf[p + 9] & 2) body = plain(body); }
         const txt = dec(body[0], body.subarray(1)).replace(/\u0000+$/g, '').replace(/\u0000/g, ' / ').trim();
-        out[{ TIT2: 'title', TPE1: 'artist', TKEY: 'key', TBPM: 'bpm', TCON: 'genre' }[id]] = txt;
+        out[TAG_IDS[id]] = txt;
       }
-      p += 10 + fs;
+      p += hl + fs;
     }
   } catch (e) { /* tag illeggibile: si usa il nome del file */ }
   return out;
@@ -511,7 +521,7 @@ class Deck {
       this.pausedPos = this.a ? Math.max(0, this.posOfBeat(this.a.mixIn)) : 0;
       if (this.pausedPos > 2) this.pausedPos = 0;
       if (t.cue != null && t.cue < buf.duration) this.pausedPos = t.cue;
-      this.cue = this.pausedPos; this.hot = (t.hot || [null, null, null, null]).slice(); this.loop = null; this.syncOn = this._mixed = false;
+      this.cue = this.pausedPos; this.hot = (t.hot || [null, null, null, null]).slice(); this.loop = null; this.syncOn = this._mixed = false; this._nudgeBase = null;
       this.ch.resetAuto();
       this.ch.setStems(1, 1); setStemUI(this, 1, 1); // un brano nuovo parte sempre intero, con voce e base
       this.setRate(1);
@@ -577,6 +587,7 @@ class Deck {
     // premuto mentre il brano si sta ancora caricando: parte appena è pronto (secondo tocco: ci ripensa)
     if (this.loading && !this.playing) { this.wantPlay = !this.wantPlay; return; }
     if (this.playing) return this.pause();
+    if (this.ended) this.pausedPos = this.cue < this.buffer.duration - 1 ? this.cue : 0; // brano finito: Play lo fa ripartire dal cue
     Automix.takeOver(this); this.play();
   }
   get ended() { return !!this.buffer && !this.playing && this.pausedPos >= this.buffer.duration - 0.05; }
@@ -627,7 +638,8 @@ class Deck {
     let start = this.loop ? (this.loop.raw != null ? this.loop.raw : this.loop.start) : ($('#quantize').checked ? this.posOfBeat(Math.floor(this.beatOf(p) + 1e-3)) : p);
     if (beats < 1 && !this.loop) start = this.posOfBeat(Math.floor(this.beatOf(p) / beats) * beats);
     const lp = this.loopAt(start, beats), end = lp.end; start = lp.start;
-    if (this.playing && p > end) { this.loop = lp; this.seek(start); this.loop = lp; this.play(ctx.currentTime, start); updateDeckUI(this); return; }
+    // la testina è già oltre la fine (loop preso sull'ultimo pelo del beat): rientra nello stesso punto del giro, così resta a tempo
+    if (this.playing && p > end) { const t = now + 0.012, at = start + (this.posAt(t) - start) % (end - start); this.loop = lp; Hands.swap(this, t, at); updateDeckUI(this); return; }
     // ribasa il segmento corrente prima di attivare il loop
     if (this.playing) { const s = this.segAt(now); this.segs = this.segs.filter(x => x.t < now); this.segs.push({ t: now, pos: p, rate: s.rate }); }
     this.loop = lp;
@@ -776,7 +788,7 @@ async function copiesOf(list, opt) {
   return out;
 }
 async function addFiles(files, opt = {}) {
-  const list = Array.from(files).filter(f => f && f.name && AUDIO_EXT.test(f.name));
+  const list = Array.from(files).filter(f => f && f.name && AUDIO_EXT.test(f.name) && !f.name.startsWith('._')); // "._" = file di servizio che il Mac lascia sulle chiavette
   if (!list.length) { if (opt.restore) return []; toast('Nessun file audio trovato (MP3, WAV, FLAC, AIFF, M4A, OGG)'); return []; }
   const twin = await copiesOf(list, opt), added = [], known = new Map(lib.tracks.map(t => [t.key, t])), all = new Set(lib.tracks), dev = opt.usb || '', woke = [];
   for (const f of list) {
@@ -798,8 +810,8 @@ async function addFiles(files, opt = {}) {
     if (!opt.restore && !opt.usb) DB.put('files', key, { file: f, added: Date.now(), dirs: t.dirs }).then(r => { if (r === null) toast('Spazio del browser pieno: il brano resta solo fino alla chiusura'); });
   }
   if (added.length && Playlists.list.some(p => p.keys.some(k => k.startsWith('rb-missing|')))) {
-    const m = new Map(added.map(t => ['rb-missing|' + t.name.toLowerCase(), t.key]));
-    for (const p of Playlists.list) if (!dev || !p.dev || p.dev === dev) p.keys = p.keys.map(k => m.get(k) || k); // le playlist di una chiavetta non prendono i brani dell'altra
+    const m = new Map(added.map(t => [fileKey(t.name), t.key]));
+    for (const p of Playlists.list) if (!dev || !p.dev || p.dev === dev) p.keys = p.keys.map(k => (k.startsWith('rb-missing|') && m.get(fileKey(k.slice(11)))) || k); // le playlist di una chiavetta non prendono i brani dell'altra
     Playlists.save(); Playlists.renderSide();
   }
   if (!opt.restore && !opt.usb && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -809,7 +821,7 @@ async function addFiles(files, opt = {}) {
   const prep = [...added.filter(t => !t.lazy), ...woke];
   for (let i = 0, n = 30; i < prep.length; i += n, n = 150) await Promise.all(prep.slice(i, i + n).map(prepTrack)); // prima quelli che si vedono
   updateCounts();
-  if (!opt.restore && !opt.quiet) toast(added.length + ' brani aggiunti (restano in libreria anche dopo la chiusura)');
+  if (!opt.restore && !opt.quiet) toast(!added.length ? 'Già in libreria' : (added.length === 1 ? '1 brano aggiunto (resta' : added.length + ' brani aggiunti (restano') + ' in libreria anche dopo la chiusura)');
   return added;
 }
 // cue e analisi già salvati per un brano, anche quando era lo stesso file con un'altra data (copiato su una chiavetta nuova). I WAV no: due esportazioni
@@ -995,7 +1007,7 @@ const Playlists = {
   },
   has(p, t) { const f = finder(); return p.keys.some(k => f(k) === t); },
   removeTrack(p, t) { if (!this.editable(p)) return; const f = finder(); p.keys = p.keys.filter(k => k !== t.key && f(k) !== t); this.save(); this.renderSide(); updateLibHeader(); renderLibrary(); },
-  move(p, t, d) { if (!this.editable(p)) return; const f = finder(), i = p.keys.findIndex(k => f(k) === t), j = i + d; if (i < 0 || j < 0 || j >= p.keys.length) return; [p.keys[i], p.keys[j]] = [p.keys[j], p.keys[i]]; lib.order = 'pl'; lib.sort = { k: 'idx', dir: 1 }; this.save(); updateLibHeader(); renderLibrary(); },
+  move(p, t, d) { if (!this.editable(p)) return; const f = finder(), i = p.keys.findIndex(k => f(k) === t), j = i < 0 ? -1 : (() => { let k = i + d; while (k >= 0 && k < p.keys.length && !f(p.keys[k])) k += d; return k; })(); if (i < 0 || j < 0 || j >= p.keys.length) return; p.keys.splice(j, 0, p.keys.splice(i, 1)[0]); /* i brani che mancano non si vedono: si scavalcano */ lib.order = 'pl'; lib.sort = { k: 'idx', dir: 1 }; this.save(); updateLibHeader(); renderLibrary(); },
   // chiavi dei brani: una cartella contiene i brani di tutte le sue playlist, nell'ordine in cui si vedono
   keysOf(p) {
     if (p.smart) return Smart.keys(p);
@@ -1289,11 +1301,10 @@ const Rekordbox = {
     const txt = await file.text();
     const doc = new DOMParser().parseFromString(txt, 'application/xml');
     if (doc.querySelector('parsererror') || !doc.querySelector('DJ_PLAYLISTS')) { toast('Questo non sembra un file XML di rekordbox'); return null; }
-    const fname = (loc) => { try { return decodeURIComponent((loc || '').split('/').pop()).toLowerCase(); } catch (e) { return (loc || '').split('/').pop().toLowerCase(); } };
-    const byName = new Map(); for (const t of lib.tracks) byName.set(t.name.toLowerCase(), t);
+        const byName = new Map(); for (const t of lib.tracks) byName.set(fileKey(t.name), t);
     const rbTracks = new Map(); let matched = 0, cues = 0, mem = 0, grids = 0;
     for (const el of doc.querySelectorAll('COLLECTION > TRACK')) {
-      const id = el.getAttribute('TrackID'), name = fname(el.getAttribute('Location'));
+      const id = el.getAttribute('TrackID'), name = fileKey(el.getAttribute('Location'));
       const info = { name, title: el.getAttribute('Name') || '', artist: el.getAttribute('Artist') || '', bpm: parseFloat(el.getAttribute('AverageBpm')) || 0, key: el.getAttribute('Tonality') || '' };
       const t = byName.get(name);
       rbTracks.set(id, { info, t });
@@ -1339,19 +1350,24 @@ const Rekordbox = {
 };
 
 // ---------- import da altri software: VirtualDJ, Serato, m3u (rekordbox sopra) ----------
+// nome di un file per confrontarlo con un altro elenco: senza cartelle né maiuscole, con gli accenti scritti in un modo solo (il Mac li separa dalla lettera)
+function fileKey(p) { let n = String(p || '').split(/[\\/]/).pop(); try { n = decodeURIComponent(n); } catch (e) { } return n.normalize('NFC').toLowerCase(); }
+// testo di una playlist: UTF-8, oppure gli accenti di Windows (molti programmi scrivono così gli .m3u)
+async function readText(f) { const b = await f.arrayBuffer(); try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder('windows-1252').decode(b); } }
 const DJImport = {
   // brano di un database: prima per percorso esatto sulla chiavetta (due file possono avere lo stesso nome), poi per nome
   // dev = chiavetta che si sta leggendo: con due collegate i suoi elenchi trovano prima i suoi brani
   finder(dev = '') {
-    const by = this.byName(dev), paths = new Map(); for (const t of lib.tracks) for (const s of srcsOf(t)) if (dev ? s.dev === dev : s.dev) for (const d of s.dirs) paths.set((d ? d + '/' : '').toLowerCase() + t.name.toLowerCase(), t);
+    const by = this.byName(dev), paths = new Map(); for (const t of lib.tracks) for (const s of srcsOf(t)) if (dev ? s.dev === dev : s.dev) for (const d of s.dirs) paths.set((d ? d + '/' : '').normalize('NFC').toLowerCase() + fileKey(t.name), t);
     return (path, name) => {
-      const parts = []; for (const x of String(path || '').replace(/\\/g, '/').split('/')) { if (x === '..') parts.pop(); else if (x && x !== '.') parts.push(x.toLowerCase()); }
+      const parts = []; for (const x of String(path || '').replace(/\\/g, '/').split('/')) { if (x === '..') parts.pop(); else if (x && x !== '.') parts.push(x.normalize('NFC').toLowerCase()); }
+      if (parts.length) parts.push(fileKey(parts.pop()));
       return paths.get(parts.join('/')) || by.get(name);
     };
   },
   key(t, name) { return t ? t.key : 'rb-missing|' + name; },
-  base(p) { let n = String(p || '').split(/[\\/]/).pop(); try { n = decodeURIComponent(n); } catch (e) { } return n.toLowerCase(); },
-  byName(dev) { const m = new Map(); for (const t of lib.tracks) m.set(t.name.toLowerCase(), t); if (dev) for (const t of lib.tracks) if (Usb.on(t, dev)) m.set(t.name.toLowerCase(), t); return m; },
+  base: fileKey,
+  byName(dev) { const m = new Map(); for (const t of lib.tracks) m.set(fileKey(t.name), t); if (dev) for (const t of lib.tracks) if (Usb.on(t, dev)) m.set(fileKey(t.name), t); return m; },
   // salva una playlist: brani trovati come chiavi, quelli assenti in attesa (si agganciano quando li aggiungi)
   pl(name, names, src) {
     const by = this.byName(), keys = names.map(n => { const t = by.get(n); return t ? t.key : 'rb-missing|' + n; });
@@ -1374,7 +1390,7 @@ const DJImport = {
         if (ext === 'crate') crates.push([f.name, new Uint8Array(await f.arrayBuffer())]);
         else if (ext === 'db' || ext === 'sqlite') out.push(await EngineDJ.importFile(f));
         else {
-          const txt = await f.text();
+          const txt = await readText(f);
           if (/<DJ_PLAYLISTS/i.test(txt)) { await Rekordbox.importFile(f); continue; }
           if (/<VirtualDJ_Database/i.test(txt)) out.push(this.vdjDatabase(txt));
           else if (/<VirtualFolder/i.test(txt) || ext === 'vdjfolder') out.push(this.vdjFolder(f.name, txt));
@@ -1704,8 +1720,19 @@ function updateAnaStatus() {
 }
 function updateCounts() { $('#libcount').textContent = Usb.pool().length + ' brani'; $('#emptyLib').hidden = lib.tracks.length > 0; updateAnaStatus(); }
 
+// ricerca: tutte le parole, in qualunque ordine e senza badare agli accenti ("eminem lose", "perche")
+const fold = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘`]/g, "'");
+const foldOf = (t) => { const r = t.title + ' ' + (t.artist || '') + ' ' + (t.name || ''); if (t._fr !== r) { t._fr = r; t._f = fold(r); } return t._f; };
+// una parola può essere anche i BPM (con 1,5 di tolleranza) o la tonalità ("8a", "la min")
+function finds(q) {
+  const s = fold(q).trim(), w = s.split(/\s+/).filter(Boolean).map((x) => [x, /^\d{2,3}([.,]\d+)?$/.test(x) ? parseFloat(x.replace(',', '.')) : NaN]);
+  return (t) => {
+    const f = foldOf(t); let a; const v = () => a || (a = rowData(t) || {});
+    return w.every(([x, n]) => f.includes(x) || (n === n && v().key && Math.abs(trackBpm(t) - n) < 1.5) || (v().key && fold(a.key.camelot) === x)) || !!(v().key && fold(a.key.name) === s);
+  };
+}
 function libFiltered() {
-  const q = lib.q.trim().toLowerCase();
+  const q = lib.q.trim();
   const view = lib.view || 'all', dev = view.startsWith('usb:') ? view.slice(4) : '';
   let arr = view === 'played' || dev ? lib.tracks.slice() : Usb.pool();
   const plv = Playlists.viewNode(view); lib.pos = null;
@@ -1724,15 +1751,7 @@ function libFiltered() {
     } else arr = [];
   }
   if (q) {
-    arr = arr.filter(t => {
-      const s = (t.title + ' ' + t.artist + ' ' + t.name).toLowerCase();
-      if (s.includes(q)) return true;
-      const a = rowData(t); if (a) {
-        if ((a.key.camelot.toLowerCase() === q) || a.key.name.toLowerCase() === q) return true;
-        const bq = parseFloat(q); if (!isNaN(bq) && Math.abs(trackBpm(t) - bq) < 1.5) return true;
-      }
-      return false;
-    });
+    arr = arr.filter(finds(q));
   }
   const { k, dir } = lib.sort;
   if (plv) return arr; // già nell'ordine scelto (Playlists.shown)
@@ -3306,7 +3325,7 @@ function deckHtmlBind(d) {
     const dir = +b.dataset.n;
     const on = () => { if (!d.playing) return; d._nudgeBase = d.rate; d.setRate(d._nudgeBase * (1 + dir * 0.04)); };
     const off = () => { if (d._nudgeBase) { d.setRate(d._nudgeBase); d._nudgeBase = null; } };
-    b.onpointerdown = on; b.onpointerup = off; b.onpointerleave = off;
+    b.onpointerdown = on; b.onpointerup = b.onpointerleave = b.onpointercancel = off;
   });
   const ov = el.querySelector('.overview');
   ov.onclick = (e) => { if (!d.buffer) return;
@@ -4001,6 +4020,8 @@ async function saveFile(filename, blob, what = 'File salvato') {
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 600e3); // il download di un file grande legge ancora da qui
+  // nell'.exe si apre "Salva con nome": si aspetta di sapere com'è finita, perché chi annulla non deve perdere la registrazione
+  if (window.mmSave) { const st = await window.mmSave.wait(a.href), ok = st === 'completed'; toast(ok ? what : st === 'cancelled' ? 'Salvataggio annullato' : 'Non riesco a salvare qui: scegli un\'altra cartella'); return ok; }
   toast(what + ' nei download'); return true;
 }
 
@@ -4159,7 +4180,7 @@ const Usb = {
       for (const e of ents) {
         const p = rel ? rel + '/' + e.name : e.name;
         if (e.dir) { if (depth < 8 && !this.SKIP.test(e.name)) q.push([p, depth + 1]); }
-        else if (AUDIO_EXT.test(e.name) && !e.name.startsWith('._')) out.push({ rel: p, dir: rel, name: e.name.toLowerCase(), info: e.size != null ? { size: e.size, mtime: e.mtime } : null });
+        else if (AUDIO_EXT.test(e.name) && !e.name.startsWith('._')) out.push({ rel: p, dir: rel, name: fileKey(e.name), info: e.size != null ? { size: e.size, mtime: e.mtime } : null });
       }
     }
     return out;
@@ -4347,16 +4368,22 @@ const SetHistory = {
   day(ms) { return new Date(ms).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); },
   line(it) { return (it.artist ? it.artist + ' – ' : '') + it.title; },
   // tempi rispetto alla registrazione: il brano già in onda quando parte il Rec è a 00:00
+  // con più registrazioni (Rec fermato e ripreso, file divisi in parti) ognuna ha i suoi minuti; t = quale (0 = sola)
   recTimes(s) {
-    const r = s.rec.find(x => x.dur) || s.rec[0]; if (!r) return null;
-    const end = r.start + (r.dur ? r.dur * 1000 : 1e15), out = [];
-    s.items.forEach((it, i) => { const nx = s.items[i + 1]; if (it.at < end && (it.at >= r.start || !nx || nx.at > r.start)) out.push({ it, sec: (it.at - r.start) / 1000 }); });
-    return { r, list: out };
+    const L = s.rec.some(x => x.dur) ? s.rec.filter(x => x.dur || x === s.rec[s.rec.length - 1]) : s.rec.slice(0, 1), recs = [];
+    for (const r of L) {
+      const end = r.start + (r.dur ? r.dur * 1000 : 1e15), list = [];
+      s.items.forEach((it, i) => { const nx = s.items[i + 1]; if (it.at < end && (it.at >= r.start || !nx || nx.at > r.start)) list.push({ it, sec: (it.at - r.start) / 1000 }); });
+      if (list.length) recs.push({ r, list });
+    }
+    if (!recs.length) return L.length ? { r: L[0], list: [], recs } : null;
+    const seen = new Set(), list = []; for (const x of recs) for (const y of x.list) if (!seen.has(y.it)) { seen.add(y.it); list.push(y); } // chi sta a cavallo di due vale nella prima
+    return { r: recs[0].r, list, recs, dur: recs.reduce((n, x) => n + (x.r.dur || 0), 0) };
   },
   text(s, withRec) {
     const rt = withRec ? this.recTimes(s) : null;
     const head = `Set del ${this.day(s.start)} · ${s.items.length} brani\n\n`;
-    if (rt) return head + rt.list.map(x => `${this.ts(x.sec)} ${this.line(x.it)}`).join('\n') + '\n\nMixato con MixMafia';
+    if (rt) return head + (rt.recs.length ? rt.recs : [rt]).map((c, i, l) => (l.length > 1 ? `Registrazione ${i + 1}, dalle ${this.hm(c.r.start)}\n` : '') + c.list.map(x => `${this.ts(x.sec)} ${this.line(x.it)}`).join('\n')).join('\n\n') + '\n\nMixato con MixMafia';
     return head + s.items.map((it, i) => `${i + 1}. ${this.line(it)}`).join('\n') + '\n\nMixato con MixMafia';
   },
   m3u(s) { return '#EXTM3U\n' + s.items.map(it => `#EXTINF:-1,${this.line(it)}\n${it.name}`).join('\n') + '\n'; },
@@ -4399,7 +4426,7 @@ const SetHistory = {
     if (!s) { body.innerHTML = `<h3>La scaletta si scrive mentre suoni</h3><div class="hs-empty"><p>Un brano entra in elenco dopo 20 secondi in onda, con l'ora. Se registri il set trovi anche i minuti, pronti per Mixcloud o YouTube.</p></div>`; return; }
     const dur = Math.max(0, (s.end - s.start) / 1000), rt = this.recTimes(s), rmap = new Map(rt ? rt.list.map(x => [x.it, this.ts(x.sec)]) : []);
     body.innerHTML = `<h3>${escapeHtml(this.day(s.start))}</h3>
-      <div class="hs-sub">${this.hm(s.start)}–${this.hm(s.end)} · ${this.ts(dur)} · ${s.items.length} brani${rt ? ` · registrazione ${this.ts(rt.r.dur || 0)}${rt.r.name ? ' (' + escapeHtml(rt.r.name) + ')' : ''}` : ''}</div>
+      <div class="hs-sub">${this.hm(s.start)}–${this.hm(s.end)} · ${this.ts(dur)} · ${s.items.length} brani${rt ? ` · ${rt.recs.length > 1 ? rt.recs.length + ' registrazioni, ' + this.ts(rt.dur) : `registrazione ${this.ts(rt.r.dur || 0)}`}${rt.r.name && rt.recs.length < 2 ? ' (' + escapeHtml(rt.r.name) + ')' : ''}` : ''}</div>
       <div class="hs-acts"><button data-ha="copy" class="primary">Copia scaletta</button>${rt ? '<button data-ha="copyrec" title="Scaletta con i minuti della registrazione (Mixcloud, YouTube, SoundCloud)">Con i minuti del Rec</button>' : ''}<button data-ha="txt">Testo</button><button data-ha="m3u">M3U</button><button data-ha="csv">CSV</button><button data-ha="pl" title="Crea una playlist con questi brani">Playlist</button><div class="spacer"></div><button data-ha="del" class="ghost ib" title="Elimina questo set dallo storico" aria-label="Elimina"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></div>
       <ol class="hs-items">${s.items.map((it, i) => `<li style="--i:${Math.min(i, 20)}"><span class="hs-t">${rmap.has(it) ? `<em>${rmap.get(it)}</em>` : ''}${this.hm(it.at)}</span><span class="hs-n">${i + 1}</span><span class="hs-tt"><b>${escapeHtml(it.title)}</b>${it.artist ? `<small>${escapeHtml(it.artist)}</small>` : ''}</span><span class="hs-m">${it.bpm || ''}${it.tone ? ' · ' + escapeHtml(it.tone) : ''}</span><span class="dotc" style="background:var(--${it.deck === 'A' ? 'a' : 'b'})" title="Deck ${it.deck}${it.auto ? ' · Automix' : ''}"></span>${this.voteHtml(s, i)}</li>`).join('') || '<li class="hint">Nessun brano ancora</li>'}</ol>`;
   },
@@ -4410,7 +4437,7 @@ const SetHistory = {
     else if (a === 'txt') saveFile(this.fname(s, 'txt'), new Blob([this.text(s, !!this.recTimes(s))], { type: 'text/plain' }));
     else if (a === 'm3u') saveFile(this.fname(s, 'm3u'), new Blob([this.m3u(s)], { type: 'audio/x-mpegurl' }));
     else if (a === 'csv') saveFile(this.fname(s, 'csv'), new Blob(['\ufeff' + this.csv(s)], { type: 'text/csv' }));
-    else if (a === 'pl') { const find = finder(), keys = s.items.map(it => find(it.key) ? find(it.key).key : 'rb-missing|' + it.name.toLowerCase()); Playlists.create('Set ' + new Date(s.start).toLocaleDateString('it-IT'), keys, 'storico'); Playlists.save(); Playlists.renderSide(); toast('Playlist creata dal set'); }
+    else if (a === 'pl') { const find = finder(), keys = s.items.map(it => find(it.key) ? find(it.key).key : 'rb-missing|' + fileKey(it.name)); Playlists.create('Set ' + new Date(s.start).toLocaleDateString('it-IT'), keys, 'storico'); Playlists.save(); Playlists.renderSide(); toast('Playlist creata dal set'); }
     else if (a === 'del') {
       const b = $('#history [data-ha="del"]');
       if (!b.classList.contains('arm')) { b.classList.add('arm'); b.textContent = 'Conferma'; setTimeout(() => { if (b.isConnected) { b.classList.remove('arm'); b.innerHTML = this.TRASH; } }, 3000); return; }
@@ -4554,7 +4581,7 @@ function init() {
     if (e.code === 'Space' && e.target.matches('button')) e.target.blur();
     const k = (e.key || '').toLowerCase(); // il completamento automatico manda tasti senza nome
     if (e.code === 'Space') {
-      e.preventDefault();
+      e.preventDefault(); if (e.repeat) return; // tasto tenuto giù: vale una volta sola, altrimenti la musica parte e si ferma da sola
       // Spazio = play/pausa del deck selezionato; Shift+Spazio = l'altro deck
       const am = Automix.on && Automix.lead; // in Automix lo Spazio ferma e riprende sempre quello che si sente
       if (am && !e.shiftKey) { am.toggle(); return; }
@@ -4565,7 +4592,7 @@ function init() {
     if (e.target.matches('input[type=range]') && /^arrow/.test(k)) return;
     const map = { z: () => decks.A.cueBtn(), x: () => decks.A.toggle(), c: () => decks.A.sync(), ',': () => decks.B.cueBtn(), '.': () => decks.B.toggle(), '-': () => decks.B.sync(),
       arrowleft: () => setFocusDeck(decks.A), arrowright: () => setFocusDeck(decks.B), a: () => Automix.toggle(), m: () => Automix.mixNow(), f: () => Automix.fxSwitch(Automix.fxChoice) };
-    if (map[k] && !e.ctrlKey && !e.metaKey) { e.preventDefault(); map[k](); }
+    if (map[k] && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (!e.repeat) map[k](); }
   });
   setTimeout(() => Automix.warmMoods(), 2500); setInterval(() => { if (!document.hidden) Automix.warmMoods(); }, 60000);
   window.addEventListener('resize', () => { for (const d of Jam.decks()) d.renderOverview(); });
