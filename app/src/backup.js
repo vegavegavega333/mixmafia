@@ -7,7 +7,7 @@
 // Chi aggiunge un'impostazione in localStorage la metta in LS; quello che sta in IndexedDB "meta" entra da solo.
 const Backup = {
   V: 1, EXT: '.mixmafia', UNDO: 7 * 864e5, MAX_LINE: 64 * 1024 * 1024, // MAX_LINE: per riga, non in tutto (le analisi si leggono una alla volta, con migliaia di brani passano i 100 MB)
-  LS: ['mmSettings', 'mmHands', 'mmFxSong', 'mmTree', 'mmQuantize', 'mmBpmRange', 'mmLearn', 'mmCoach', 'mmPhones', 'mmKeylock', 'mmZoom', 'mmAmMore', 'mmFolds', 'mmUsbFuse'],
+  LS: ['mmSettings', 'mmHands', 'mmFxSong', 'mmTree', 'mmQuantize', 'mmBpmRange', 'mmLearn', 'mmStyle', 'mmCoach', 'mmPhones', 'mmKeylock', 'mmZoom', 'mmAmMore', 'mmFolds', 'mmUsbFuse'],
   SKIP: new Set(['__usbHandle', '__before', '__moved', '__bgimg']), // legati a questo computer, oppure scritti a parte (__bgimg)
   FREE: new Set(['name', 'title', 'artist', 'key', 'keys', 'a', 'b', 'dev']), // nomi scritti da persone o file: la pagina li protegge già
   TYPES: { Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array },
@@ -55,6 +55,7 @@ const Backup = {
   },
   okLs(k, s) {
     if (k === 'mmKeylock') return /^A?B?$/.test(s) ? s : null; // i deck col lucchetto chiuso, non è JSON
+    if (k === 'mmStyle') return /^[^<>"|]{0,40}\|[0-9a-f]{12}$/.test(s) ? s : null; // Automix di un amico acceso (style.js)
     let v; try { v = this.clean(JSON.parse(s)); } catch (e) { return null; }
     if (k !== 'mmSettings') return JSON.stringify(v);
     const o = {}, same = (x, d) => typeof x === typeof d && Array.isArray(x) === Array.isArray(d), txt = (x) => typeof x !== 'string' || /^[\w#. -]{0,60}$/.test(x);
@@ -64,6 +65,7 @@ const Backup = {
   okMeta(k, v) {
     const arr = (x) => { if (!Array.isArray(x)) throw new Error('dato non valido: ' + k); return x; };
     if (k === '__votes') return arr(v).filter((r) => Array.isArray(r) && typeof r[0] === 'string' && typeof r[1] === 'string' && r[2] && typeof r[2].s === 'object' && r[2].s).map(([a, b, r]) => [a, b, this.clean(r)]);
+    if (k === '__styles') return Styles.stored(v);
     if (k === '__pairs') return Pairs.valid(this.clean(arr(v)));
     if (k === '__history') return this.clean(arr(v)).filter((s) => s && s.id && Array.isArray(s.items)).map((s) => Object.assign(s, { start: +s.start || 0, end: +s.end || 0, rec: Array.isArray(s.rec) ? s.rec : [] }));
     if (k === '__playlists') {
@@ -123,6 +125,7 @@ const Backup = {
     const hs = put.get('__history'); if (hs) { for (const s of hs) for (const it of s.items) { if (it.key) it.key = to(it.key); if (it.sw && it.sw.a) it.sw.a = to(it.sw.a); } const m = new Map(hs.map((s) => [s.id, s])); for (const s of SetHistory.data) { const o = m.get(s.id); if (!o || o.items.length <= s.items.length) m.set(s.id, s); } put.set('__history', [...m.values()].sort((x, y) => x.start - y.start)); }
     const vo = put.get('__votes'); if (vo) { const m = new Map(vo.map((r) => [r[0] + '\n' + r[1], r])); for (const r of await DB.get('meta', '__votes') || []) { const k = r[0] + '\n' + r[1], o = m.get(k); if (!o || (o[2].at || 0) < (r[2].at || 0)) m.set(k, r); } put.set('__votes', [...m.values()]); }
     const pr = put.get('__pairs'); if (pr) put.set('__pairs', Pairs.merge(pr, Pairs.list)); // lo stesso per i mix ricordati
+    const sy = put.get('__styles'); if (sy) put.set('__styles', { id: sy.id || Styles.id, list: Styles.merge(sy.list, Styles.list) }); // e per gli Automix ricevuti
     if (c.img) put.set('__bgimg', c.img);
     if (c.ls.mmFxSong) { const o = JSON.parse(c.ls.mmFxSong) || {}, n = {}; for (const k in o) n[to(k)] = o[k]; c.ls.mmFxSong = JSON.stringify(n); }
     for (const [id, s] of M) moved.map[id] = [...s];
