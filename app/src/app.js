@@ -1313,7 +1313,6 @@ function updateLibHeader() {
   const bar = $('#plBar'), p = Playlists.viewNode(lib.view); bar.dataset.n = lib.tracks.length;
   if (!p || (p.all && !lib.tracks.length)) { bar.hidden = true; return; }
   const only = p.all && Usb.split ? Usb.cur : '';
-  const more = p.all && Jam.joined ? Jam.others() : 0;
   const trail = Playlists.trail(p), kids = Playlists.kids(p), miss = Playlists.missing(p), tr = Playlists.tracks(p), compat = lib.order === 'compat';
   const grp = p.path != null ? (p.dev || 'PC') + ' › Cartelle' : Playlists.group(p) ? (p.dev ? p.dev + ' › ' : '') + Playlists.SRC[p.src] : '';
   const can = !p.all && p.path == null && !p.dev, auto = Playlists.free(p), bpm = !compat && lib.sort.k === 'bpm', wait = compat || ANA_SORT.has(lib.sort.k) ? Playlists.waiting(tr, p) : p.smart ? Smart.waiting(p.smart) : 0, busy = compat && !!Playlists._job;
@@ -1323,7 +1322,7 @@ function updateLibHeader() {
   const ib = (a, tip, d) => `<button class="qb" data-pla="${a}" title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}">${svg(d)}</button>`;
   bar.hidden = false;
   bar.innerHTML = `<div class="crumbs">${up ? `<button class="qb" data-go="${escapeHtml(Playlists.viewOf(up))}" title="Torna a ${escapeHtml(up.name)}" aria-label="Torna a ${escapeHtml(up.name)}">${svg('M14.5 6l-6 6 6 6')}</button>` : ''}` +
-    `<b class="plname" title="${escapeHtml(path)}${can ? '. Doppio clic per rinominare' : ''}">${escapeHtml(p.name)}</b>${only ? `<span class="hint only" title="Le chiavette sono separate: qui, nella ricerca e nell'Automix ci sono i brani del PC e di ${escapeHtml(only)}. Con ∞ le unisci">${escapeHtml(only)}</span>` : ''}${p.all && Jam.joined ? `<span class="hint only">con ${escapeHtml(Jam.mate)}</span>` : ''}<span class="hint" title="${tr.length + more} brani${miss ? `, ${miss} non trovati` : ''}">${tr.length + more}<span class="lg"> brani</span></span>${wait ? `<span class="hint wait" title="${escapeHtml(Playlists.waitTip(wait))}">${Playlists.waitText(wait)}</span>` : busy ? '<span class="hint wait" title="Calcolo l\'ordine per compatibilità">Ordino…</span>' : ''}` +
+    `<b class="plname" title="${escapeHtml(path)}${can ? '. Doppio clic per rinominare' : ''}">${escapeHtml(p.name)}</b>${only ? `<span class="hint only" title="Le chiavette sono separate: qui, nella ricerca e nell'Automix ci sono i brani del PC e di ${escapeHtml(only)}. Con ∞ le unisci">${escapeHtml(only)}</span>` : ''}<span class="hint" title="${tr.length} brani${miss ? `, ${miss} non trovati` : ''}">${tr.length}<span class="lg"> brani</span></span>${wait ? `<span class="hint wait" title="${escapeHtml(Playlists.waitTip(wait))}">${Playlists.waitText(wait)}</span>` : busy ? '<span class="hint wait" title="Calcolo l\'ordine per compatibilità">Ordino…</span>' : ''}` +
     (kids.length === 1 ? `<button class="sub" data-go="${escapeHtml(Playlists.viewOf(kids[0]))}" title="Apri ${escapeHtml(kids[0].name)}">${Playlists.IC.fd}<span>${escapeHtml(kids[0].name)}</span></button>`
       : kids.length ? `<button class="sub" data-pla="subs" aria-haspopup="listbox" aria-expanded="false" title="Cartelle e playlist qui dentro">${Playlists.IC.fd}<span>${kids.length}</span>${svg('M7 10l5 5 5-5')}</button>` : '') + '</div>' +
     '<div class="plact">' +
@@ -1795,7 +1794,6 @@ function libFiltered() {
   if (plv) arr = Playlists.shown(plv);
   if (view === 'played') arr = arr.filter(t => t.wasPlayed);
   if (Jam.inShelf()) arr = Jam.tracks(view);
-  if (view === 'all' && Jam.joined) arr = Jam.join(arr);
   if (dev) arr = arr.filter(t => Usb.on(t, dev));
   if (view === 'A' || view === 'B') {
     const d = decks[view];
@@ -1860,7 +1858,7 @@ const LibCovers = {
 };
 function rowHtml(t) {
   const a = rowData(t);
-  const st = t.peer && Jam.joined && !Jam.inShelf() ? `<span class="status mate">${escapeHtml(Jam.mate)}</span>` : t.status === 'pronto' ? '' : `<span class="status ${t.status === 'errore' ? 'err' : ''}">${t.status}</span>`;
+  const st = t.peer && Jam.joined ? `<span class="status mate">${escapeHtml(Jam.mate)}</span>` : t.status === 'pronto' ? '' : `<span class="status ${t.status === 'errore' ? 'err' : ''}">${t.status}</span>`;
   return `<td class="num">${lib.pos && lib.pos.get(t.id) || Math.abs(t.id)}</td><td title="${escapeHtml(t.name)}">${covHtml(t)}${escapeHtml(t.title)} ${st}</td><td>${escapeHtml(t.artist)}</td>` +
     `<td class="num">${a ? trackBpm(t).toFixed(1) : '--'}</td><td>${a ? keyChip(a.key.camelotNum, a.key.camelotLetter) : '--'}</td>` +
     `<td>${genreHtml(t)}</td><td class="num">${a ? fmtDur(a.duration) : '--'}</td>` +
@@ -4143,7 +4141,7 @@ function rangeFills() {
   for (const r of $$('input[type=range]')) {
     const min = +r.min, max = +r.max, f = (r.value - min) / (max - min);
     if (r._f === f) continue; r._f = f;
-    if (r.classList.contains('pitchSl') || r.id === 'xfader') { r.style.setProperty('--fa', Math.min(f, 0.5) * 100 + '%'); r.style.setProperty('--fb', Math.max(f, 0.5) * 100 + '%'); }
+    if (r.classList.contains('pitchSl') || r.id === 'xfader' || r.id === 'xfaderJ') { r.style.setProperty('--fa', Math.min(f, 0.5) * 100 + '%'); r.style.setProperty('--fb', Math.max(f, 0.5) * 100 + '%'); }
     else { r.style.setProperty('--fa', '0%'); r.style.setProperty('--fb', f * 100 + '%'); }
   }
   const m = +$('#master').value, db = m > 0 ? 20 * Math.log10(m * m * 1.1) : -Infinity;
@@ -4449,6 +4447,9 @@ const Usb = {
     return `<div class="usbrow${many && this.split && d.name !== this.cur ? ' rest' : ''}"><button data-lv="${escapeHtml(v)}" class="${lib.view === v ? 'on' : ''}"${many ? ` aria-expanded="${op}"` : ''} title="Brani della chiavetta ${nm}">${many ? `<span class="tw" data-tw="1">${Playlists.IC.ch}</span>` : ''}${this.IC}<span class="nm">${nm}</span> <span class="cnt">${this.count(d.name) || ''}</span></button>` +
       (many ? '' : this.addHtml()) + `<button class="ib" data-usboff="${nm}" title="Scollega ${nm}" aria-label="Scollega ${nm}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l7 8H5z"/><path d="M5 17h14"/></svg></button></div>`;
   },
+  // riga con interruttore nella libreria: cosa fa, com'è adesso, acceso o spento (unire le mie chiavette, condividere col socio)
+  swHtml(id, icon, cls = '') { return `<button id="${id}" class="libsw ${cls}">${icon}<span class="lt"><b></b><small></small></span><i class="lsw"></i></button>`; },
+  swSet(b, on, name, now, tip) { b.setAttribute('aria-pressed', on); const [n, s] = b.querySelector('.lt').children; if (n.textContent !== name) n.textContent = name; if (s.textContent !== now) s.textContent = now; b.title = tip; },
   addHtml() { return '<button class="ib" data-usbadd title="Collega un\'altra chiavetta" aria-label="Collega un\'altra chiavetta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>'; },
   render() {
     const el = $('#usbBox'); if (!el) return;
@@ -4457,9 +4458,9 @@ const Usb = {
     if (n > 1) {
       // il tasto resta lo stesso elemento: così gli anelli si muovono da uno stato all'altro
       let f = $('#usbFuse'); const all = n > 2 ? 'le chiavette' : 'le due chiavette';
-      if (!f) { el.innerHTML = `<div class="usbrow"><button id="usbFuse" class="fuse">${this.INF}<span></span></button>${this.addHtml()}</div><div class="more"></div>`; f = $('#usbFuse'); f.getBoundingClientRect(); }
-      f.classList.toggle('fused', this.fused); f.setAttribute('aria-pressed', this.fused); f.lastElementChild.textContent = this.fused ? 'Chiavette unite' : 'Unisci le chiavette';
-      f.title = this.fused ? `Ricerca, Tutti i brani e Automix usano ${all} insieme. Clicca per separarle` : `Unisci ${all}: ricerca, Tutti i brani e Automix le usano come una libreria sola`;
+      if (!f) { el.innerHTML = `<div class="usbrow">${this.swHtml('usbFuse', this.INF, 'fuse')}${this.addHtml()}</div><div class="more"></div>`; f = $('#usbFuse'); f.getBoundingClientRect(); }
+      f.classList.toggle('fused', this.fused);
+      this.swSet(f, this.fused, 'Unisci chiavette', this.fused ? this.devs.map(d => d.name).join(' + ') : `Ora usi solo ${this.cur || this.devs[0].name}`, this.fused ? `Ricerca, Tutti i brani e Automix usano ${all} insieme. Clicca per separarle` : `Unisci ${all}: ricerca, Tutti i brani e Automix le usano come una libreria sola`);
     } else if (n) h = this.rowHtml(this.devs[0]);
     if (this.msg) h += `<button disabled>${this.IC}<span>${escapeHtml(this.msg)}</span></button>`;
     if (!window.mmUsb) for (const [i, x] of this.saved.entries()) if (!this.devs.some(d => d.h === x)) h += btn(`data-usbre="${i}"`, 'Rileggi la chiavetta scelta l\'ultima volta', `Ricollega "${x.name}"`);
@@ -4751,13 +4752,15 @@ function init() {
       // Spazio = play/pausa del deck selezionato; Shift+Spazio = l'altro deck
       const am = Automix.on && Automix.lead; // in Automix lo Spazio ferma e riprende sempre quello che si sente
       if (am && !e.shiftKey) { am.toggle(); return; }
-      const d = e.shiftKey ? focusDeck.other : focusDeck;
-      if (!d.buffer && d.other.buffer && !e.shiftKey) { setFocusDeck(d.other); d.other.toggle(); } else d.toggle();
+      const f = Jam.deck(focusDeck.id), d = e.shiftKey ? f.other : f;
+      if (!d.buffer && d.other.buffer && !e.shiftKey) { setFocusDeck(focusDeck.other); d.other.toggle(); } else d.toggle();
       return;
     }
     if (e.target.matches('input[type=range]') && /^arrow/.test(k)) return;
-    const map = { z: () => decks.A.cueBtn(), x: () => decks.A.toggle(), c: () => decks.A.sync(), ',': () => decks.B.cueBtn(), '.': () => decks.B.toggle(), '-': () => decks.B.sync(),
+    // in B2B valgono sui deck scelti: freccia su i tuoi, freccia giù quelli del socio
+    const map = { z: () => Jam.deck('A').cueBtn(), x: () => Jam.deck('A').toggle(), c: () => Jam.deck('A').sync(), ',': () => Jam.deck('B').cueBtn(), '.': () => Jam.deck('B').toggle(), '-': () => Jam.deck('B').sync(),
       arrowleft: () => setFocusDeck(decks.A), arrowright: () => setFocusDeck(decks.B), a: () => Automix.toggle(), m: () => Automix.mixNow(), f: () => Automix.fxSwitch(Automix.fxChoice) };
+    if (Jam.on) { map.arrowup = () => Jam.sel(false); map.arrowdown = () => Jam.sel(true); }
     if (map[k] && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (!e.repeat) map[k](); }
   });
   setTimeout(() => Automix.warmMoods(), 2500); setInterval(() => { if (!document.hidden) Automix.warmMoods(); }, 60000);
@@ -4805,7 +4808,7 @@ function init() {
   window.__dj = { Pairs, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
-function setFocusDeck(d) { focusDeck = d; for (const x of [decks.A, decks.B]) x.el.classList.toggle('focus', x === d); }
+function setFocusDeck(d) { focusDeck = d; const s = Jam.deck(d.id); for (const x of Object.values(decks)) x.el.classList.toggle('focus', x === s); }
 function focusSoft(d) { if (!focusDeck || focusDeck === d || !Guard.onAir(focusDeck)) setFocusDeck(d); }
 // deck in onda: quello che suona e si sente di più; con tutti e due alla pari resta acceso quello di prima
 let liveDeck = null;

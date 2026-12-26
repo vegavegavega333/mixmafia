@@ -84,7 +84,7 @@ html.phone{--wv:72px;--mb:46px;--gap:6px;--sx:max(env(safe-area-inset-left,0px),
 @container (max-height:83px){.phone body .deck .disc{width:min(100cqh - 4px,100cqw - 188px)}.ph-side{flex-direction:row;gap:4px}.phone .deck .ph-side button{width:42px;height:42px}}
 /* niente aloni colorati: acceso si capisce dal bordo e dal colore pieno (e il telefono scalda meno) */
 .phone .deck,.phone .fader{box-shadow:none!important}.phone .deck.playing .disc{box-shadow:0 0 0 2px var(--dc)}.phone .disc.grab{box-shadow:0 0 0 3px var(--dc)}
-.phone .deck :is(.badge,.play,.sync,.pad),.phone .sw{box-shadow:none!important}.phone #xfader::-webkit-slider-runnable-track{box-shadow:none}
+.phone .deck :is(.badge,.play,.sync,.pad),.phone .sw{box-shadow:none!important}.phone :is(#xfader,#xfaderJ)::-webkit-slider-runnable-track{box-shadow:none}
 .phone .deck .full{display:flex;flex-direction:column;gap:6px;min-width:0}
 /* deck vuoto: solo l'invito */
 .ph-free :is(.stats,.overview,.disc-spin::after){visibility:hidden}.phone .deck.ph-free .stats{display:none}.phone .deck.ph-free .artist{display:block!important;line-height:24px;font-size:14px}
@@ -108,7 +108,7 @@ html.phone{--wv:72px;--mb:46px;--gap:6px;--sx:max(env(safe-area-inset-left,0px),
 .phone .dmore{top:auto!important;bottom:8px;max-height:calc(100dvh - 16px);overflow:auto}.phone .dmore>div>span:first-child{white-space:nowrap}.phone .dmore .seg button{height:34px}
 .phone .fxpop{max-height:calc(100dvh - 16px);overflow:auto}
 
-@media (max-height:389px){.phone .deck .artist{display:none}}
+@media (max-height:389px){.phone .deck .artist{display:none}.phone .deck .jd-nm{position:absolute;left:10px;top:8px;margin:0;max-width:84px}#deckB .jd-nm,#deckD .jd-nm{left:auto;right:10px}}
 @media (max-height:339px){.phone .deck .overview{height:12px}.ph-tabs{height:26px}}
 
 /* mixer allo specchio: fader fuori, manopole dentro, in mezzo un nome solo per riga */
@@ -121,7 +121,7 @@ html.phone{--wv:72px;--mb:46px;--gap:6px;--sx:max(env(safe-area-inset-left,0px),
 .phone .fdc{width:40px;flex:none}.phone .fdc .hpb{display:none}.phone .fd{width:40px;touch-action:none}.phone .fd .fader{pointer-events:none;width:40px}
 .phone .fader::-webkit-slider-thumb{width:34px!important;height:18px!important;margin-left:-14.5px!important}
 .phone .xfade{grid-column:1/-1;margin:0;padding:0 12px;gap:10px;touch-action:none;border-radius:9px;background:#0a0b0f}.phone .xfade b{font:780 15px/1 var(--num);width:12px;text-align:center}
-.phone .xfade input{pointer-events:none;min-width:0;width:100%}.phone #xfader::-webkit-slider-thumb{width:22px;height:32px;border-radius:7px;margin-top:-14px}
+.phone .xfade input{pointer-events:none;min-width:0;width:100%}.phone :is(#xfader,#xfaderJ)::-webkit-slider-thumb{width:22px;height:32px;border-radius:7px;margin-top:-14px}
 
 /* schermi stretti */
 @container (max-width:759px){.phone body .console{grid-template-columns:minmax(0,1fr) 184px minmax(0,1fr)}.phone .ph-pg .pitchv{display:none}.phone .ph-pg .hot{gap:4px}}
@@ -174,7 +174,8 @@ html.phone{--wv:72px;--mb:46px;--gap:6px;--sx:max(env(safe-area-inset-left,0px),
 #phMate .mm-av{width:32px;height:32px;box-shadow:0 0 0 2px #15171d,0 0 0 4px var(--jc);transition:transform .3s cubic-bezier(.34,1.45,.5,1)}.ph-mate #phMate .mm-av{box-shadow:0 0 0 2px #15171d,0 0 0 4px var(--a)}#phMate:active .mm-av{transform:scale(.88)}
 .ph-jam .waves{padding:0 calc(2*var(--mb)) 0 var(--mb)!important}.ph-jam .mout{right:calc(2*var(--mb) + 6px)}
 .ph-jam[data-ph=mix] body .waves{grid-template-rows:repeat(4,minmax(0,1fr))}
-.ph-jam[data-ph=mix] .waves canvas{left:18px;width:calc(100% - 18px)}.phone .jd-tag{width:18px;font-size:12.5px}
+.ph-jam[data-ph=mix] .waves canvas{left:62px;width:calc(100% - 62px)}.phone .jd-tag{width:62px;padding:0 3px;font-size:12.5px;font-stretch:80%;white-space:nowrap;overflow:hidden}
+.phone .jd-nm{float:none;display:block;margin:0 auto;max-width:100%;height:16px;padding:0 9px;line-height:16px;font-size:12.5px}.ph-jam .deck .artist{display:none!important}body:not(.b2b-on) .jd-nm{display:none}
 /* in libreria i due tasti dicono su quale deck va il brano */
 .ph-mate .rowact :is([data-act=A],[data-act=B]){font-size:0!important;line-height:0;display:grid;place-content:center}.ph-mate .rowact :is([data-act=A],[data-act=B])::after{font:700 14px var(--num);line-height:1;content:"C";color:var(--jc)}.ph-mate .rowact [data-act=B]::after{content:"D";color:var(--jd)}
 
@@ -208,3 +209,5 @@ html.phone{--wv:72px;--mb:46px;--gap:6px;--sx:max(env(safe-area-inset-left,0px),
 .phone .fxactions{bottom:-16px;padding-bottom:16px;background:#101217;box-shadow:0 -1px 0 var(--line)}
 .phone #deckC{order:-1}.phone #deckD{order:1}
 .phone .tabs button.on{overflow:visible}.phone .tabs button.on .cn-badge{top:50%;right:-15px;margin-top:-3px}
+/* libreria sul telefono: la colonna è stretta, gli interruttori vanno a capo invece di tagliare le parole */
+.phone .libsw>svg,.phone #jamLib [data-lv=shared] .cnt{display:none}.phone .libsw :is(b,small){white-space:normal}.phone .libsw{padding-left:10px}

@@ -61,7 +61,7 @@ for (const s of Object.values(STICKS).flat()) {
   // ∞: Tutti i brani e ricerca con le librerie insieme
   const lv = (p, v) => p.evaluate((v) => document.querySelector(`#sideNav [data-lv="${v}"]`).click(), v), find = (p, q) => p.evaluate((q) => { const s = document.querySelector('#search'); s.value = q; s.dispatchEvent(new Event('input')); }, q);
   await lv(H, 'all'); ok(!(await rows(H)).some((x) => /MARCO/.test(x)), 'separate: in Tutti i brani ci sono solo i miei');
-  await H.click('#jamFuse'); await H.evaluate(() => __dj.Usb.fuse(true)); r = await rows(H); // le quattro chiavette hanno quattro brani uguali, copiati in momenti diversi, e uno solo loro
+  await H.evaluate(() => __dj.Usb.fuse(true)); await H.click('#sideNav [data-lv=shared]'); r = await rows(H); // le quattro chiavette hanno quattro brani uguali, copiati in momenti diversi, e uno solo loro
   ok(r.length === 8 && STICKS.Marco.concat(STICKS.Vega).every((s) => r.some((x) => x.includes('solo ' + s))), `unite: ${r.length} brani, da tutte e quattro le chiavette, quelli uguali una volta sola`);
   if (process.env.SHOT) { await new Promise((r) => setTimeout(r, 800)); await H.screenshot({ path: process.env.SHOT + '-unite.png' }); }
   await find(H, 'solo'); await wf(H, () => document.querySelectorAll('#libBody tr.trk').length === 4, 3000); ok((await rows(H)).length === 4, 'la ricerca le guarda tutte e quattro'); await find(H, '');
