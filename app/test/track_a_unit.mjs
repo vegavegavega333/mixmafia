@@ -411,6 +411,7 @@ await test('electron/main.js: navigazione, windowOpen, permessi e IPC usb:*', as
     static fromWebContents(wc) { return wc._win; }
   }
 
+  const sesEvents = new Map();
   const mockElectron = {
     app: {
       getVersion: () => '1.0.0',
@@ -424,6 +425,7 @@ await test('electron/main.js: navigazione, windowOpen, permessi e IPC usb:*', as
     BrowserWindow: MockBrowserWindow,
     session: {
       defaultSession: {
+        on: (ev, fn) => sesEvents.set(ev, fn),
         setPermissionRequestHandler: (fn) => { permReqHandler = fn; },
         setPermissionCheckHandler: (fn) => { permCheckHandler = fn; },
       },
@@ -505,6 +507,11 @@ await test('electron/main.js: navigazione, windowOpen, permessi e IPC usb:*', as
     assert.equal(reqPerm(remoteWc, 'speaker-selection', {}), false);
     assert.equal(reqPerm(remoteWc, 'media', { mediaTypes: ['audio'] }), false);
     assert.equal(permCheckHandler(remoteWc, 'midi', '', {}), false);
+
+    // com'è finito un salvataggio: lo sa solo l'app, non le pagine del sito
+    const saveOf = (base) => { const got = []; let end = null; sesEvents.get('will-download')({}, { getURL: () => 'blob:x', once: (ev, fn) => { assert.equal(ev, 'done'); end = fn; } }, { ...base, isDestroyed: () => false, send: (...a) => got.push(a) }); if (end) end({}, 'cancelled'); return got; };
+    assert.deepEqual(saveOf(localWc), [['save:done', 'blob:x', 'cancelled']]);
+    assert.deepEqual(saveOf(remoteWc), []);
 
     // un altro file del computer non ha i permessi dell'app né le chiavette
     const otherWc = { getURL: () => 'file:///app/other.html', _win: mainWindowInstance };
