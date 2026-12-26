@@ -251,9 +251,10 @@ const Friends = (() => {
     if (!f) { ms._no = 0; if (!q('.fr-pick').hidden) q('.fr-pick').hidden = true; put(ms, empty()); return; }
     put(top, `<button class="fr-ic fr-back" data-f="back" title="Tutti gli amici" aria-label="Tutti gli amici">${I.back}</button><span class="fr-av${on(sel) ? ' live' : ''}">${face(f)}</span><span class="fr-who"><b>${esc(f.name)}</b><small>${status(f)}</small></span><button class="fr-duo" data-f="play"${on(sel) || invite ? '' : ' disabled'}>${invite ? 'Annulla' : 'Suona insieme'}</button>`);
     if (ms._no !== sel) { ms._no = sel; ms._h = null; ms.textContent = ''; }
-    if (!c.msgs.length) { ms.innerHTML = `<div class="fr-void">${!c.loaded ? (c.off ? `<p>Non riesco a leggere i messaggi</p><button data-f="open" data-no="${sel}">Riprova</button>` : '') : `<b>Scrivi a ${esc(f.name)}</b><p>I messaggi arrivano anche se non è online. I brani passano da PC a PC.</p>`}</div>`; ms._void = 1; return; }
+    if (!c.msgs.length) { ms.innerHTML = `<div class="fr-void">${!c.loaded ? (c.off ? `<p>Non riesco a leggere i messaggi</p><button data-f="open" data-no="${sel}">Riprova</button>` : '') : `<b>Scrivi a ${esc(f.name)}</b><p>I messaggi arrivano anche se non è online. I brani passano da PC a PC. Dopo 30 giorni i messaggi si cancellano da soli.</p>`}</div>`; ms._void = 1; return; }
     if (ms._void) { ms.textContent = ''; ms._void = 0; }
     const near = ms.scrollHeight - ms.scrollTop - ms.clientHeight < 90, h0 = ms.scrollHeight, t0 = ms.scrollTop, want = [], fresh = []; let day = 0, prev = null;
+    if (!c.more) { let n = c.nodes.get('keep'); if (!n) { n = document.createElement('div'); n.className = 'fr-keep'; n.textContent = 'I messaggi si cancellano da soli dopo 30 giorni'; c.nodes.set('keep', n); } want.push(n); }
     for (const m of c.msgs) {
       const d = day0(m.at); if (d !== day) { day = d; const k = 'd' + d; let n = c.nodes.get(k); if (!n) { n = document.createElement('div'); n.className = 'fr-day'; c.nodes.set(k, n); } n.textContent = dayName(d); want.push(n); prev = null; }
       const near2 = prev && prev.me === m.me && m.at - prev.at < 300e3, S = m.kind === 'track' ? Files.view(m) : null, sig = [m.id, m.st, near2, S && S.sig, f.name].join(); let n = c.nodes.get(key(m));

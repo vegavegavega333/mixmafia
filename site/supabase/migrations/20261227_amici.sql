@@ -79,12 +79,13 @@ alter table public.mm_friends     enable row level security;
 alter table public.mm_friend_msgs enable row level security;
 revoke all on public.mm_friends, public.mm_friend_msgs from public, anon, authenticated;
 
--- Pulizia quotidiana: ogni chat tiene gli ultimi 1000 messaggi.
+-- Pulizia quotidiana: i messaggi restano 30 giorni, e ogni chat ne tiene al massimo 1000. Se ne va anche il riassunto nell'elenco.
 create extension if not exists pg_cron;
 create or replace function public.mm_friends_cleanup() returns void language sql security definer set search_path = '' as $$
   delete from public.mm_friend_msgs m using (
     select id, row_number() over (partition by pair order by id desc) as n from public.mm_friend_msgs
-  ) x where x.id = m.id and x.n > 1000;
+  ) x where x.id = m.id and (x.n > 1000 or m.created_at < now() - interval '30 days');
+  update public.mm_friends set last = null where (last->>'at')::timestamptz < now() - interval '30 days';
 $$;
 revoke all on function public.mm_friends_cleanup() from public, anon, authenticated;
 select cron.schedule('mm-pulizia-amici', '35 4 * * *', 'select public.mm_friends_cleanup()');  -- 04:35 UTC

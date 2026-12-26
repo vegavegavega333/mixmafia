@@ -44,6 +44,9 @@ q -c "insert into mm_friends(a,b) select '00000000-0000-0000-0001-000000000001',
 ok "amici: una coppia sola, da qualunque parte" "$(q -c "insert into mm_friends(a,b) values('00000000-0000-0000-0001-000000000002','00000000-0000-0000-0001-000000000001') on conflict do nothing returning 1")" ""
 q -c "insert into mm_friend_msgs(pair,by,kind,body,cid) select f.id,f.a,'text','{}','c'||g from mm_friends f, generate_series(1,1005) g" -c "$(q -c "select command from cron.job where jobname='mm-pulizia-amici'")" >/dev/null
 ok "amici: ogni chat tiene gli ultimi 1000 messaggi" "$(q -c "select count(*)||' '||min(id) from mm_friend_msgs")" "1000 6"
+q -c "update mm_friend_msgs set created_at=now()-interval '31 days' where id<=105" -c "update mm_friend_msgs set created_at=now()-interval '29 days' where id=106" -c "update mm_friends set last=jsonb_build_object('text','ciao','at',now()-interval '31 days')" -c "select mm_friends_cleanup()" >/dev/null
+ok "amici: dopo 30 giorni i messaggi si cancellano, prima no, e nemmeno il riassunto resta" "$(q -c "select count(*)||' '||min(id)||' '||(select count(*) from mm_friends where last is not null) from mm_friend_msgs")" "900 106 0"
+q -c "update mm_friends set last=jsonb_build_object('text','ciao','at',now())" -c "select mm_friends_cleanup()" >/dev/null; ok "amici: il riassunto recente resta" "$(q -c "select last->>'text' from mm_friends")" ciao
 ok "amici: il pubblico non può lanciare le funzioni" "$(q -c "select bool_or(has_function_privilege(r,f,'execute')) from unnest(array['anon','authenticated']) r, unnest(array['mm_new_no()','mm_friends_cleanup()']) f")" f
 q -c "delete from auth.users where id='00000000-0000-0000-0001-000000000002'"; ok "amici: cancellato un account spariscono amicizia e chat" "$(q -c 'select (select count(*) from mm_friends)+(select count(*) from mm_friend_msgs)')" 0
 q -c "delete from auth.users where id<>'00000000-0000-0000-0000-000000000001'"
