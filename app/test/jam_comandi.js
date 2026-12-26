@@ -20,8 +20,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
     await p.waitForFunction((n) => __dj.lib.tracks.length === n && __dj.lib.tracks.every((t) => t.status === 'pronto'), { timeout: 150000, polling: 300 }, files.length); return p;
   };
   const [V, M] = await Promise.all([pc('Vega', all.slice(0, 2)), pc('Marco', all.slice(2))]);
-  // un clic mentre i riquadri si spostano può lasciare il mouse sopra gli effetti: l'elenco si apre, com'è giusto, e copre il clic dopo. Qui il mouse si toglie
-  const rest = M.click.bind(M); M.click = async (q) => { await rest(q); await M.mouse.move(5, 5); };
   const wf = (p, fn, ms = 4000, ...a) => p.waitForFunction(fn, { timeout: ms, polling: 30 }, ...a).then(() => true, () => false);
   const E = (p, f, ...a) => p.evaluate(f, ...a);
   await E(V, async () => { await __dj.decks.A.load(__dj.lib.tracks[0]); await __dj.decks.B.load(__dj.lib.tracks[1]); });
@@ -82,7 +80,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
   await chk('Marco filtra mentre Vega toglie i bassi, sullo stesso disco', () => +document.querySelector('.ch[data-ch=A] [data-k=filter]').dataset.v > 0.9 && +document.querySelector('.ch[data-ch=A] [data-k=low]').dataset.v < -0.9);
   ok(await wf(M, () => +document.querySelector('.ch[data-ch=C] [data-k=low]').dataset.v < -0.9), 'e ognuno vede la mano dell\'altro');
   await E(V, () => { __dj.Jam.sel(true); }); ok(await wf(V, () => __dj.Jam.bank), 'Vega può stare sui dischi di Marco mentre Marco è sui suoi'); await E(V, () => __dj.Jam.sel(false));
-  await M.click('#deckA .title'); await M.click('#deckB .title'); await E(M, async () => { await __dj.decks.A.load(__dj.lib.tracks[0]); hit(0x92, 10); }); ok(await wf(M, () => __dj.decks.A.playing), 'tornato sui suoi, la console comanda i suoi');
+  await E(M, () => { __dj.FxPop.peek(__dj.decks.C, 'fx', 6000); }); const aperto = await E(M, () => !!document.querySelector('.fxpop:not([hidden])')); await M.click('#deckA .title'); ok(aperto && await E(M, () => !document.querySelector('.fxpop:not([hidden])')), 'elenco aperto dalla rotella: un clic altrove lo chiude'); await M.click('#deckB .title'); await E(M, async () => { await __dj.decks.A.load(__dj.lib.tracks[0]); hit(0x92, 10); }); ok(await wf(M, () => __dj.decks.A.playing), 'tornato sui suoi, la console comanda i suoi');
 
   // ---------- il deck che tocchi è quello che suoni, un lato per volta ----------
   const sides = () => E(M, () => __dj.Jam.deck('A').id + __dj.Jam.deck('B').id), at = async (q) => { const h = await M.$(q), r = await h.boundingBox(); await M.mouse.move(r.x + r.width / 2, r.y + r.height / 2); };
@@ -94,7 +92,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
   await sleep(500); ok(await E(M, () => document.querySelector('#deckA').matches('.mini')), 'e quel deck non si sposta sotto il dito');
   await E(V, () => { const b = document.querySelector('#deckC .pad'); b.click(); }); ok(await sides() === 'AB', 'quello che tocca Vega non cambia la scelta di Marco');
   // toccando un deck ridotto quello si apre e i riquadri si spostano: l'elenco degli effetti non deve aprirsi sotto il mouse fermo
-  const pop = () => E(M, () => !!document.querySelector('.fxpop:not([hidden])')); let pops = 0; for (const x of ['C', 'A', 'D', 'B', 'C', 'A']) { await rest(`#deck${x} .title`); for (let i = 0; i < 7; i++) { await sleep(120); if (await pop()) pops++; } } ok(!pops, 'nessun elenco si apre da solo quando i deck si spostano'); await at('#deckA .fxcar'); await sleep(400); ok(await pop(), 'e col mouse sopra si apre'); await M.mouse.move(5, 5); await sleep(500);
+  const pop = () => E(M, () => !!document.querySelector('.fxpop:not([hidden])')); let pops = 0; for (const x of ['C', 'A', 'D', 'B', 'C', 'A']) { await M.click(`#deck${x} .title`); for (let i = 0; i < 6; i++) { await sleep(120); if (await pop()) pops++; } } ok(!pops, 'nessun elenco si apre da solo quando i deck si spostano'); await at('#deckA .fxcar'); await sleep(400); ok(await pop(), 'e col mouse sopra si apre'); await M.mouse.move(5, 5); await sleep(500);
   // un gesto tenuto non salta di deck
   await M.click('#deckA .title'); await E(M, () => { if (!__dj.decks.A.playing) __dj.decks.A.play(); }); await note('A', 33); ok(await wf(M, () => !!__dj.decks.A.scr), 'mano sul piatto, disco di Marco'); const turn = (n) => E(M, async (n) => { window.QQ = window.QQ || 8000; for (let i = 0; i < n; i++) { QQ += 20; S(0xB2, 0x37, QQ >> 7); S(0xB2, 0x4D, QQ & 127); await new Promise((r) => setTimeout(r, 6)); } }, n);
   await turn(10); await M.click('#deckC .title'); ok(await sides() === 'CB', 'tocca Vega 1 con la mano ancora sul piatto'); const v0 = await E(M, () => __dj.decks.A.pos); await turn(25); await sleep(80);

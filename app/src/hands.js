@@ -636,6 +636,8 @@ const FxPop = {
         let down = false; addEventListener('pointerdown', (e) => { down = !el.hidden && el.contains(e.target); if (!el.hidden && !down) this.close(); }, true);
         el.addEventListener('click', (e) => { if (!down) { e.preventDefault(); e.stopPropagation(); } }, true); // il clic in ritardo del tocco che l'ha aperto non sceglie nulla
       }
+      // aperto dalla rotella resta lì 6 secondi: se intanto clicchi altrove si chiude subito, sennò coprirebbe i riquadri che si spostano
+      else document.addEventListener('pointerdown', (e) => { if (!el.hidden && !el.contains(e.target) && !e.target.closest('.fxcar,.rollcar')) { clearTimeout(this.t); this.over = false; this.close(); } }, true);
       el.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') this.leave(); });
       el.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (!b || !this.d) return; if (this.d.remote) Jam.pick(this.d, this.what, +b.dataset.i); else if (this.what === 'fx') Hands.setFx(this.d, +b.dataset.i); else Hands.setRoll(this.d, +b.dataset.i); if (Phone.on) this.close(); });
       el.addEventListener('change', (e) => { Hands.setMode(this.what === 'fx' ? 'auto' : 'safe', e.target.checked); this.open(this.d, this.what); });
