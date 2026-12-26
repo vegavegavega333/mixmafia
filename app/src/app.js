@@ -2357,12 +2357,12 @@ const Automix = {
     const O = this.trans ? this.trans.O : this._re.O, sel = this.trans ? this.trans.sel : this._re.sel;
     if (Same.copy(t, O.track)) { toast(`"${t.title}" è già in onda sul deck ${O.id}`); return false; }
     if (this.trans && I.track === t) { toast(`"${t.title}" sta già entrando`); return false; }
-    const re = this._re = { O, I, t, sel }, live = () => this.on && this._re === re && this.lead === O;
+    const tok = I.loadToken, re = this._re = { O, I, t, sel }, live = () => this.on && this._re === re && this.lead === O;
     this._gen = (this._gen || 0) + 1; this._loading = true;
     if (this.trans) {
       const out = re.out = this.undoSwitch(); this.stretch(O, 56); this.status(); if (!t.a) Analyzer.bump(t);
       if (out && !Hold.on) { re.fade = true; await new Promise(r => setTimeout(r, out * 1000 + 30)); re.fade = false; }
-      if (!live() && (this.on || I.playing)) return false; // Automix spento nel frattempo: il brano si carica lo stesso
+      if (!live() && (this.on || I.playing || I.loadToken !== tok)) return false; // Automix spento nel frattempo: il brano si carica lo stesso
     }
     let ok = await I.load(t, { force: true, at: opts.at }); if (!live()) return ok;
     // file che non si legge: sul deck è rimasto il brano di prima, si riparte da quello
@@ -2378,7 +2378,8 @@ const Automix = {
   // Quanto ci mette a uscire il brano sostituito (s), secondo il momento (Vega, 26/12). Non si sente ancora: 0, si cambia e basta.
   // Appena accennato: un beat. Ben presente: due. Ha già i bassi: glieli ridà sull'1 della battuta dopo, come in uno switch
   outTime(tr) {
-    const { O, I } = tr, now = ctx.currentTime, v = I.ch.autoGain.gain.value; if (now < tr.tStart || v < 0.05 || I.ch.level() < 0.01) return 0;
+    const { O, I } = tr, now = ctx.currentTime, v = I.ch.autoGain.gain.value; if (now < tr.tStart || v < 0.05) return 0;
+    const at = I.beatOf(I.pos); if (v * this.heard(I, Math.max(0, at - 1), at + 1) < 0.004) return 0; // due beat, non un istante: tra un colpo e l'altro c'è silenzio
     if (v < 0.4) return tr.bd; if (I.ch.autoLow.gain.value < -10) return 2 * tr.bd;
     const b = I.beatOf(I.pos) - I.a.barOffset, k = 4 - (((b % 4) + 4) % 4); return (k < 1 ? k + 4 : k) * tr.bd;
   },
