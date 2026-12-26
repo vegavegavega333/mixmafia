@@ -11,8 +11,16 @@ const Pairs = {
   list: [], last: null, all: false, arm: null, run: null, no: null, on: { A: 0, B: 0 }, c: null,
 
   // ---------- memoria ----------
-  async load() { try { const d = await DB.get('meta', '__pairs'); if (Array.isArray(d)) this.list = d.filter((x) => x && x.a && x.b && isFinite(x.pa) && isFinite(x.pb)); } catch (e) { } this.rev(); },
-  save() { DB.put('meta', '__pairs', this.list); this.rev(); },
+  load() { return (this.ready = this.read()); },
+  async read() { try { this.list = this.merge(this.valid(await DB.get('meta', '__pairs')), this.list); } catch (e) { } this.rev(); },
+  async save() { this.rev(); await this.ready; DB.put('meta', '__pairs', this.list); },
+  // dati letti dal disco o da un backup: solo mix interi, con numeri veri
+  valid(L) {
+    const s = (x) => typeof x === 'string' && x.length > 0, n = (x) => typeof x === 'number' && isFinite(x) && x >= 0;
+    return (Array.isArray(L) ? L : []).filter((m) => m && s(m.a) && s(m.b) && n(m.pa) && n(m.pb)).map((m) => ({ a: m.a, b: m.b, ta: String(m.ta || parseName(m.a.split('|')[0]).title), tb: String(m.tb || parseName(m.b.split('|')[0]).title), pa: m.pa, pb: m.pb, ia: n(m.ia) ? Math.max(m.ia, m.pa) : m.pa, beats: n(m.beats) ? m.beats : 0, sync: m.sync === true, k: n(m.k) && m.k > 0 ? m.k : 1, n: n(m.n) && m.n >= 1 ? Math.round(m.n) : 1, at: n(m.at) ? m.at : 0 }));
+  },
+  // una coppia una volta sola, in quel verso: vale il mix fatto per ultimo
+  merge(x, y) { const M = new Map(); for (const m of [...x, ...y]) { const k = Votes.id(m.a) + '\n' + Votes.id(m.b), o = M.get(k); if (!o || o.at <= m.at) M.set(k, m); } return [...M.values()]; },
   // qualcosa è cambiato: elenco, libreria e segni sulle onde si rifanno
   rev() { this._r = (this._r || 0) + 1; this.set = new Map(); for (const m of this.list) { const k = Votes.id(m.a); if (!this.set.has(k)) this.set.set(k, new Set()); this.set.get(k).add(Votes.id(m.b)); } this.box(); this.lit(true); },
   vid(t) { return t._vid || (t._vid = Votes.id(t.key)); },
@@ -110,12 +118,13 @@ const Pairs = {
   go(m, O, I) {
     if (!this.at(m, O, I)) { toast('Il punto di questo mix è già passato'); return; }
     I.loop = null; if (m.sync) this.bpmSync(O, I); else { I.syncOn = false; I.rateNow = 1; I.setRate(1); }
-    I.pausedPos = I.cue = m.pb; this.arm = { m, O, I, tO: O.track, tI: I.track }; this.run = null; updateDeckUI(I); this.hud();
+    I.pausedPos = I.cue = m.pb; this.arm = { m, O, I, tO: O.track, tI: I.track }; this.run = null; updateDeckUI(I); this.hud(); if (Phone.on) Phone.go('mix'); // sul telefono il riquadro sta sulle onde dei deck
   },
   // ogni decimo di secondo. La partenza si prenota sull'orologio audio poco prima, così cade sul beat anche se la pagina è occupata
   fire() {
     const r = this.arm; if (!r) return; const { m, O, I } = r;
     if (O.track !== r.tO || I.track !== r.tI || I.playing || !O.a || !I.a) { this.arm = null; return; }
+    if (I.scr || Math.abs(I.pausedPos - m.pb) > 0.1) { this.arm = null; this.no = O.loadToken + ':' + I.loadToken; toast(`Hai spostato ${I.id}: parte quando vuoi tu`); return; }
     if (!O.playing || O.scr || O._brk || O._roll || O._slice || O._cen) return;
     const x = this.at(m, O, I); if (!x) { this.arm = null; toast('Il punto di questo mix è già passato'); return; }
     if (O.loop && x.a > O.loop.end) return; // resta nel loop finché il DJ non esce
@@ -153,7 +162,7 @@ const Pairs = {
       else {
         const q = this.now(), x = q && this.at(q.m, q.O, q.I), key = q && q.O.loadToken + ':' + q.I.loadToken;
         if (x && this.no !== key) s = { k: 'ready', key, m: q.m, O: q.O, I: q.I, name: 'Il tuo mix', ph: x.late ? 'dalla prossima battuta' : left(q.O, x.a), go: 'Rifallo' };
-        else if (this.last && now < this.until) { const m = this.last; s = { k: 'ask', m, name: m.old ? `${m.tb}: altro punto` : m.tb, from: m.ta, ph: '', go: m.old ? 'Aggiorna' : 'Ricorda' }; }
+        else if (this.last && now < this.until) { const m = this.last; s = { k: 'ask', m, name: m.old ? 'Stesso mix, altro punto' : 'Ti è riuscito?', ph: '', go: m.old ? 'Aggiorna' : 'Ricorda' }; }
       }
     }
     this.s = s; if (!s) { if (!el.hidden) el.hidden = true; return; }
@@ -196,7 +205,7 @@ const Pairs = {
     this.rows = rows;
     const h = !show || (!this.list.length && !l) ? '' : `<div class="pr-h"><b>I tuoi mix</b>${this.list.length > mine.length || this.all ? `<button data-pr="all" aria-pressed="${this.all}">${this.all ? (t ? 'Solo questo brano' : '') : `Tutti <small>${this.list.length}</small>`}</button>` : ''}</div>`
       + (l ? `<div class="pr-last"><span title="Da ${escapeHtml(l.ta)} a ${escapeHtml(l.tb)}">L'ultimo: <b>${escapeHtml(l.ta)}</b> → <b>${escapeHtml(l.tb)}</b></span><button data-pr="yes">${l.old ? 'Aggiorna' : 'Ricorda'}</button></div>` : '')
-      + rows.map((m, i) => { const b = f(m.b), a = f(m.a), miss = !b || !a; return `<div class="sug pr-r${miss ? ' miss' : ''}" data-i="${i}"${b ? ` data-cov="${b.id}"` : ''} title="Da ${escapeHtml(m.ta)} a ${escapeHtml(m.tb)}">${b ? covHtml(b) : '<span class="cov"></span>'}<div class="t"><b>${escapeHtml(m.tb)}</b><span class="mdata">${miss ? 'Manca in libreria' : (this.all ? 'dopo ' + escapeHtml(m.ta) : this.say(m))}</span></div>${b && b.a ? keyChip(b.a.key.camelotNum, b.a.key.camelotLetter) : ''}<span class="qbs"><button class="qb" data-pr="go"${miss ? ' disabled' : ''} title="Rifallo: prepara il brano e lo fa partire nel punto giusto" aria-label="Rifallo">${AutomixUI.svg('M8 5.5v13l10-6.5z')}</button><button class="qb" data-pr="rm" title="Dimentica questo mix" aria-label="Dimentica questo mix">${AutomixUI.svg(X)}</button></span></div>`; }).join('')
+      + rows.map((m, i) => { const b = f(m.b), a = f(m.a), miss = !b || !a; return `<div class="sug pr-r${miss ? ' miss' : ''}" data-i="${i}"${b ? ` data-cov="${b.id}"` : ''} title="Da ${escapeHtml(m.ta)} a ${escapeHtml(m.tb)}">${b ? covHtml(b) : covHtml({})}<div class="t"><b>${escapeHtml(m.tb)}</b><span class="mdata">${miss ? 'Manca in libreria' : (this.all ? 'dopo ' + escapeHtml(m.ta) : this.say(m))}</span></div>${b && b.a ? keyChip(b.a.key.camelotNum, b.a.key.camelotLetter) : ''}<span class="qbs"><button class="qb" data-pr="go"${miss ? ' disabled' : ''} title="Rifallo: prepara il brano e lo fa partire nel punto giusto" aria-label="Rifallo">${AutomixUI.svg('M8 5.5v13l10-6.5z')}</button><button class="qb" data-pr="rm" title="Dimentica questo mix" aria-label="Dimentica questo mix">${AutomixUI.svg(X)}</button></span></div>`; }).join('')
       + (!rows.length && this.list.length && t ? '<p class="hint">Nessuno da questo brano.</p>' : '');
     if (this._h !== h) { this._h = h; el.innerHTML = h; AutomixUI.covers(el); }
   },

@@ -27,7 +27,7 @@ const mix = async () => {
     return { off: +off.toFixed(2), early, m, ka: m && +(D.A.beatOf(m.pa)).toFixed(3), kb: m && +(D.B.beatOf(m.pb)).toFixed(3), kia: m && +(D.A.beatOf(m.ia)).toFixed(1), hud: hud() };
   });
   ok(r.m && r.m.sync && near(r.ka - r.kb, r.off, 0.12) && near(r.ka, 96, 1.1) && near(r.kia, 104, 1.5) && near(r.m.beats, 16, 2), 'mix a mano riconosciuto: partenza, apertura, durata', r);
-  ok(!r.early && /^ask.*Ricorda/.test(r.hud), 'alla fine chiede se ricordarlo, non prima', r.hud); await shot('ricorda');
+  ok(!r.early && /^ask.*Ti è riuscito.*Ricorda/.test(r.hud), 'alla fine chiede se ricordarlo, non prima', r.hud); await shot('ricorda');
   await p.click('.pairhud .pr-go'); r = await p.evaluate(() => ({ n: P.list.length, last: !!P.last, hud: hud() })); ok(r.n === 1 && !r.last && !r.hud, 'un tocco e resta', r);
   // 2. la volta dopo: caricati i due brani lo ripropone, e rifacendolo parte sul beat
   r = await p.evaluate(async () => {
@@ -48,9 +48,9 @@ const mix = async () => {
   r = await p.evaluate(async () => {
     await start(84); await wait(() => /^ready/.test(hud()), 4000); document.querySelector('.pairhud .pr-go').click(); D.A.setLoop(4); await new Promise((r) => setTimeout(r, 400)); const loop = hud(); await new Promise((r) => setTimeout(r, 6500)); const still = !D.B.playing; D.A.exitLoop(); await wait(() => D.B.playing, 9000); await new Promise((r) => setTimeout(r, 600));
     const m = P.list[0], n = __dj.ctx.currentTime, err = D.A.beatOf(D.A.posAt(n)) - D.B.beatOf(D.B.posAt(n)) - D.A.beatOf(m.pa) + D.B.beatOf(m.pb);
-    await start(70); await wait(() => /^ready/.test(hud()), 4000); document.querySelector('.pairhud .pr-go').click(); document.querySelector('.pairhud .pr-no').click(); const no = hud(), arm = !!P.arm; await new Promise((r) => setTimeout(r, 400)); return { loop, still, err, no, arm, later: hud() };
+    await start(70); await wait(() => /^ready/.test(hud()), 4000); document.querySelector('.pairhud .pr-go').click(); document.querySelector('.pairhud .pr-no').click(); const no = hud(), arm = !!P.arm; P.go(P.list[0], D.A, D.B); await new Promise((r) => setTimeout(r, 200)); D.B.seek(20); await new Promise((r) => setTimeout(r, 300)); window.moved = !P.arm; await new Promise((r) => setTimeout(r, 400)); return { loop, still, err, no, arm, later: hud() };
   });
-  ok(/quando esci dal loop/.test(r.loop) && r.still && Math.abs(r.err) < 0.02, 'in loop aspetta e poi parte giusto', r); ok(!r.no && !r.arm && !r.later, 'annullata: non parte e non insiste');
+  ok(/quando esci dal loop/.test(r.loop) && r.still && Math.abs(r.err) < 0.02, 'in loop aspetta e poi parte giusto', r); ok(!r.no && !r.arm && !r.later && await p.evaluate(() => moved), 'annullata, o spostato il secondo: non parte e non insiste');
   ok(!errs.length, 'nessun errore', errs); await b.close();
 };
 const tab = async () => {
