@@ -277,6 +277,6 @@ const Requests = (() => {
     if (S) start();
     if (api() && shutting().length) shut();
   }
-  return { init, get state() { return { session: S, requests: reqs }; }, classify, matchScore, poll, onAir };
+  return { init, get state() { return { session: S, requests: reqs }; }, classify, matchScore, keys: (r) => [toks(r.title), toks(r.artist)], poll, onAir };
 })();
 queueMicrotask(() => { Requests.init(); if (window.__dj) window.__dj.Requests = Requests; });

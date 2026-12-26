@@ -17,7 +17,9 @@ const B2B = (() => {
   // codice scelto da chi crea la jam: lettere e numeri, da 4 a 12 (maiuscole e minuscole uguali)
   const cleanCode = (s) => String(s || '').toUpperCase().normalize('NFD').replace(/[^A-Z0-9]/g, '').slice(0, 12);
   const me = () => { const p = Profile.get(); return { name: p.name || 'DJ', photo: p.photo || '' }; };
-  const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/feat\.?|ft\.?/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+  const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/\b(feat|ft)\b\.?/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  // titolo e artista per riconoscere lo stesso brano sui due PC. "(Intro)" tra parentesi e basta: vale il titolo com'è scritto
+  const nameKey = (x) => (norm(x.title) || String(x.title || '').toLowerCase().trim()) + '|' + norm(x.artist);
 
   // ---------- tempo: ora "udibile" di un istante del contesto audio, in ms epoch ----------
   function epochOf(ct) {
@@ -256,21 +258,21 @@ const B2B = (() => {
   // brano della jam nella mia libreria?
   const libIdx = { sig: '', m: new Map() };
   function mine(it) {
-    const sg = lib.tracks.length; if (libIdx.sig !== sg) { libIdx.sig = sg; libIdx.m = new Map(); for (const t of lib.tracks) libIdx.m.set(norm(t.title) + '|' + norm(t.artist), t); }
-    const k = norm(it.title) + '|' + norm(it.artist); if (libIdx.m.has(k)) return libIdx.m.get(k);
-    if (window.__dj && __dj.Requests && __dj.Requests.matchScore) { let best = null, bs = 0; for (const t of lib.tracks) { const s = __dj.Requests.matchScore({ title: it.title, artist: it.artist }, t); if (s > bs) { bs = s; best = t; } } if (bs >= 0.8) return best; }
+    const sg = lib.tracks.length; if (libIdx.sig !== sg) { libIdx.sig = sg; libIdx.m = new Map(); for (const t of lib.tracks) libIdx.m.set(nameKey(t), t); }
+    const k = nameKey(it); if (libIdx.m.has(k)) return libIdx.m.get(k);
+    if (window.__dj && __dj.Requests && __dj.Requests.matchScore) { let best = null, bs = 0; const rk = __dj.Requests.keys(it); for (const t of lib.tracks) { const s = __dj.Requests.matchScore(it, t, rk); if (s > bs) { bs = s; best = t; } } best = bs >= 0.8 ? best : null; libIdx.m.set(k, best); return best; } // il conto su tutta la libreria si fa una volta per brano
     return null;
   }
   // quando un brano della jam va in onda (mio o del socio) per 20 s, diventa "suonato"
   const airSince = new Map();
   function autoPlayed() {
     const onAir = [];
-    for (const d of [decks.A, decks.B]) if (d.track && Remote.audible(d)) onAir.push(norm(d.track.title) + '|' + norm(d.track.artist));
-    for (const id of ['A', 'B']) { const r = remote[id]; if (r && r.play && r.air) onAir.push(norm(r.title) + '|' + norm(r.artist)); }
+    for (const d of [decks.A, decks.B]) if (d.track && Remote.audible(d)) onAir.push(nameKey(d.track));
+    for (const id of ['A', 'B']) { const r = remote[id]; if (r && r.play && r.air) onAir.push(nameKey(r)); }
     const T = Date.now();
     for (const it of jam) {
       if (it.played) continue;
-      const k = norm(it.title) + '|' + norm(it.artist);
+      const k = nameKey(it);
       if (onAir.includes(k)) { if (!airSince.has(it.j)) airSince.set(it.j, T); else if (T - airSince.get(it.j) > 20000) { airSince.delete(it.j); jamOp({ op: 'played', j: it.j }); } }
       else airSince.delete(it.j);
     }
