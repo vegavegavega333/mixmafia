@@ -370,7 +370,7 @@ const Midi = {
   },
   loadFree() {
     const A = Jam.deck('A'), B = Jam.deck('B'), t = lib.sel; if (!t) return toast('Seleziona un brano in libreria');
-    const d = A.playing && B.playing ? null : A.playing ? B : B.playing ? A : !A.buffer ? A : !B.buffer ? B : Jam.deck((focusDeck || decks.A).id);
+    const d = A.playing && B.playing ? [A, B].find(x => Automix.swaps(x)) : A.playing ? B : B.playing ? A : !A.buffer ? A : !B.buffer ? B : Jam.deck((focusDeck || decks.A).id);
     if (d) d.load(t); else toast('I due deck stanno suonando: mettine uno in pausa per caricare');
   },
   list(k) {
