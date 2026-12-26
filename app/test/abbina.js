@@ -16,6 +16,20 @@ let bad = 0; const ok = (n, c, x = '') => { console.log(c ? 'OK' : 'NO', n, x); 
   ok('elenco degli abbinamenti', await p.evaluate(() => document.querySelectorAll('#mashList .sug').length > 0));
   ok('il filtro si chiama Vicini', await p.evaluate(() => /^Vicini/.test(document.querySelector('[data-mf="mashup"]').textContent) && !/mashup/i.test(document.querySelector('#tab-mashup').textContent)));
   await p.screenshot({ path: path.resolve(__dirname, 'abbina.png') });
+  // un brano compatibile trascinato (col mouse vero) su un deck si carica lì; su un deck in onda no
+  const drag = async (to) => {
+    await p.evaluate(() => document.querySelector('#mashList .sug').scrollIntoView({ block: 'center' }));
+    const at = (s) => p.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left + r.width / 3, r.top + r.height / 2]; }, s);
+    const a = await at('#mashList .sug'), z = await at(to), id = await p.evaluate(() => +document.querySelector('#mashList .sug').dataset.cov);
+    await p.mouse.move(...a); await p.mouse.down(); await p.mouse.move(a[0] - 30, a[1] - 30, { steps: 4 }); await p.mouse.move(...z, { steps: 8 }); for (let i = 1; i < 5; i++) { await sleep(100); await p.mouse.move(z[0] + i, z[1]); } // senza qualche passo fermo sul deck Chrome non manda il dragover
+    const lit = await p.evaluate((s) => document.querySelector(s).classList.contains('drag'), to); await p.mouse.up(); await sleep(1500); return { id, lit };
+  };
+  const on = () => p.evaluate(() => ['A', 'B'].map((k) => __dj.decks[k].track && __dj.decks[k].track.id));
+  await p.evaluate(() => { const d = __dj.decks.B; d.stop(); d.track = d.buffer = null; });
+  let g = await drag('#deckB'), now = await on(); await p.waitForFunction(() => __dj.decks.B.track, { timeout: 15000 }).catch(() => { }); now = await on();
+  ok('compatibile trascinato sul deck B', g.lit && now[1] === g.id, JSON.stringify({ g, now }));
+  const was = now[0]; g = await drag('#deckA'); now = await on();
+  ok('deck in onda protetto', g.lit && g.id !== was && now[0] === was && await p.evaluate(() => __dj.decks.A.playing), JSON.stringify({ g, now }));
   await p.click('[data-tab="connect"]'); await p.click('.cn-midi summary'); await sleep(300);
   ok('niente Mashup live nella Console', await p.evaluate(() => !document.querySelector('[data-ml="livemash"]')));
   // tasto Voce: spegne e riaccende la voce del deck che suona
