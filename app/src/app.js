@@ -3552,6 +3552,7 @@ const MixHud = {
 };
 // ======================= Impostazioni e personalizzazione =======================
 // Inserito dentro app.js (segnaposto /*__SETTINGS__*/): vede $, $$, FX, RANDOM_POOLS, WAVE_PAL, decks, Coach, SetMemory, DB, toast.
+// Una sfumatura dentro un pezzo nascosto non colora più nulla: ogni copia di un disegno porta la sua (vedi le tessere in Impostazioni).
 const LOGO_DEFS = (() => {
   const G = (id, a, b, c) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="55" y1="5" x2="95" y2="45"><stop offset="0" stop-color="${a}"/><stop offset=".5" stop-color="${b}"/><stop offset="1" stop-color="${c}"/></linearGradient>`;
   const MM = (y0 = 8, y1 = 42, w = 7) => `<path d="M8 ${y1}V${y0}L24 ${(y0 + y1) / 2 - 1}L40 ${y0}V${y1}M110 ${y1}V${y0}L126 ${(y0 + y1) / 2 - 1}L142 ${y0}V${y1}" fill="none" stroke="#fff" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -3699,7 +3700,7 @@ const Settings = {
       h += this.row('Righe della libreria', this.seg('density', [['comfort', 'Comoda'], ['compact', 'Fitta']]));
       h += this.row('Animazioni', this.seg('motion', [['full', 'Complete'], ['reduced', 'Ridotte']]), 'Ridotte sui PC lenti');
     } else if (this.sec === 'logo') {
-      h += `<h3>Logo</h3><div class="st-sub">Simbolo a sinistra</div><div class="st-logos">${LOGO_DEFS.map(l => `<button class="st-logo ${s.logo === l.id ? 'on' : ''}" data-logo="${l.id}">${l.svg}<span>${l.name}</span></button>`).join('')}</div>`;
+      h += `<h3>Logo</h3><div class="st-sub">Simbolo a sinistra</div><div class="st-logos">${LOGO_DEFS.map(l => `<button class="st-logo ${s.logo === l.id ? 'on' : ''}" data-logo="${l.id}">${l.svg.replace(/(id="|url\(#)(g\w+)/g, '$1$2-st')}<span>${l.name}</span></button>`).join('')}</div>`;
       h += `<div class="st-sub">Scritta al centro</div><div class="st-words">${WORDMARKS.map(w => `<button class="st-word ${s.word === w.id ? 'on' : ''}" data-word="${w.id}"><span class="brandname-demo wm-${w.id}">${w.text}</span><small>${w.name}</small></button>`).join('')}</div>`;
     } else if (this.sec === 'fx') {
       h += `<h3>Switch</h3>`;

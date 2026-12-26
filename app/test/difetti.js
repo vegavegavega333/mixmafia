@@ -109,5 +109,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   r = await p.evaluate(async () => { const F = __dj.FileCheck, t = __dj.lib.tracks.find((x) => x.a), o = F.piece; F.data = {}; F.piece = async () => { throw new DOMException('via', 'NotReadableError'); }; F.win = {}; F.paint = () => { }; await F.run(F.win); F.win = null; F.piece = o; delete F.data.v; return Object.keys(F.data).length; });
   ok('Controlla i file: se il file non si legge non lo segna', r === 0, r);
 
+  // 15. disegni sfumati: ognuno con la sua sfumatura dentro, altrimenti spariscono quando l'altra copia è nascosta (il logo sul telefono)
+  r = await p.evaluate(async () => {
+    const D = __dj, out = [], look = (sel) => { for (const e of document.querySelectorAll(sel + ' svg [stroke^="url(#"],' + sel + ' svg [fill^="url(#"]')) for (const a of ['stroke', 'fill']) { const m = /url\(#([^)]+)/.exec(e.getAttribute(a) || ''); if (m && e.closest('svg') !== document.getElementById(m[1])?.closest('svg')) out.push(m[1]); } return document.querySelectorAll(sel + ' svg').length; };
+    D.Settings.open('logo'); document.querySelector('#settings [data-sec=logo]')?.click(); const n = look('.st-logos'); D.Settings.close?.(); D.Smart.open(); const m = look('.sm header'); document.querySelector('.sm .xclose')?.click(); return { n, m, out };
+  });
+  ok('logo e asterisco: la sfumatura è dentro ogni disegno', r.n === 6 && r.m >= 1 && !r.out.length, r);
+
   console.log('ERRS', JSON.stringify(errs)); if (errs.length) bad++; await b.close(); console.log('bad', bad); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
