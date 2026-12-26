@@ -167,6 +167,7 @@ this.btn.title = 'Apri il menu'; this.btn.setAttribute('aria-label', 'Apri il me
     if (!this.mateBtn) {
       const b = this.mateBtn = document.createElement('button'); b.id = 'phMate'; b.onclick = () => this.pair(!this.mate); $('.app').append(b);
       for (const id of ['C', 'D']) this.guest(decks[id]);
+      const x = $('#xfaderJ'); this.drag(x.parentNode, x, (s, dx, dy, r) => { x.value = clamp(s.v + dx / Math.max(60, r.width - 20), 0, 1); x.oninput(); });
       // mentre si guardano i suoi deck, in libreria i tasti A e B diventano C e D
       $('#libBody').addEventListener('click', (e) => {
         const x = this.mate && e.target.closest('[data-act=A],[data-act=B]'); if (!x) return; e.stopPropagation();
@@ -184,7 +185,7 @@ this.btn.title = 'Apri il menu'; this.btn.setAttribute('aria-label', 'Apri il me
     this.free[d.id] = () => el.classList.toggle('ph-free', free()); this.free[d.id](); this.pitch(d); this.strip1($(`.ch[data-ch=${d.id}]`));
   },
   pair(v, still) {
-    this.mate = v; document.documentElement.classList.toggle('ph-mate', v); this.face();
+    this.mate = v; document.documentElement.classList.toggle('ph-mate', v); if (Jam.bank !== v) Jam.sel(v); if (Jam.bank !== v) return this.pair(Jam.bank, true); this.face(); // il socio può non volere
     if (this.view === 'mix' && !still && !Motion.still) this.enter('mix');
     requestAnimationFrame(() => { for (const d of Object.values(decks)) d.renderOverview(); });
   },
