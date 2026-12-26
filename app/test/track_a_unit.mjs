@@ -92,6 +92,7 @@ function makeB2BRig() {
       },
     },
     Profile: { get: () => ({ name: 'DJ1', photo: '' }), avatar: () => '<i/>' },
+    Friends: { handle: '', jamBtn: () => '' },
     Deck: { prototype: { sync() {} } },
     decks: { A: { track: null }, B: { track: null } },
     lib: { tracks: [], sel: null },

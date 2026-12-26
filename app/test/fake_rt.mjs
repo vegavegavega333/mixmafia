@@ -14,6 +14,8 @@ const files = {
 };
 const srv = http.createServer((q, r) => {
   if (q.url.startsWith('/ctl?')) { ctl(new URL(q.url, 'http://x').searchParams); return r.end('ok'); }
+  // il server che avvisa un'app dall'esterno (funzione "friends"), come l'indirizzo vero /realtime/v1/api/broadcast
+  if (q.method === 'POST' && q.url === '/broadcast') { let b = ''; q.on('data', (c) => { b += c; }); q.on('end', () => { for (const m of JSON.parse(b).messages) for (const [w] of topics.get('realtime:' + m.topic) || []) out(w, { topic: 'realtime:' + m.topic, event: 'broadcast', payload: { type: 'broadcast', event: m.event, payload: m.payload } }); r.end('ok'); }); return; }
   const u = q.url.split('?')[0].split('#')[0];
   const f = files[u] || (u.startsWith('/fonts/') || u.startsWith('/icons/') ? 'site/public' + u : null);
   if (!f) { r.writeHead(404); return r.end('no'); }

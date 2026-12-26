@@ -3949,6 +3949,7 @@ const Settings = {
       const L = window.MixMafiaLicense;
       h += `<h3>Account</h3>${this.profHtml()}<div class="st-rows">`;
       if (L && !L.linked) h += this.row('Accesso', `<button data-pf="link">Collega account</button>`, 'Così il profilo ti segue su ogni computer');
+      if (Friends.me) h += this.row('Nome utente', `<button class="fr-hand" data-frcopy title="Copia">${escapeHtml(Friends.me.name)}<i>#${Friends.me.no}</i>${Friends.I.copy}</button>`, 'Dallo agli amici per farti trovare');
       h += this.row('Piano', `<span class="st-plan ${st.tier === 'free' ? '' : 'pro'}">${st.tier === 'free' ? 'Free' : 'Pro'}${st.license && st.license.until ? ' · fino al ' + new Date(st.license.until * 1000).toLocaleDateString('it-IT') : ''}</span>${L && L.linked ? '<button class="ghost" data-pf="bill">Fatturazione</button>' : ''}`);
       h += this.row('Codice', `<div class="st-code"><input id="stCode" placeholder="Inserisci codice" autocomplete="off" spellcheck="false" maxlength="40"><button class="primary" id="stCodeGo">Attiva</button></div><div class="st-msg" id="stCodeMsg"></div>`, 'Hai ricevuto un codice? Attiva qui il Pro');
       if (VoteSync.lic) h += this.row('Copia dei voti', `<label class="toggle"><input type="checkbox" id="stVoteOn" ${VoteSync.on ? 'checked' : ''}><span class="sw"></span><span id="stVotes">${VoteSync.text()}</span></label>`, 'Il tuo stile su ogni computer, e ci aiuta a migliorare gli switch. Spenta, la copia si cancella');
@@ -4777,7 +4778,7 @@ function init() {
   $('#amSwitch').innerHTML = '<option value="random">Casuale</option><option value="auto">Scelto dall\'Automix</option>' + FX.map(f => `<option value="${f.id}">${f.name}</option>`).join('');
   $('#amSwitch').onchange = () => { Automix.replan(true); Automix.status(); };
   // viste
-  $$('#viewSeg button').forEach(b => b.onclick = () => { document.body.classList.toggle('browse', b.dataset.view === 'browse'); $$('#viewSeg button').forEach(x => x.classList.toggle('on', x === b)); setTimeout(() => { for (const d of Jam.decks()) d.renderOverview(); }, 50); });
+  $$('#viewSeg button').forEach(b => b.onclick = () => { document.body.classList.toggle('browse', b.dataset.view !== 'mix'); $$('#viewSeg button').forEach(x => x.classList.toggle('on', x === b)); Friends.show(b.dataset.view === 'friends'); setTimeout(() => { for (const d of Jam.decks()) d.renderOverview(); }, 50); });
   Playlists.bind();
   $('#rbImport').onclick = () => $('#rbInput').click();
   $('#rbInput').onchange = async (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) await DJImport.importFiles(fs); };

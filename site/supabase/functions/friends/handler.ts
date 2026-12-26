@@ -1,0 +1,171 @@
+// @ts-nocheck  (logica condivisa con le prove Node, tipi lasciati larghi)
+// POST .../functions/v1/friends — sezione Amici. Serve sempre il token dispositivo "mmd_..." di un account collegato.
+//  {action:"sync"}                         il mio nome e numero, amici, richieste ricevute e mandate
+//  {action:"ask", handle:"Vega#4821"}      chiede l'amicizia (o l'accetta, se l'altro l'aveva già chiesta)
+//  {action:"reply", no, yes}               risponde a una richiesta ricevuta
+//  {action:"drop", no}                     toglie un amico (con la chat) o ritira una richiesta
+//  {action:"chat", no, before?}            40 messaggi, dal più vecchio al più nuovo
+//  {action:"send", no, kind, body, cid}    kind: text | track (solo la scheda, mai la canzone) | style ("Automix by…")
+//  {action:"unsend", no, id}               cancella un proprio messaggio
+//  {action:"read", no, id}                 letto fino a qui
+//  {action:"styles", no}                   gli "Automix by…" che mi ha mandato
+//  {action:"faces", nos:[...]}             foto
+// Gli altri si indicano sempre con il loro numero: l'id interno dell'account non esce mai. Ogni azione riguarda solo coppie in cui c'è chi chiede.
+export function makeHandler(deps: any) {
+const { db, userFromDevice, poke } = deps;
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, apikey, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Max-Age': '7200' };
+const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...CORS } });
+const no = (error: string, status = 400) => json({ error }, status);
+const MAX_BODY = 40_000, PAGE = 40, MAX_FRIENDS = 80, MAX_WAITING = 20, MAX_STYLE = 14_000;
+
+// freno per chi insiste, in memoria: quante volte al minuto la stessa persona può fare la stessa cosa
+const PER_MIN = { sync: 60, ask: 10, reply: 40, drop: 30, chat: 120, send: 60, unsend: 40, read: 120, styles: 60, faces: 60 }, hits = new Map();
+function tooFast(k: string, max: number) {
+  const now = Date.now(); if (hits.size > 5000) for (const [x, v] of hits) if (now - v.t > 60e3) hits.delete(x);
+  let v = hits.get(k); if (!v || now - v.t > 60e3) hits.set(k, v = { n: 0, t: now }); return ++v.n > max;
+}
+// via i caratteri invisibili, quelli che girano la scritta e le pile di accenti. Nei messaggi gli a capo restano
+const clean = (s: unknown, n: number, lines = false) => {
+  let t = String(s ?? '').slice(0, n * 2 + 200).replace(/\r\n?/g, '\n').replace(/[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').replace(/(\p{M}{3})\p{M}+/gu, '$1');
+  t = lines ? t.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\n{3,}/g, '\n\n') : t.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ');
+  return t.trim().slice(0, n);
+};
+const same = (s: unknown) => clean(s, 60).normalize('NFKD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').toLowerCase();
+const num = (v: unknown, lo: number, hi: number) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : 0);
+const nameOf = (p: any) => p?.dj_name || 'DJ';
+const must = (r: any) => { if (r.error) throw r.error; return r.data; };
+
+async function profile(id: string) {
+  const p = must(await db.from('mm_profiles').select('id,dj_name,friend_no,inbox').eq('id', id).maybeSingle());
+  return p || must(await db.from('mm_profiles').upsert({ id }).select('id,dj_name,friend_no,inbox').single());
+}
+const byNo = async (n: unknown) => (Number.isInteger(n) && n > 0 && n < 1e9 ? must(await db.from('mm_profiles').select('id,dj_name,friend_no,inbox').eq('friend_no', n).maybeSingle()) : null);
+const pairOf = async (x: string, y: string) => must(await db.from('mm_friends').select('*').in('a', [x, y]).in('b', [x, y]).maybeSingle());
+// l'amico con quel numero, solo se siamo davvero amici
+async function friend(me: string, n: unknown) { const p = await byNo(n), r = p && await pairOf(me, p.id); return r && r.state === 'ok' ? { p, r } : null; }
+const show = (m: any, me: string) => ({ id: m.id, me: m.by === me, kind: m.kind, body: m.body, at: Date.parse(m.created_at), cid: m.by === me ? m.cid : undefined });
+// ciò che si vede nell'elenco: poche parole, mai tutto il messaggio
+const brief = (m: any) => ({ by: m.by, kind: m.kind, at: m.created_at, text: m.kind === 'text' ? m.body.text.replace(/\s+/g, ' ').slice(0, 80) : m.kind === 'track' ? m.body.title.slice(0, 80) : '' });
+
+function body(kind: string, b: any) {
+  if (!b || typeof b !== 'object') return null;
+  if (kind === 'text') { const text = clean(b.text, 2000, true); return text ? { text } : null; }
+  if (kind === 'track') {
+    const title = clean(b.title, 200), k = typeof b.k === 'string' ? b.k.slice(0, 400) : ''; if (!title || !k) return null;
+    const cov = typeof b.cov === 'string' && b.cov.length < 14_000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(b.cov) ? b.cov : '';
+    return { k, title, artist: clean(b.artist, 200), bpm: num(b.bpm, 0, 400), key: /^(1[0-2]|[1-9])[AB]$/.test(b.key) ? b.key : '', dur: Math.round(num(b.dur, 0, 86400)), size: Math.round(num(b.size, 0, 4e9)), cov };
+  }
+  if (kind === 'style') { const s = b.style; return s && typeof s === 'object' && !Array.isArray(s) && JSON.stringify(s).length <= MAX_STYLE ? { style: s } : null; }
+  return null;
+}
+
+const acts = {
+  async sync(me) {
+    const P = await profile(me), rows = must(await db.from('mm_friends').select('*').or(`a.eq.${me},b.eq.${me}`)) || [];
+    const other = (r) => (r.a === me ? r.b : r.a), ids = [...new Set(rows.map(other))], who = new Map();
+    if (ids.length) for (const p of must(await db.from('mm_profiles').select('id,dj_name,friend_no,avatar_h').in('id', ids))) who.set(p.id, p);
+    const out = { me: { name: nameOf(P), no: P.friend_no }, inbox: P.inbox, friends: [], asks: [], sent: [] };
+    for (const r of rows) {
+      const p = who.get(other(r)); if (!p) continue; const v = { no: p.friend_no, name: nameOf(p) }, mine = r.a === me;
+      if (r.state === 'ok') { const l = r.last; out.friends.push({ ...v, face: p.avatar_h || '', room: r.room, host: mine, since: Date.parse(r.updated_at), fresh: !!l && l.by !== me && r.last_id > (mine ? r.read_a : r.read_b), last: l ? { me: l.by === me, kind: l.kind, text: l.text, at: Date.parse(l.at) } : null }); }
+      else if (mine) { if (!r.hid) out.sent.push(v); }          // rifiutata o no, chi ha chiesto vede "in attesa"
+      else if (r.state === 'ask') out.asks.push({ ...v, face: p.avatar_h || '', at: Date.parse(r.created_at) });
+    }
+    return json(out);
+  },
+  async ask(me, b) {
+    const m = /^(.{1,60})#\s*(\d{4,8})$/.exec(clean(b.handle, 80)); if (!m) return no('Scrivi nome e numero, così: Nome#1234');
+    const p = await byNo(+m[2]); if (!p || same(nameOf(p)) !== same(m[1])) return no('Nessuno con questo nome e numero', 404);
+    if (p.id === me) return no('Questo sei tu');
+    const done = (state) => { poke(p.inbox); return json({ ok: true, state, name: nameOf(p), no: p.friend_no }); };
+    for (let i = 0; i < 2; i++) {
+      const r = await pairOf(me, p.id), set = async (o) => must(await db.from('mm_friends').update({ ...o, updated_at: new Date().toISOString() }).eq('id', r.id));
+      if (r) {
+        if (r.state === 'ok') return json({ ok: true, state: 'ok', name: nameOf(p), no: p.friend_no });
+        if (r.a === me) { if (r.hid) await set({ hid: false }); return json({ ok: true, state: 'ask', name: nameOf(p), no: p.friend_no }); }   // già chiesta: nessun secondo avviso
+        if (r.state === 'no' && r.hid) { await set({ a: me, b: p.id, state: 'ask', hid: false }); return done('ask'); }                          // io l'avevo rifiutata, lui l'aveva ritirata: riparto da me
+        if (await full(me, p.id)) return no('Uno dei due ha già troppi amici', 409);
+        await set({ state: 'ok', hid: false }); return done('ok');
+      }
+      const wait = must(await db.from('mm_friends').select('id').eq('a', me).in('state', ['ask', 'no'])) || [];
+      if (wait.length >= MAX_WAITING) return no('Hai già tante richieste in attesa: ritirane qualcuna', 429);
+      const { error } = await db.from('mm_friends').insert({ a: me, b: p.id });
+      if (!error) return done('ask'); if (error.code !== '23505') throw error;   // chiesta da tutti e due nello stesso istante: si rilegge
+    }
+    return no('Riprova', 409);
+  },
+  async reply(me, b) {
+    const p = await byNo(b.no), r = p && await pairOf(me, p.id); if (!r || r.state !== 'ask' || r.b !== me) return no('Questa richiesta non c\'è più', 404);
+    if (b.yes && await full(me, p.id)) return no('Uno dei due ha già troppi amici', 409);
+    must(await db.from('mm_friends').update({ state: b.yes ? 'ok' : 'no', updated_at: new Date().toISOString() }).eq('id', r.id).eq('state', 'ask'));
+    if (b.yes) poke(p.inbox); return json({ ok: true });   // il rifiuto non si comunica
+  },
+  async drop(me, b) {
+    const p = await byNo(b.no), r = p && await pairOf(me, p.id); if (!r) return json({ ok: true });
+    if (r.state === 'no' && r.a === me) must(await db.from('mm_friends').update({ hid: true }).eq('id', r.id));   // ritirarla non dà il diritto di rimandarla
+    else if (r.state === 'ok' || (r.state === 'ask' && r.a === me)) { must(await db.from('mm_friends').delete().eq('id', r.id)); poke(p.inbox); }
+    return json({ ok: true });
+  },
+  async chat(me, b) {
+    const f = await friend(me, b.no); if (!f) return no('Non siete amici', 403);
+    let q = db.from('mm_friend_msgs').select('*').eq('pair', f.r.id); if (Number.isInteger(b.before)) q = q.lt('id', b.before);
+    const l = must(await q.order('id', { ascending: false }).limit(PAGE)) || [];
+    return json({ msgs: l.reverse().map((m) => show(m, me)), more: l.length === PAGE });
+  },
+  async send(me, b) {
+    const f = await friend(me, b.no); if (!f) return no('Non siete amici', 403);
+    const o = body(b.kind, b.body), cid = String(b.cid || ''); if (!o || !/^[\w-]{6,40}$/.test(cid)) return no('Messaggio non valido');
+    const row = { pair: f.r.id, by: me, kind: b.kind, body: o, cid }; let { data: m, error } = await db.from('mm_friend_msgs').insert(row).select('*').single();
+    if (error && error.code === '23505') m = must(await db.from('mm_friend_msgs').select('*').eq('pair', row.pair).eq('by', me).eq('cid', cid).maybeSingle()); else if (error) throw error;
+    must(await db.from('mm_friends').update({ last: brief(m), last_id: m.id }).eq('id', f.r.id).lt('last_id', m.id));   // un invio più vecchio arrivato dopo non copre il più nuovo
+    poke(f.p.inbox); return json({ msg: show(m, me) });
+  },
+  async unsend(me, b) {
+    const f = await friend(me, b.no); if (!f || !Number.isInteger(b.id)) return no('Messaggio non trovato', 404);
+    must(await db.from('mm_friend_msgs').delete().eq('id', b.id).eq('pair', f.r.id).eq('by', me));
+    if (f.r.last_id === b.id) { const [m] = must(await db.from('mm_friend_msgs').select('*').eq('pair', f.r.id).order('id', { ascending: false }).limit(1)) || []; must(await db.from('mm_friends').update({ last: m ? brief(m) : null, last_id: m ? m.id : 0 }).eq('id', f.r.id).eq('last_id', b.id)); }
+    poke(f.p.inbox); return json({ ok: true });
+  },
+  async read(me, b) {
+    const f = await friend(me, b.no); if (!f || !Number.isInteger(b.id)) return no('Non siete amici', 403);
+    const k = f.r.a === me ? 'read_a' : 'read_b', id = Math.min(b.id, f.r.last_id);
+    if (id > f.r[k]) must(await db.from('mm_friends').update({ [k]: id }).eq('id', f.r.id).lt(k, id)); return json({ ok: true });
+  },
+  async styles(me, b) {
+    const f = await friend(me, b.no); if (!f) return no('Non siete amici', 403);
+    const l = must(await db.from('mm_friend_msgs').select('*').eq('pair', f.r.id).eq('by', f.p.id).eq('kind', 'style').order('id', { ascending: false }).limit(12)) || [];
+    return json({ styles: l.map((m) => show(m, me)) });
+  },
+  async faces(me, b) {
+    const want = (Array.isArray(b.nos) ? b.nos : []).filter((n) => Number.isInteger(n)).slice(0, 12); if (!want.length) return json({ faces: [] });
+    const L = must(await db.from('mm_profiles').select('id,friend_no,avatar,avatar_h').in('friend_no', want)) || [], rows = must(await db.from('mm_friends').select('a,b,state').or(`a.eq.${me},b.eq.${me}`)) || [];
+    // la foto la vedono gli amici e chi ha ricevuto la richiesta, non chi l'ha solo mandata
+    const ok = new Set(rows.filter((r) => r.state === 'ok' || (r.state === 'ask' && r.b === me)).map((r) => (r.a === me ? r.b : r.a)));
+    return json({ faces: L.filter((p) => ok.has(p.id)).map((p) => ({ no: p.friend_no, h: p.avatar_h || '', photo: p.avatar || '' })) });
+  },
+};
+async function full(...ids: string[]) { for (const id of ids) if ((must(await db.from('mm_friends').select('id').or(`a.eq.${id},b.eq.${id}`).eq('state', 'ok')) || []).length >= MAX_FRIENDS) return true; return false; }
+
+async function readBody(req: Request, max: number): Promise<string | null> {
+  if (Number(req.headers.get('content-length') || 0) > max) return null;
+  if (!req.body) return '';
+  const rd = req.body.getReader(), dec = new TextDecoder(); let n = 0, s = '';
+  for (;;) {
+    const { done, value } = await rd.read(); if (done) return s + dec.decode();
+    n += value.length; if (n > max) { await rd.cancel().catch(() => {}); return null; }
+    s += dec.decode(value, { stream: true });
+  }
+}
+return async (req: Request) => {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+  if (req.method !== 'POST') return no('Metodo non valido', 405);
+  try {
+    const raw = await readBody(req, MAX_BODY); if (raw === null) return no('Messaggio troppo grande', 413);
+    let b: any; try { b = JSON.parse(raw); } catch { b = null; } if (!b || typeof b !== 'object') return no('Richiesta non valida');
+    const act = typeof b.action === 'string' && Object.hasOwn(acts, b.action) ? acts[b.action] : null; if (!act) return no('Azione non valida');
+    const u = await userFromDevice(req); if (!u) return no('Collega prima MixMafia al tuo account', 401);
+    if (tooFast(b.action + '|' + u.id, PER_MIN[b.action])) return no('Un attimo: troppe richieste insieme', 429);
+    return await act(u.id, b);
+  } catch (e) { console.error(e); return no('Errore del server', 500); }
+};
+}

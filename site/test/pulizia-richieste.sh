@@ -19,6 +19,11 @@ q -f schema.sql >/dev/null
 q -c 'grant all on all tables in schema public to service_role, anon, authenticated'
 for _ in 1 2; do sed '/create extension/d' migrations/20261224_permessi.sql | q >/dev/null; done
 for _ in 1 2; do sed '/create extension/d' pulizia-richieste.sql | q >/dev/null; done   # due volte: si può rieseguire
+q -c "insert into auth.users select gen_random_uuid() from generate_series(1,30)" -c "insert into mm_profiles(id,dj_name) select id,'Vecchio' from auth.users limit 10"
+q -c 'update mm_profiles set friend_no=null'   # come chi era iscritto prima dei numeri
+for _ in 1 2; do sed '/create extension/d' migrations/20261227_amici.sql | q >/dev/null; done
+NUM="$(q -c 'select md5(string_agg(friend_no::text,chr(44) order by id)) from mm_profiles')"
+sed '/create extension/d' migrations/20261227_amici.sql | q >/dev/null; NUM2="$(q -c 'select md5(string_agg(friend_no::text,chr(44) order by id)) from mm_profiles')"
 q <<'SQL'
 insert into auth.users values('00000000-0000-0000-0000-000000000001');
 insert into mm_req_sessions(code,user_id,dj_key_hash,expires_at,closed_at)
@@ -28,7 +33,23 @@ insert into mm_requests(session_id,title,name,norm_key,client_hash) select id,'B
 insert into mm_req_votes select id,client_hash from mm_requests;
 SQL
 bad=0; ok() { if [ "$2" = "$3" ]; then echo "OK   $1"; else echo "FAIL $1: '$2' invece di '$3'"; bad=1; fi; }
-ok "un lavoro programmato per tipo" "$(q -c 'select count(*) from cron.job')" 2
+ok "un lavoro programmato per tipo" "$(q -c 'select count(*) from cron.job')" 3
+ok "amici: chi era già iscritto ha un numero suo, di 4 cifre" "$(q -c 'select count(distinct friend_no) from mm_profiles where friend_no between 1000 and 9999')" 30
+ok "amici: rilanciando i numeri non cambiano" "$NUM2" "$NUM"
+q -c "insert into mm_profiles(id,avatar) values('00000000-0000-0000-0000-000000000001','foto')"
+ok "amici: chi si iscrive adesso lo riceve subito" "$(q -c "select friend_no between 1000 and 9999 and length(inbox)=32 and avatar_h=md5('foto') from mm_profiles where avatar='foto'")" t
+q -c "insert into auth.users select ('00000000-0000-0000-0001-'||lpad(g::text,12,'0'))::uuid from generate_series(1,9100) g" -c "insert into mm_profiles(id) select id from auth.users u where not exists(select 1 from mm_profiles p where p.id=u.id)" >/dev/null
+ok "amici: finiti quelli a 4 cifre si passa a 5" "$(q -c 'select count(*)=count(distinct friend_no) and max(friend_no) between 10000 and 99999 from mm_profiles')" t
+q -c "insert into mm_friends(a,b) select '00000000-0000-0000-0001-000000000001','00000000-0000-0000-0001-000000000002'"
+ok "amici: una coppia sola, da qualunque parte" "$(q -c "insert into mm_friends(a,b) values('00000000-0000-0000-0001-000000000002','00000000-0000-0000-0001-000000000001') on conflict do nothing returning 1")" ""
+q -c "insert into mm_friend_msgs(pair,by,kind,body,cid) select f.id,f.a,'text','{}','c'||g from mm_friends f, generate_series(1,1005) g" -c "$(q -c "select command from cron.job where jobname='mm-pulizia-amici'")" >/dev/null
+ok "amici: ogni chat tiene gli ultimi 1000 messaggi" "$(q -c "select count(*)||' '||min(id) from mm_friend_msgs")" "1000 6"
+q -c "update mm_friend_msgs set created_at=now()-interval '31 days' where id<=105" -c "update mm_friend_msgs set created_at=now()-interval '29 days' where id=106" -c "update mm_friends set last=jsonb_build_object('text','ciao','at',now()-interval '31 days')" -c "select mm_friends_cleanup()" >/dev/null
+ok "amici: dopo 30 giorni i messaggi si cancellano, prima no, e nemmeno il riassunto resta" "$(q -c "select count(*)||' '||min(id)||' '||(select count(*) from mm_friends where last is not null) from mm_friend_msgs")" "900 106 0"
+q -c "update mm_friends set last=jsonb_build_object('text','ciao','at',now())" -c "select mm_friends_cleanup()" >/dev/null; ok "amici: il riassunto recente resta" "$(q -c "select last->>'text' from mm_friends")" ciao
+ok "amici: il pubblico non può lanciare le funzioni" "$(q -c "select bool_or(has_function_privilege(r,f,'execute')) from unnest(array['anon','authenticated']) r, unnest(array['mm_new_no()','mm_friends_cleanup()']) f")" f
+q -c "delete from auth.users where id='00000000-0000-0000-0001-000000000002'"; ok "amici: cancellato un account spariscono amicizia e chat" "$(q -c 'select (select count(*) from mm_friends)+(select count(*) from mm_friend_msgs)')" 0
+q -c "delete from auth.users where id<>'00000000-0000-0000-0000-000000000001'"
 ok "tabelle senza permessi per chi non è il server" "$(q -c "select count(*) from pg_tables t, unnest(array['anon','authenticated']) r where schemaname='public' and has_table_privilege(r,'public.'||tablename,'select,insert,update,delete,truncate')")" 0
 ok "il server le usa ancora" "$(q -c "select bool_and(has_table_privilege('service_role','public.'||tablename,'select')) from pg_tables where schemaname='public'")" t
 q -c 'create table prova_futura(id int)'

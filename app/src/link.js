@@ -30,7 +30,7 @@
   // Rete caduta senza avviso (il Wi-Fi che cade, il router che riparte): il collegamento resta "aperto" ma muto. Con qualcuno in stanza
   // si chiede ogni 3 s e dopo 6 s senza risposta se ne apre un altro; da soli basta ogni 25 s.
   function pulse() {
-    const t = Date.now(), late = t - beatAt > 9000, busy = Array.from(chans).some((c) => c.peers.size); beatAt = t;
+    const t = Date.now(), late = t - beatAt > 9000, busy = Array.from(chans).some((c) => c.peers.size && !c.opts.calm); beatAt = t;
     if (heard < asked) {
       if (t - asked < 5500) return;
       if (!late) return renew();
@@ -75,6 +75,7 @@
   // ---------- stanza ----------
   // opts: { topic, role: 'host'|'guest'|'phone', meta, onMsg(ev, data, fromId), onPeers(list), onLink(state), p2p,
   //         bulk(data) = arrivi dal secondo canale diretto, quello dei file (B2B: C.bulk(id) lo dà per spedire),
+  //         calm: true = stanza in cui basta sapere chi c'è (amici): non fa controllare il server ogni 3 s,
   //         hold: true = chi esce dal server ma ha ancora il collegamento diretto aperto resta in stanza (telecomando) }
   function join(opts) {
     const me = opts.id || rid(10);
@@ -156,7 +157,7 @@
         if (x && via === 'direct') { if (x.mute) { x.mute = false; this._set(); } }
         // mi scrive dal server anche se il canale diretto risulta aperto: per lui è chiuso, rispondergli di lì sarebbe parlare al vuoto
         else if (x && !x.mute && env.ev !== '__sig' && this._open(env.from)) { this._probe(env.from, x); this._set(); }
-        if (env.ev === '__sig') return this._sig(env.from, env.p);
+        if (env.ev === '__sig') return opts.p2p === false ? undefined : this._sig(env.from, env.p);
         if (env.ev === '__ping') {
           const a = { t0: env.p.t0, t1: now() };
           if (via === 'direct' && x && x.dc) { try { x.dc.send(JSON.stringify({ ev: '__pong', p: a, from: me, to: env.from })); return; } catch (e) { } }
