@@ -594,6 +594,7 @@ const Hands = {
     document.addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input[type=search],input[type=text],input:not([type]),select,textarea')) return;
       const k = (e.key || '').toLowerCase();
+      const far = Jam.deck(focusDeck.id); if (far.remote) { const x = { l: 'loopoff', r: 'bpmback', k: 'keylock' }[k]; if (x) Jam.far(far, x); return; }
       if (k === 'l') this.loopOff(focusDeck.loop || !focusDeck.other.loop ? focusDeck : focusDeck.other); else if (k === 'r') this.bpmBack(focusDeck); else if (k === 'k') Keylock.toggle(focusDeck);
     });
   }
@@ -633,21 +634,21 @@ const FxPop = {
         el.addEventListener('click', (e) => { if (!down) { e.preventDefault(); e.stopPropagation(); } }, true); // il clic in ritardo del tocco che l'ha aperto non sceglie nulla
       }
       el.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') this.leave(); });
-      el.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (!b || !this.d) return; if (this.what === 'fx') Hands.setFx(this.d, +b.dataset.i); else Hands.setRoll(this.d, +b.dataset.i); if (Phone.on) this.close(); });
+      el.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (!b || !this.d) return; if (this.d.remote) Jam.pick(this.d, this.what, +b.dataset.i); else if (this.what === 'fx') Hands.setFx(this.d, +b.dataset.i); else Hands.setRoll(this.d, +b.dataset.i); if (Phone.on) this.close(); });
       el.addEventListener('change', (e) => { Hands.setMode(this.what === 'fx' ? 'auto' : 'safe', e.target.checked); this.open(this.d, this.what); });
       window.addEventListener('resize', () => this.close()); document.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.close(); });
     }
     if (this.d === d && this.what === what && !el.hidden && el._auto === (what === 'fx' ? Hands.auto : Hands.safe) && el._a === d.a) return this.sync(d);
-    this.d = d; this.what = what; const fx = what === 'fx', on = el._auto = fx ? Hands.auto : Hands.safe, song = SongFx.of(d); el._a = d.a;
+    this.d = d; this.what = what; const fx = what === 'fx', on = el._auto = fx ? Hands.auto : Hands.safe, song = d.remote ? null : SongFx.of(d); el._a = d.a;
     const best = !on || !song ? [] : fx ? SongFx.best(d) : [SongFx.rollBest(d)];
     const rows = (fx ? HAND_FX : HAND_ROLLS).map(([id, n], i) => `<button data-i="${i}"${best.includes(id) ? ' class="best" title="Adatto a questo momento del brano"' : ''}><i>✱</i><b>${n}</b></button>`).join('');
-    el.classList.toggle('two', fx); el.innerHTML = `<div class="fxpop-l">${rows}</div><label class="toggle"><input type="checkbox"${on ? ' checked' : ''}><span class="sw"></span><span>${fx ? 'Su misura per il brano' : 'Roll protetti'}</span></label>`;
+    el.classList.toggle('two', fx); el.innerHTML = `<div class="fxpop-l">${rows}</div>${d.remote ? '' : `<label class="toggle"><input type="checkbox"${on ? ' checked' : ''}><span class="sw"></span><span>${fx ? 'Su misura per il brano' : 'Roll protetti'}</span></label>`}`;
     el.style.setProperty('--dc', getComputedStyle(d.el).getPropertyValue('--dc')); el.hidden = false; this.sync(d);
     if (Phone.on) return Phone.list(el, d);
     const r = d.el.querySelector(fx ? '.fxcar' : '.rollcar').getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, up = r.bottom + 6 + h > innerHeight && r.top - 6 - h > 0;
     el.style.left = clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8) + 'px'; el.style.top = (up ? r.top - 6 - h : Math.min(r.bottom + 6, innerHeight - h - 8)) + 'px';
   },
-  sync(d) { if (!this.d || this.d !== d || this.el.hidden) return; const h = Hands.S[d.id], fx = this.what === 'fx', k = fx ? h.fx.sel : h.roll; this.el.querySelectorAll('[data-i]').forEach((b, i) => { b.classList.toggle('sel', i === k); b.classList.toggle('on', i === k && (fx ? h.fx.on : !!d._roll)); }); }
+  sync(d) { if (!this.d || this.d !== d || this.el.hidden) return; const h = Hands.S[d.id], fx = this.what === 'fx', k = fx ? h.fx.sel : h.roll; this.el.querySelectorAll('[data-i]').forEach((b, i) => { b.classList.toggle('sel', i === k); b.classList.toggle('on', i === k && (fx ? h.fx.on : d.remote ? h.rl : !!d._roll)); }); }
 };
 
 // ---- agganci al Deck e all'Automix ----
