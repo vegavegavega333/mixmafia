@@ -56,7 +56,7 @@ n*=smoothstep(.04,.3,d/q.x)*mix(1.,.38,clamp((d-q.x)/1.7,0.,1.))*l*(1.+s.z*.4)*s
 
   // vita di una vista: open(canvas, scheda, …) torna i comandi per la camera; each(vista) a ogni fotogramma, per le etichette
   open(cv, c, rays, hubs, { ripe = 1, each } = {}) {
-    const P = Soul.from(c, rays, false, true), B = this.body(P, hubs), me = this, still = Soul.still, W = { P, hubs, core: B.core, focus: -2, D0: 6, home: [0.12, 1, 0], alive: true, turned: false };
+    const P = Soul.from(c, rays, { open: true }), B = this.body(P, hubs), me = this, still = Soul.still, W = { P, hubs, core: B.core, focus: -2, D0: 6, home: [0.12, 1, 0], alive: true, turned: false };
     const cam = (W.cam = { yaw: 0.42, pitch: 0.1, D: 6, t: [0.12, 1, 0] }), to = (W.to = { yaw: 0.42, pitch: 0.1, D: 6, t: [0.12, 1, 0] }); let raf = 0, last = 0, prev = 0, spin = [0, 0], w = 1, h = 1, k = 1, gl = null, G = null, prog = null, U = null, VB = null;
     const init = () => {
       gl = cv.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'low-power' }); if (!gl) return false;

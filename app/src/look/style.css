@@ -1,5 +1,5 @@
 /* Automix Soul: cervellino accanto a "Mixa ora", elenco, scheda nella chat, finestra che la mostra tutta */
-.sty-em{flex:none;display:block;width:52px;height:52px;pointer-events:none}.sty-em.soulbar{width:42px;height:42px}.sty-em.big{width:100%;height:auto;max-width:340px;aspect-ratio:320/140}
+.sty-em{flex:none;display:block;width:52px;height:52px;pointer-events:none}.sty-em.soulbar{width:42px;height:42px}.sty-em.big{width:100%;height:auto;max-width:340px;aspect-ratio:320/170}
 .sty-f{flex:none;width:20px;height:20px;border-radius:50%;background:#20232b center/cover}
 .soul-in{position:fixed;inset:0;width:100%;height:100%;z-index:9990;pointer-events:none}
 #tab-automix #amBy{flex:none;width:46px;padding:0;display:grid;place-items:center;border-radius:12px;background:#0a0b0f;transition:background .2s,transform .12s var(--ease)}#tab-automix #amBy:hover{background:#171a21}#tab-automix #amBy.on{box-shadow:inset 0 0 0 1.5px var(--ok)}

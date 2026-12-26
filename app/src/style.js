@@ -161,7 +161,7 @@ const Styles = {
   },
 
   // ---------- la soul (soul.js) ----------
-  PX: { '': [52, 52], big: [320, 140], soulbar: [42, 42] }, _w: new Map(),
+  PX: { '': [52, 52], big: [320, 170], soulbar: [42, 42] }, _w: new Map(),
   // un canvas che prende vita con wake(), appena è nella pagina
   emblem(c, cls = '', ripe = 1) {
     const k = 's' + ++this._n; this._w.set(k, { c, R: c ? this.rays(c) : null, ripe, px: this.PX[cls] });
