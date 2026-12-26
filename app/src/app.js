@@ -1717,8 +1717,8 @@ function libFiltered() {
   if (view === 'A' || view === 'B') {
     const d = decks[view];
     if (d && d.track && d.track.a) {
-      // consigli per il prossimo brano: stesso punteggio della coda Automix (tempo che sale a piccoli passi, tonalità, energia)
-      const sc = new Map(arr.filter(t => t.a && t !== d.track).map(t => [t.id, Automix.pairScore(d.track, t, 0)]));
+      // in cima i mix che hai ricordato, poi i consigli per il prossimo brano: stesso punteggio della coda Automix (tempo che sale a piccoli passi, tonalità, energia)
+      const sc = new Map(arr.filter(t => t.a && t !== d.track).map(t => [t.id, Automix.pairScore(d.track, t, 0) + (Pairs.has(d.track, t) ? 1e6 : 0)]));
       arr = arr.filter(t => sc.has(t.id));
       if (!q && lib.sort.k === 'idx') return arr.sort((x, y) => sc.get(y.id) - sc.get(x.id));
     } else arr = [];
@@ -1857,6 +1857,7 @@ function markRow(tr) {
   tr.classList.toggle('playingA', !!(decks.A && decks.A.track && decks.A.track.id === id));
   tr.classList.toggle('playingB', !!(decks.B && decks.B.track && decks.B.track.id === id));
   tr.classList.toggle('sel', !!(lib.sel && lib.sel.id === id));
+  tr.classList.toggle('mate', !!Pairs.mates && Pairs.mate(byId(id)));
 }
 function renderLibraryMarks() { $$('#libBody tr.trk').forEach(markRow); }
 const _byIdMap = new Map();
@@ -3364,7 +3365,7 @@ function updateDeckLive(d) {
   const sl = Q.sl; if (!sl.matches(':active')) { const v = clamp((d.rate - 1) / d.range, -1, 1); if (+sl.value !== v) sl.value = v; }
   // overview: ridisegna solo quando cambia
   const cv = Q.ov, W = cv.width, H = cv.height;
-  const ok = `${Math.round(p / Math.max(dur, 1) * W)}|${d.loop ? d.loop.start + ':' + d.loop.end : ''}|${d.cue}|${d.hot.join()}|${W}|${d.overviewImg ? d.overviewImg._id || (d.overviewImg._id = Math.random()) : 0}`;
+  const ok = `${Math.round(p / Math.max(dur, 1) * W)}|${d.loop ? d.loop.start + ':' + d.loop.end : ''}|${d.cue}|${d.hot.join()}|${W}|${d.overviewImg ? d.overviewImg._id || (d.overviewImg._id = Math.random()) : 0}|${Pairs.key(d)}`;
   if (cv._k === ok) return; cv._k = ok;
   const g = cv._g || (cv._g = cv.getContext('2d'));
   g.clearRect(0, 0, W, H);
@@ -3375,6 +3376,7 @@ function updateDeckLive(d) {
     if (d.loop) { g.fillStyle = 'rgba(255,204,77,.25)'; g.fillRect(d.loop.start / dur * W, 0, Math.max(2, (d.loop.end - d.loop.start) / dur * W), H); }
     g.fillStyle = '#ffcc4d'; g.fillRect(d.cue / dur * W - 1, 0, 2, 8 * devicePixelRatio);
     d.hot.forEach((h, i) => { if (h != null) { g.fillStyle = HOT_COLORS[i]; g.fillRect(h / dur * W - 1, H - 8 * devicePixelRatio, 3, 8 * devicePixelRatio); } });
+    Pairs.over(d, g, W, H, dur);
     g.fillStyle = '#fff'; g.fillRect(x - 1, 0, 2, H);
   }
 }
@@ -3915,6 +3917,7 @@ function drawZoom(d, cv, sz) {
       g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(x, 0, Math.max(2, x2 - x), H);
       g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(x, 0, 1.5 * devicePixelRatio, H); g.font = `700 ${12.5 * devicePixelRatio}px ${WAVE_FONT}`; g.fillText('Mix', x + 5 * devicePixelRatio, H - 6 * devicePixelRatio);
     }
+    Pairs.draw(d, g, W, H, t0, pxPerSec);
   } else { g.fillStyle = '#848b9b'; g.font = `600 ${13 * devicePixelRatio}px ${WAVE_FONT}`; g.fillText('Analisi in corso…', 12, H / 2 + 4); }
   if (d.loop) { g.fillStyle = 'rgba(255,204,77,.18)'; g.fillRect((d.loop.start - t0) * pxPerSec, 0, (d.loop.end - d.loop.start) * pxPerSec, H); }
   const cx = (d.cue - t0) * pxPerSec; g.fillStyle = '#ffcc4d'; g.fillRect(cx - 1, 0, 2, H * 0.3);
@@ -4547,7 +4550,7 @@ function init() {
   Settings.init(); SetHistory.bind(); Usb.init(); Phones.init();
   { const q = $('#quantize'), setQ = (on) => { q.checked = on; q.classList.toggle('on', on); q.setAttribute('aria-pressed', on); localStorage.setItem('mmQuantize', on ? '1' : '0'); }; setQ(localStorage.getItem('mmQuantize') !== '0'); q.onclick = () => setQ(!q.checked); }
   $('#coachBtn').classList.toggle('on', Coach.on); $('#coachBtn').onclick = () => Coach.toggle();
-  OnTime.init(); Replay.init();
+  OnTime.init(); Replay.init(); Pairs.init();
   Tidy.init(); setTimeout(() => Phone.init()); // dopo Tidy.tabs
   document.addEventListener('keydown', (e) => {
     if (e.target.matches('input[type=search],input[type=text],input:not([type]),select,textarea')) return;
@@ -4599,7 +4602,7 @@ function init() {
       updateDeckLive(d);
       const id = 'wave' + d.id, cv = LE[id] || d.wave, sz = waveSz[id] || d.waveSz, cw = sz.w, ch = sz.h;
       // ridisegna la waveform solo se qualcosa è cambiato (posizione, tempo, loop, cue, dimensioni)
-      const key = d.buffer ? `${d.pos.toFixed(4)}|${d.rate}|${zoomSec}|${d.loop ? d.loop.start : ''}|${d.cue}|${d.hot.join()}|${cw}|${ch}|${d.a ? d.a.firstBeat + ':' + d.a.barOffset + ':' + d.a.phraseOffset : 0}|${d.track && d.track.bpmMult}|${Automix.on ? 1 : 0}|${Automix.plan ? Automix.plan.m + ':' + Automix.plan.L : ''}` : 'e' + cw;
+      const key = d.buffer ? `${d.pos.toFixed(4)}|${d.rate}|${zoomSec}|${d.loop ? d.loop.start : ''}|${d.cue}|${d.hot.join()}|${cw}|${ch}|${d.a ? d.a.firstBeat + ':' + d.a.barOffset + ':' + d.a.phraseOffset : 0}|${d.track && d.track.bpmMult}|${Automix.on ? 1 : 0}|${Automix.plan ? Automix.plan.m + ':' + Automix.plan.L : ''}|${Pairs.key(d)}` : 'e' + cw;
       if (cv._k !== key) { cv._k = key; drawZoom(d, cv, sz); }
     }
     Levels.tick(); Jam.draw();
@@ -4609,7 +4612,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Pairs, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; for (const x of [decks.A, decks.B]) x.el.classList.toggle('focus', x === d); }
