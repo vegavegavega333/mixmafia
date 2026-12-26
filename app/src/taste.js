@@ -26,6 +26,7 @@ const Taste = {
   },
   // quanto pesa un tipo: 1 = come sempre, sopra piace, sotto no. Un voto solo sposta poco, tanti d'accordo spostano molto, mai fino a zero
   w(st, diff, g) {
+    if (Styles.cur) return Styles.w(st, diff, g); // acceso l'Automix di un altro DJ
     if (!this.on || !Votes.from.size) return 1;
     const bk = SetMemory.bucket(diff), fam = Automix.family(g); let up = 0, dn = 0;
     for (const x of this.list()) if (x.st === st) { const q = (x.b === bk ? 1 : x.b ? 0.35 : 0.5) * (x.g && Automix.family(this.genre(x)) === fam ? 1 : 0.7); if (x.v > 0) up += q; else dn += q; }
@@ -37,7 +38,7 @@ const Taste = {
     const W = L.map((st) => this.w(st, diff, g) * (suit ? suit(st) : 1)); let r = Math.random() * W.reduce((s, x) => s + x, 0); for (let i = 0; i < L.length; i++) { r -= W[i]; if (r < 0) return L[i]; } return L[L.length - 1];
   },
   // i tipi che piacciono in questa situazione, tra quelli che a questa distanza di BPM suonano bene
-  liked(diff, g) { if (!this.on || !Votes.from.size) return []; const k = SetMemory.bucket(diff); return [...new Set([...RANDOM_POOLS[k], ...FAST_POOLS[k]])].filter((st) => this.w(st, diff, g) >= this.LIKED); },
+  liked(diff, g) { if (Styles.cur) return Styles.liked(diff, g); if (!this.on || !Votes.from.size) return []; const k = SetMemory.bucket(diff); return [...new Set([...RANDOM_POOLS[k], ...FAST_POOLS[k]])].filter((st) => this.w(st, diff, g) >= this.LIKED); },
   get n() { return this.list().length; },
   // da mostrare: i due tipi con più cuori che pollici giù (almeno due di scarto)
   top() { const S = {}; for (const x of this.list()) S[x.st] = (S[x.st] || 0) + x.v; return Object.entries(S).filter((x) => x[1] >= 2).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([k]) => STYLE_NAMES[k]); },

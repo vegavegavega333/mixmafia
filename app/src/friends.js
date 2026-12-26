@@ -170,7 +170,7 @@ const Friends = (() => {
       <form class="fr-add" hidden><input type="text" placeholder="Nome#1234" aria-label="Nome e numero dell'amico" maxlength="80" autocomplete="off" spellcheck="false"><button class="fr-ic" title="Manda la richiesta" aria-label="Manda la richiesta">${I.send}</button><p class="fr-err" role="status"></p></form>
       <div class="fr-rows"></div></aside>
       <section class="panel fr-chat"><header class="fr-top"></header><div class="fr-msgs" tabindex="-1"></div><div class="fr-pick" hidden><input type="search" placeholder="Quale brano?" aria-label="Cerca un brano da mandare"><div class="fr-found"></div></div>
-      <form class="fr-say" hidden><button type="button" class="fr-ic" data-f="pick" title="Manda un brano" aria-label="Manda un brano" aria-expanded="false">${I.note}</button><textarea rows="1" maxlength="2000" placeholder="Scrivi" aria-label="Messaggio"></textarea><button class="fr-ic fr-go" title="Invia" aria-label="Invia">${I.send}</button></form></section>
+      <form class="fr-say" hidden><button type="button" class="fr-ic" data-f="pick" title="Manda un brano" aria-label="Manda un brano" aria-expanded="false">${I.note}</button>${typeof Styles !== 'undefined' ? `<button type="button" class="fr-ic" data-f="style" title="Manda il tuo Automix" aria-label="Manda il tuo Automix">${I.star}</button>` : ''}<textarea rows="1" maxlength="2000" placeholder="Scrivi" aria-label="Messaggio"></textarea><button class="fr-ic fr-go" title="Invia" aria-label="Invia">${I.send}</button></form></section>
       <aside class="panel fr-prof"></aside>`;
     $('.bottom').append(root);
     root.addEventListener('click', click);
@@ -202,6 +202,7 @@ const Friends = (() => {
     if (a === 'copy') copy(); else if (a === 'login') lic().link(); else if (a === 'retry') sync(); else if (a === 'add') adding(!wantAdd);
     else if (a === 'open') open(no); else if (a === 'yes' || a === 'no') reply(no, a === 'yes'); else if (a === 'unask') drop(no); else if (a === 'play') play(no); else if (a === 'back') { sel = 0; phoneList(); paint(); }
     else if (a === 'drop') sure(b, 'Clicca di nuovo per togliere', () => drop(no)); else if (a === 'pick') picking(q('.fr-pick').hidden);
+    else if (a === 'style') { const c = Styles.mine(); if (c) send(sel, 'style', { style: c }); else Styles.ask(Styles.need()); }
     else if (a === 'pk') { picking(false); sendTrack(sel, byId(b.dataset.cov)); }
     else {
       const w = b.closest('.fr-m'), m = w && chat(sel).msgs.find((x) => key(x) === w.dataset.k); if (!m) return;

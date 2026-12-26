@@ -33,7 +33,7 @@ const AutomixUI = {
   // solo ciò che non è di partenza; se è tutto di partenza, "Automatico"
   sum() {
     const t = (id) => { const s = $(id), o = s.selectedOptions[0], d = [...s.options].find((x) => x.defaultSelected) || s.options[0]; return !o || o === d ? '' : o.text; }, len = t('#amLen'), pace = t('#amPace');
-    const L = [$('#amAuto').checked ? '' : 'Parziale', len, pace && 'Ritmo ' + pace.toLowerCase(), t('#amEnergy'), t('#amPoint'), t('#amSwitch')].filter(Boolean), s = L.join(', ') || 'Automatico', e = $('#amSum');
+    const L = [$('#amAuto').checked ? '' : 'Parziale', len, pace && 'Ritmo ' + pace.toLowerCase(), t('#amEnergy'), t('#amPoint'), t('#amSwitch'), Styles.cur && !Styles.trial ? 'by ' + Styles.cur.by : ''].filter(Boolean), s = L.join(', ') || 'Automatico', e = $('#amSum');
     if (e.textContent !== s) { e.textContent = s; e.title = s; } e.classList.toggle('set', !!L.length);
   },
   // chiama paint ogni volta che il valore cambia, anche quando lo scrive il codice

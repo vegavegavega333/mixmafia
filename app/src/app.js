@@ -2129,7 +2129,7 @@ const Automix = {
     const short = o.bl && o.bl * 16 < 8.5 ? 24 : 16; // sopra i 113 BPM 16 beat passano in un attimo: 24, circa 10 secondi
     if (o.diff > 0.1) return short;
     const mine = SetMemory.len(); // 64 beat insieme solo in house e techno: con rap e reggaeton diventa confusione
-    let K = mine ? Math.min(mine, o.pace === 'club' ? 64 : 32) : o.pace === 'club' && o.keyS >= 0.8 ? 64 : 32;
+    let K = mine ? Math.min(mine, o.pace === 'club' || (Styles.cur && o.genre === 'club') ? 64 : 32) : o.pace === 'club' && o.keyS >= 0.8 ? 64 : 32;
     if (o.keyS < 0.4) K = Math.min(K, short);
     // intro corta: da 8 beat in su si ripete in loop fino ad arrivare a 32, più corta di così ci si ferma a 16
     if (o.intro < K) K = o.intro >= 32 ? Math.floor(o.intro / 16) * 16 : o.intro >= 8 ? Math.min(K, 32) : Math.min(K, short);
@@ -2563,6 +2563,7 @@ const Automix = {
     if (yes && Settings.fxEnabled(yes) && (!STEM_STYLES.includes(yes) || Stems.ok)) return yes;
     const fast = ctx2 && ctx2.pace === 'fast', clash = ctx2 && ctx2.keyS < 0.4 && diff <= 0.08;
     const suit = (x) => this.fresh(x) * this.fit(x, ctx2 && ctx2.tr), usable = (x) => (!STEM_STYLES.includes(x) || (Stems.ok && diff <= 0.1)) && Settings.fxEnabled(x) && (!clash || CUT_STYLES.includes(x)), genre = ctx2 && ctx2.genre;
+    if (Styles.cur) { const x = Styles.choose(diff, genre, fast, (s) => s !== this.lastStyle && !no.has(s) && usable(s), suit); if (x) return x; }
     if (sel === 'auto') {
       const rule = diff <= 0.08 && !clash ? (fast ? (oBreak ? 'bassswap' : 'looproll') : oBreak ? 'breakdown' : iFull ? 'xfilter' : 'bassswap') : fast ? (diff <= 0.2 ? 'echo' : 'silence') : diff <= 0.2 ? 'looproll' : 'brake';
       // conosciuti i due brani nel punto dello switch, vince il tipo più adatto a loro; la regola di sempre parte avvantaggiata
@@ -2697,7 +2698,7 @@ const Automix = {
     const Lsel = this.L, first = clampB(b.mixIn);
     // questo passaggio ha un cuore: stessa durata e stesso punto dell'altra volta, se griglia e ingresso sono gli stessi
     const H = vote.how, again = H && H.style === style && H.ent === ent && !!H.far === !!far && Votes.same(H.gO, a) && Votes.same(H.gI, b) ? H : null;
-    let L = Lsel === 'auto' && again ? again.L : Lsel === 'auto' ? this.autoLen({ keyS: kr.s, diff, pace, intro: drop - first, bl: b.beatLen }) : far ? Math.min(Lsel, 16) : Lsel;
+    let L = Lsel === 'auto' && again ? again.L : Lsel === 'auto' ? this.autoLen({ keyS: kr.s, diff, pace, genre, intro: drop - first, bl: b.beatLen }) : far ? Math.min(Lsel, 16) : Lsel;
     if (mode === 'now') L = Math.min(L, 32);
     const short = far || again ? null : this.lastBeats(O, { L, R, rO, bl: b.beatLen, curBeat, endBeat, sel, style }); if (short) { L = short.L; R = short.R; }
     if (inBeat != null) {
@@ -2729,7 +2730,7 @@ const Automix = {
       // il brano deve farsi sentire: dopo il drop (almeno 8 battute oltre l'intro), almeno 64 beat e almeno 1'20" DA QUANDO È ENTRATO
       // (prima si contava dall'inizio del file: un brano entrato sul drop restava in onda anche solo 1'). Set veloci veri: 1'20"-2'30" a brano.
       const from = O._amFrom != null ? O._amFrom : 0;
-      const floor = pace === 'club' ? Math.max(a.introEnd + 64, from + 128, from + Math.ceil(150 / a.beatLen)) : Math.max(from + 64, from + Math.ceil(55 / a.beatLen));
+      const stay = Styles.stay(), floor = stay ? Math.max(from + 48, from + Math.ceil(stay[0] / a.beatLen)) : pace === 'club' ? Math.max(a.introEnd + 64, from + 128, from + Math.ceil(150 / a.beatLen)) : Math.max(from + 64, from + Math.ceil(55 / a.beatLen));
       const cap = Math.max(curBeat + R + 4, Math.min(a.nBeats * 0.8, a.lastSoundBeat - Math.max(hook ? 0 : 32, room)));
       minStart = Math.max(minStart, Math.min(floor, cap));
     }
@@ -2767,7 +2768,8 @@ const Automix = {
       }
       // set veloce: drop, ritornello, poi via mentre parte la strofa dopo. Mai oltre la fine del secondo ritornello né oltre 1'40" da quando è entrato
       last = minStart + 160;
-      if (pace === 'fast') { const from = O._amFrom != null ? O._amFrom : 0, ch = (a.sec || []).filter(x => x.from === 'ritornello' && x.to !== 'ritornello' && x.beat > from + 16); last = Math.max(minStart, Math.min(from + Math.ceil(100 / a.beatLen), ch[1] ? ch[1].beat : Infinity)); }
+      const stay = Styles.stay(); if (stay) last = Math.max(minStart, (O._amFrom || 0) + Math.ceil(stay[1] / a.beatLen));
+      else if (pace === 'fast') { const from = O._amFrom != null ? O._amFrom : 0, ch = (a.sec || []).filter(x => x.from === 'ritornello' && x.to !== 'ritornello' && x.beat > from + 16); last = Math.max(minStart, Math.min(from + Math.ceil(100 / a.beatLen), ch[1] ? ch[1].beat : Infinity)); }
       const part = mode === 'smart' || mode === 'chorus' ? this.partExit(a, minStart, Math.min(endBeat - room, last), mode === 'chorus') : null;
       if (part) { m = part.m; where = part.where; }
       else if (mode === 'smart') {
@@ -2794,7 +2796,7 @@ const Automix = {
       }
       if (m < minStart) m = ceil16(minStart);
       // set veloce: senza un cambio di parte adatto si esce comunque a fine frase entro lo stesso limite
-      if (pace === 'fast') {
+      if (pace === 'fast' || stay) {
         const capB = Math.max(last, ceil16(minStart));
         if (m > capB && ceil16(minStart) <= capB) { const p = this.partExit(a, minStart, capB); m = p ? p.m : Math.max(ceil16(minStart), Math.min(nextPhrase, floor16(capB))); where = (p ? p.where : 'fine frase') + ' · set veloce'; }
       }
@@ -3634,15 +3636,18 @@ const SetMemory = {
   reset() { this.data = { n: 0, near: {}, mid: {}, far: {}, beats: [], log: [] }; this.save(); toast('Stile dimenticato'); },
   // lunghezza tipica dei tuoi mix, in beat (16, 32 o 64), da usare negli switch dell'Automix. I mix sotto gli 8 beat
   // sono tagli o prove dei pulsanti effetto e non contano. Servono almeno 3 mix.
-  len() {
-    if (!this.on) return 0;
+  // mine: i miei, anche con lo stile spento o con quello di un altro acceso (style.js)
+  len(mine) {
+    if (!mine && Styles.cur) return Styles.cur.len;
+    if (!mine && !this.on) return 0;
     const b = (this.data.beats || []).filter(x => x >= 8).sort((x, y) => x - y); if (b.length < 3) return 0;
     const m = b[b.length >> 1]; return m >= 48 ? 64 : m >= 20 ? 32 : 16;
   },
   // la "mano" di Vega, ricavata dai suoi mix registrati nei dettagli: in che punto del passaggio (0-1) il nuovo si sente a metà
   // volume, quando i bassi cambiano di mano e quando il vecchio comincia a uscire. Mediana sugli ultimi mix lunghi; null se pochi.
-  hand() {
-    if (!this.on) return null;
+  hand(mine) {
+    if (!mine && Styles.cur) return Styles.cur.hand;
+    if (!mine && !this.on) return null;
     const L = (this.data.log || []).filter(m => m.beats >= 12 && m.ev && m.ev.length >= 3); if (L.length < 3) return null;
     if (this._hand && this._handN === this.data.n) return this._hand;
     const cx = (v) => v <= 0.5 ? 1 : Math.cos((v - 0.5) * Math.PI), xg = (e, out) => { const f = out ? e.out : e.in; return f[4] * f[4] * cx(out ? e.x : 1 - e.x); };
@@ -3712,7 +3717,7 @@ const SetMemory = {
   },
   // stile preferito per questa distanza di BPM (pesato sulle volte che l'hai usato)
   pick(diff, avoid) {
-    if (!this.on) return null;
+    if (!this.on || Styles.cur) return null;
     const m = this.data[this.bucket(diff)] || {}; let tot = 0; let ent = Object.entries(m).filter(([k]) => fxById(k)); if (ent.length > 1) ent = ent.filter(([k]) => k !== avoid);
     for (const [, n] of ent) tot += n;
     if (tot < 2) return null;
@@ -3721,7 +3726,7 @@ const SetMemory = {
   },
   sum() { const m = this.data.n, v = Taste.n; return [m && m + ' mix', v && (v === 1 ? '1 voto' : v + ' voti')].filter(Boolean).join(' · '); },
   render() {
-    const el = $('#amLearnInfo'); if (!el) return;
+    Styles.paint(); const el = $('#amLearnInfo'); if (!el) return;
     const all = {}; for (const bk of ['near', 'mid', 'far']) for (const [k, n] of Object.entries(this.data[bk] || {})) all[k] = (all[k] || 0) + n;
     const top = Object.entries(all).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([k]) => STYLE_NAMES[k]).join(', ');
     const liked = Taste.top(); el.textContent = this.sum() ? [this.sum(), liked.length ? liked.join(', ') : top].filter(Boolean).join(' · ') : 'Vota o mixa a mano: imparo da te';
@@ -4809,7 +4814,7 @@ function init() {
   Settings.init(); SetHistory.bind(); Usb.init(); Phones.init();
   { const q = $('#quantize'), setQ = (on) => { q.checked = on; q.classList.toggle('on', on); q.setAttribute('aria-pressed', on); localStorage.setItem('mmQuantize', on ? '1' : '0'); }; setQ(localStorage.getItem('mmQuantize') !== '0'); q.onclick = () => setQ(!q.checked); }
   $('#coachBtn').classList.toggle('on', Coach.on); $('#coachBtn').onclick = () => Coach.toggle();
-  OnTime.init(); Replay.init(); Pairs.init();
+  OnTime.init(); Replay.init(); Pairs.init(); Styles.init();
   Tidy.init(); setTimeout(() => Phone.init()); // dopo Tidy.tabs
   document.addEventListener('keydown', (e) => {
     if (e.target.matches('input[type=search],input[type=text],input:not([type]),select,textarea')) return;
@@ -4873,7 +4878,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { Pairs, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Styles, Pairs, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; const s = Jam.deck(d.id); for (const x of Object.values(decks)) x.el.classList.toggle('focus', x === s); }

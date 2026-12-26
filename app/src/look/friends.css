@@ -56,7 +56,7 @@ button.fr-r:hover{background:rgba(255,255,255,.04)}.fr-r.on,button.fr-r.on:hover
 .fr-ac{display:flex;gap:6px}.fr-ld{width:34px;height:34px;padding:0;border:0;border-radius:50%;background:none;box-shadow:inset 0 0 0 1.5px var(--c);color:var(--c);font-weight:800;font-size:15px;transition:background .18s,color .18s,transform .3s cubic-bezier(.34,1.45,.5,1)}.fr-ld:hover{background:var(--c);color:#0a0b0f}.fr-ld:active{transform:scale(.88)}
 .fr-get{width:38px;height:38px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;background:#f2f3f5;color:#0b0c10;transition:transform .3s cubic-bezier(.34,1.45,.5,1)}.fr-get:hover{background:#fff}.fr-get svg{width:19px;height:19px;pointer-events:none;transition:transform .3s cubic-bezier(.34,1.45,.5,1)}.fr-get:hover svg{transform:translateY(2px)}.fr-get:active{transform:scale(.88)}
 .fr-sa{grid-column:1/-1;color:var(--dim);font-size:13px;line-height:1.35}.bad .fr-sa{color:#ff8b98}
-.fr-sty{display:flex;align-items:center;gap:10px;min-width:0}.fr-sty>svg{flex:none;width:22px;height:22px}
+.fr-sty{display:flex;align-items:center;gap:10px;min-width:0;padding:11px 13px;border-radius:14px;background:#1c1f27}.me .fr-sty{background:#282c36}.fr-m .fr-sty>.sty-b{width:min(340px,52vw)}.fr-stys>*{padding:10px;border-radius:13px;background:#1c1f27}.fr-sty>svg{flex:none;width:22px;height:22px}
 
 .fr-say{flex:none;display:flex;align-items:flex-end;gap:6px;padding:8px 12px 12px}.fr-say[hidden]{display:none}.fr-say .fr-ic{width:42px;height:42px}.fr-say .fr-ic svg{width:21px;height:21px}.fr-say .fr-ic.on{background:#2a2e38;color:#fff}
 .fr-say textarea{flex:1;min-width:0;min-height:42px;max-height:120px;padding:10px 14px;border:0;border-radius:21px;background:#1a1d24;color:var(--text);font-size:15.5px;line-height:1.4;resize:none;outline:0}.fr-say textarea:focus{background:#20232b}.fr-say textarea::placeholder{color:var(--faint)}
@@ -110,3 +110,5 @@ html.phone .fr{grid-template-columns:minmax(210px,36%) minmax(0,1fr);gap:0}html.
 .phone .fr-ld,.phone .fr-get{width:42px;height:42px}.phone .fr-tk{width:min(360px,46vw)}.phone .fr-void .fr-big{font-size:32px}.phone .fr-void{gap:6px;padding:8px}.phone .fr-star svg{width:30px;height:30px}.phone .fr-pick{height:70%}
 .ph-news:not(.ph-rec):not(.ph-am) #phMenu>i{position:absolute;right:8px;top:8px;width:8px;height:8px;border-radius:50%;background:#a78bfa;display:block}.ph-news #phNav [data-v=friends]{position:relative}.ph-news #phNav [data-v=friends]::after{content:"";position:absolute;right:14px;top:14px;width:10px;height:10px;border-radius:50%;background:#a78bfa}
 @media (prefers-reduced-motion:reduce){.fr *,.fr-dock *,.fr-menu *{transition:none!important}}
+/* nella colonna del profilo il tasto della scheda va sotto, così il nome si legge intero */
+.fr-stys .sty-b{flex-wrap:wrap}.fr-stys .sty-go{flex:1 0 100%}
