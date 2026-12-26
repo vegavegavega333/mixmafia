@@ -74,7 +74,8 @@ await v.hover('.fr-m.me:last-child'); await v.click('.fr-m.me:last-child .fr-un'
 
 // ---------- trascinare un brano sulla foto ----------
 await put(v, [['Notte - Lungomare.wav', 440], ['Vega - Prima traccia.wav', 330]]); await v.click('#viewSeg [data-view=browse]'); await v.waitForSelector('#libBody tr.trk'); await until(() => v.evaluate(() => __dj.lib.tracks.every((t) => t.a)), 40000);
-const mid = async (p, s) => { const r = await (await p.waitForSelector(s)).boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+// trovato e misurato nello stesso istante: a fine analisi la libreria rifà le righe, e quella appena trovata può non esserci più
+const mid = async (p, s) => (await p.waitForFunction((s) => { const e = document.querySelector(s), r = e && e.getBoundingClientRect(); return r && r.width && r.height ? [r.x + r.width / 2, r.y + r.height / 2] : null; }, s)).jsonValue();
 const drag = async (p, s) => { const [x, y] = await mid(p, s); await p.mouse.move(x - 60, y); await p.mouse.down(); await p.mouse.move(x, y + 14, { steps: 4 }); await p.mouse.move(x + 30, y + 40, { steps: 4 }); };
 await drag(v, '#libBody tr.trk td:nth-child(2)'); ok('trascinando salgono le foto', await until(() => v.$('.fr-dock .fr-to'))); await sleep(600); const at = await mid(v, '.fr-dock .fr-av'); await v.mouse.move(...at, { steps: 8 }); ok('la faccia si allarga', await until(() => v.$('.fr-dock .hot'))); await shot(v, '05-trascina'); await v.mouse.up();
 ok('lasciato sulla faccia: è partito, e resto in Libreria', await until(() => T.mm_friend_msgs.some((x) => x.kind === 'track')) && await v.evaluate(() => document.body.classList.contains('browse') && !document.body.classList.contains('friends')) && await until(async () => !await v.$('.fr-dock')));
