@@ -222,6 +222,7 @@ const Remote = {
         case 'load': {
           const d = decks[p.d], t = tr(p.id);
           if (!d || !t) { ok = false; msg = 'Brano non trovato'; break; }
+          if (Automix.swaps(d)) { ok = await d.load(t) !== false; msg = ok ? `Cambiato al volo su ${d.id}: ${t.title}` : 'Non caricato'; break; }
           if (this.audible(d) || (Automix.trans && (Automix.trans.O === d || Automix.trans.I === d))) { ok = false; msg = `Il deck ${d.id} è in onda`; break; }
           if (Automix.on && !Automix.oneShot && Automix.lead === d.other && Same.copy(t, d.other.track)) { ok = false; msg = 'Questa canzone è già in onda'; break; }
           const r = await d.load(t, { force: true });

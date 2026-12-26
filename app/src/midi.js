@@ -348,7 +348,7 @@ const Midi = {
   },
   loadFree() {
     const { A, B } = decks, t = lib.sel; if (!t) return toast('Seleziona un brano in libreria');
-    const d = A.playing && B.playing ? null : A.playing ? B : B.playing ? A : !A.buffer ? A : !B.buffer ? B : focusDeck || A;
+    const d = A.playing && B.playing ? Automix.incoming : A.playing ? B : B.playing ? A : !A.buffer ? A : !B.buffer ? B : focusDeck || A;
     if (d) d.load(t); else toast('I due deck stanno suonando: mettine uno in pausa per caricare');
   },
   list(k) {
