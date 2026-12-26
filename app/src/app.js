@@ -4878,7 +4878,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { Soul, Styles, Pairs, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Soul, Soul3, Styles, Pairs, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; const s = Jam.deck(d.id); for (const x of Object.values(decks)) x.el.classList.toggle('focus', x === s); }

@@ -49,35 +49,19 @@ const Soul = {
   },
   // alone morbido dietro il cervello, disegnato una volta per colore
   halo(k) { k = k.join(); this._h = this._h || {}; if (this._h[k]) return this._h[k]; const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64); for (const [o, a] of [[0, 0.55], [0.35, 0.3], [0.7, 0.07], [1, 0]]) r.addColorStop(o, `rgba(${k},${a})`); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return (this._h[k] = c); },
-  // dentro il cervello aperto: da ogni zona un nodo coi suoi raggi, da lì un nodo per ogni tipo di switch, e da quello uno per ogni situazione (genere e BPM).
-  // hubs: [{ z: zona, n: 0…1, kids: [{ n, kids: [{ n }] }] }]. A ogni nodo dà una posizione p e torna i raggi, divisi per colore
-  web(P, hubs) {
-    const L = this.RGB.map(() => []), rnd = P.rnd, ray = (a, b, k, lv) => L[k % 6].push(a[0], a[1], a[2], b[0], b[1], b[2], lv, rnd());
-    for (const h of hubs) {
-      const Z = this.SPOT[h.z], o = (h.p = [Z[0] * 0.8, Z[1] * 0.84, Z[2] * 0.9]), k0 = P.at[h.z], near = P.skin.filter((q) => Math.hypot(q[0] - o[0], q[1] - o[1], q[2] - o[2]) < 0.36 + h.n * 0.5); h.c = this.RGB[k0];
-      for (let i = 0, n = Math.min(near.length, Math.round(14 + h.n * 170)); i < n; i++) ray(o, near[(rnd() * near.length) | 0], k0 + (rnd() < 0.25 ? 1 : 0), 0);
-      const a0 = rnd() * 6.3; h.kids.forEach((s, j) => {
-        const a = a0 + j * 6.283 / h.kids.length, d = 0.17 + 0.05 * rnd(), q = (s.p = [o[0] + Math.cos(a) * d, o[1] + Math.sin(a) * d * 0.85, o[2] + 0.04]), k = k0 + 1 + j; s.c = this.RGB[k % 6]; for (let i = 0; i < 5; i++) ray(o, q, k, 1);
-        for (let i = 0, n = Math.round(16 + s.n * 60); i < n; i++) { const f = rnd() * 6.3, l = 0.04 + rnd() * 0.17; ray(q, [q[0] + Math.cos(f) * l, q[1] + Math.sin(f) * l, q[2] + (rnd() - 0.5) * 0.12], k, 1); }
-        s.kids.forEach((t, m) => { const f = a + 0.5 + m * 6.283 / s.kids.length, l = 0.075, e = (t.p = [q[0] + Math.cos(f) * l, q[1] + Math.sin(f) * l * 0.8, q[2] + 0.02]), kk = k + 2 + m; t.c = this.RGB[kk % 6]; for (let i = 0; i < 4; i++) ray(q, e, kk, 2); for (let i = 0, n = Math.round(10 + t.n * 34); i < n; i++) { const g = rnd() * 6.3, u = 0.012 + rnd() * 0.05; ray(e, [e[0] + Math.cos(g) * u, e[1] + Math.sin(g) * u, e[2]], kk, 2); } });
-      });
-    }
-    return { L, hubs };
-  },
   // dove cade ogni parte in un canvas W×H, in questo istante
-  place(W, H, P, T, wide, cam) {
-    const mini = P.mini, S = mini ? Math.min(W, H) * 0.43 : Math.min(H * 0.36, W * 0.17), bx = mini ? W * 0.49 : S * 1.32, by = mini ? H * 0.4 : H * 0.41, yaw = Math.sin(T * 0.42 + P.ph) * (wide ? 0.24 / (cam ? cam.z : 1) : 0.5) + 0.12, cy = Math.cos(yaw), sy = Math.sin(yaw);
+  place(W, H, P, T) {
+    const mini = P.mini, S = mini ? Math.min(W, H) * 0.43 : Math.min(H * 0.36, W * 0.17), bx = mini ? W * 0.49 : S * 1.32, by = mini ? H * 0.4 : H * 0.41, yaw = Math.sin(T * 0.42 + P.ph) * 0.5 + 0.12, cy = Math.cos(yaw), sy = Math.sin(yaw);
     const x0 = bx + S * 0.36 * cy, y0 = by + S * 0.5, x1 = W - H * 0.34, y1 = H * 0.62;
-    const z = cam ? cam.z : 1, ox = cam ? W / 2 - (W / 2 + cam.x * W) * z : 0, oy = cam ? H / 2 - (H / 2 + cam.y * H) * z : 0;
-    return { S, bx, by, cy, sy, z, ox, oy, see: (x, y) => [x * z + ox, y * z + oy], brain: (x, y, z) => { const Zr = z * cy - x * sy; return [bx + (x * cy + z * sy) * S, by + (y + Zr * 0.1) * S, Zr]; }, NX: (w) => x0 + (x1 - x0) * w, NY: (w) => y0 + (y1 - y0) * Math.min(1, w * 1.3) + Math.sin(w * 3.1) * H * 0.13 + Math.sin(T * 1.1 - w * 5 + P.ph) * H * 0.035 * w, x1 };
+    return { S, bx, by, cy, sy, brain: (x, y, z) => { const Zr = z * cy - x * sy; return [bx + (x * cy + z * sy) * S, by + (y + Zr * 0.1) * S, Zr]; }, NX: (w) => x0 + (x1 - x0) * w, NY: (w) => y0 + (y1 - y0) * Math.min(1, w * 1.3) + Math.sin(w * 3.1) * H * 0.13 + Math.sin(T * 1.1 - w * 5 + P.ph) * H * 0.035 * w, x1 };
   },
   // un fotogramma nei pixel del canvas. grow 0…1 = i punti si radunano da una nuvola sparsa e la spina cresce; run = dov'è l'impulso lungo la spina;
   // hot = lampo; ripe = quanti punti ha già (pochi voti, pochi punti); focus = zona da mettere in luce (0-5 cervello, 6-10 spina)
-  draw(g, W, H, P, t, { grow = 1, run = -1, hot = 0, ripe = 1, focus = -1, wide = false, cam = null, web = null } = {}) {
+  draw(g, W, H, P, t, { grow = 1, run = -1, hot = 0, ripe = 1 } = {}) {
     const I = g._im && g._im.width === W && g._im.height === H ? g._im : (g._im = g.createImageData(W, H)), D = I.data, A = P.A, T = t * P.slow, mini = P.mini, F = this.F, RGB = this.RGB; D.fill(0);
-    const G = this.place(W, H, P, T, wide, cam), { ox, oy, z: zm, S, bx, by, cy, sy, NX, NY, x1 } = G, big = zm > 2.6 ? 3 : H > 150 ? 2 : 1, node = focus > 5 ? this.NODE[focus - 6] : -1, gain = mini ? 2.1 : wide ? 1.9 : 1.5;
+    const G = this.place(W, H, P, T), { S, bx, by, cy, sy, NX, NY, x1 } = G, big = H > 150 ? 2 : 1, gain = mini ? 2.1 : 1.5;
     const dot = (x, y, r, gg, b, k, z) => {
-      if (k <= 0.02) return; if (zm !== 1) { x = x * zm + ox; y = y * zm + oy; } x |= 0; y |= 0; if (x < 0 || y < 0 || x + z > W || y + z > H) return; k = k > 1 ? 255 : k * 255;
+      if (k <= 0.02) return; x |= 0; y |= 0; if (x < 0 || y < 0 || x + z > W || y + z > H) return; k = k > 1 ? 255 : k * 255;
       for (let j = 0; j < z; j++) for (let i = 0; i < z; i++) { const o = ((y + j) * W + x + i) * 4, a = D[o + 3]; if (a) { const q = k / (a + k); D[o] += (r - D[o]) * q + 26; D[o + 1] += (gg - D[o + 1]) * q + 26; D[o + 2] += (b - D[o + 2]) * q + 26; } else { D[o] = r; D[o + 1] = gg; D[o + 2] = b; } D[o + 3] = a + k; }
     };
     const back = grow < 1, be = 1 - (1 - clamp(grow * 1.5, 0, 1)) ** 3, tip = clamp(grow * 1.7 - 0.6, 0, 1);
@@ -92,18 +76,16 @@ const Soul = {
           // onde lente di attività che attraversano la corteccia, ogni zona col suo ritmo
           a *= gain * (lit + hot * 0.7) * (0.62 + 0.5 * Math.sin(T * (1.1 + zi * 0.23) - x * 4.2 + y * 2.6 + zi * 1.7) ** 2 + 0.16 * Math.sin(T * 3 + ph * 40)); if (ripe < 1 && ph > ripe) a *= 0.12; if (ph < 0.72) s = 1; if (mini) a *= 0.34 + 0.66 * Math.min(1, ((X - bx) / S) ** 2 * 1.3 + ((Y - by) / S / 0.72) ** 2 * 1.3); // al centro più rado: si vede che dentro c'è altro
         }
-        if (focus >= 0) a *= zi === focus ? 1.7 : 0.26;
         if (back) { const q = 1 - be; X += Math.cos(ph * 97) * S * 2.4 * q * (0.4 + ph); Y += Math.sin(ph * 61) * S * 1.7 * q * (0.4 + ph); a *= 0.25 + 0.75 * be; }
       } else if (w < 1) {
         if (x > tip * 1.02) continue; const off = v * v * Math.sin(T * 1.7 + ph * 9 - v * 3.2 + (y > 0 ? 1 : 0)) * 0.07; X = NX(x) + off * S * 0.8; Y = NY(x) + (y * (1 - 0.16 * Math.abs(sy)) + off) * S * 0.92 + z * sy * S * 0.12;
-        const q = x + v * 0.22; a *= 1.25 * (0.62 + (run >= 0 ? 2.2 * Math.exp(-(((q - run * 1.35) / 0.07) ** 2)) : 0) + hot * 0.5) * clamp((tip * 1.4 - x) * 3, 0, 1); if (v > 0.02) s = 1; if (focus >= 0) a *= node >= 0 ? 0.25 + 1.6 * Math.exp(-(((x - v * 0.1 - node) / 0.075) ** 2)) : 0.3;
+        const q = x + v * 0.22; a *= 1.25 * (0.62 + (run >= 0 ? 2.2 * Math.exp(-(((q - run * 1.35) / 0.07) ** 2)) : 0) + hot * 0.5) * clamp((tip * 1.4 - x) * 3, 0, 1); if (v > 0.02) s = 1;
       } else {
-        if (tip < 1) continue; X = x1 + x * H * 0.32; Y = NY(1) + (y * x * 0.2 + Math.sin(T * 2 + z - x * 4) * 0.075 * x) * H; a *= 0.8 + (run >= 0 ? 1.8 * Math.exp(-(((x + 1 - run * 1.9) / 0.12) ** 2)) : 0) + hot; if (ph < 0.6) s = 1; if (focus >= 0) a *= 0.3;
+        if (tip < 1) continue; X = x1 + x * H * 0.32; Y = NY(1) + (y * x * 0.2 + Math.sin(T * 2 + z - x * 4) * 0.075 * x) * H; a *= 0.8 + (run >= 0 ? 1.8 * Math.exp(-(((x + 1 - run * 1.9) / 0.12) ** 2)) : 0) + hot; if (ph < 0.6) s = 1;
       }
       dot(X, Y, r, gg, b, a, s);
     }
-    g.putImageData(I, 0, 0); g.globalCompositeOperation = 'destination-over'; g.globalAlpha = Math.min(1, (mini ? 0.42 : 0.36) * be * ripe * (1 + hot)); { const q = S * (mini ? 1.05 : 1.75) * zm, [hx, hy] = G.see(bx, by); g.drawImage(this.halo(P.tint), hx - q, hy - q * 0.85, q * 2, q * 1.7); } g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; if (mini) { g.globalCompositeOperation = 'lighter'; P.R.forEach((v, i) => { const Z = this.SPOT[i], [x, y] = G.brain(Z[0] * 0.8, Z[1] * 0.84, Z[2]), q = S * (0.12 + 0.3 * v) * (0.85 + 0.15 * Math.sin(T * 1.9 + i * 2)); g.globalAlpha = clamp((0.25 + 0.75 * v) * ripe * be + hot, 0, 1); g.drawImage(this.halo(P.col[i]), x - q, y - q, q * 2, q * 2); }); if (be === 1) this.links(g, G, P, T, ripe, hot); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; }
-    if (web && be === 1) this.rays(g, W, H, G, web, T, focus); return G;
+    g.putImageData(I, 0, 0); g.globalCompositeOperation = 'destination-over'; g.globalAlpha = Math.min(1, (mini ? 0.42 : 0.36) * be * ripe * (1 + hot)); { const q = S * (mini ? 1.05 : 1.75); g.drawImage(this.halo(P.tint), bx - q, by - q * 0.85, q * 2, q * 1.7); } g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; if (mini) { g.globalCompositeOperation = 'lighter'; P.R.forEach((v, i) => { const Z = this.SPOT[i], [x, y] = G.brain(Z[0] * 0.8, Z[1] * 0.84, Z[2]), q = S * (0.12 + 0.3 * v) * (0.85 + 0.15 * Math.sin(T * 1.9 + i * 2)); g.globalAlpha = clamp((0.25 + 0.75 * v) * ripe * be + hot, 0, 1); g.drawImage(this.halo(P.col[i]), x - q, y - q, q * 2, q * 2); }); if (be === 1) this.links(g, G, P, T, ripe, hot); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; } return G;
   },
 
   // le connessioni della piccola: ognuna si accende, lascia passare un impulso, si spegne e torna più tardi con un altro colore. Accese insieme sono sei o sette
@@ -114,34 +96,18 @@ const Soul = {
       const r = S * 0.13; g.globalAlpha = on; g.drawImage(this.halo(k), x - r, y - r, r * 2, r * 2); g.drawImage(this.halo([255, 255, 255]), x - r * 0.5, y - r * 0.5, r, r); g.globalAlpha = 0.6 * on; g.drawImage(this.halo([255, 255, 255]), b[0] - r * 0.4, b[1] - r * 0.4, r * 0.8, r * 0.8);
     }
   },
-  // i raggi dei nodi: linee sottili che si sommano. Quelli più interni compaiono avvicinandosi
-  rays(g, W, H, G, web, T, focus) {
-    const z = G.z, in1 = clamp((z - 1.5) / 1.2, 0, 1), in2 = clamp((z - 3.6) / 1.4, 0, 1), A = [0.17, 0.05 + 0.3 * in1, 0.4 * in2]; g.globalCompositeOperation = 'lighter';
-    web.L.forEach((L, c) => {
-      const k = this.RGB[c].join(); for (let lv = 0; lv < 3; lv++) for (const hot of [0, 1]) {
-        // un raggio su sei è acceso, e non è sempre lo stesso: è il segnale che passa
-        g.beginPath(); let n = 0; for (let i = 0; i < L.length; i += 8) { if (L[i + 6] !== lv || ((((L[i + 7] + T * 0.09) % 1) < 0.16) ? 1 : 0) !== hot) continue; const a = G.see(...G.brain(L[i], L[i + 1], L[i + 2])), b = G.see(...G.brain(L[i + 3], L[i + 4], L[i + 5])); if (Math.max(a[0], b[0]) < 0 || Math.min(a[0], b[0]) > W || Math.max(a[1], b[1]) < 0 || Math.min(a[1], b[1]) > H) continue; g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); n++; }
-        if (!n) continue; g.lineWidth = hot ? 1.5 : 1; g.strokeStyle = `rgb(${k})`; g.globalAlpha = Math.min(1, A[lv] * (hot ? 2.4 : 1) * (focus >= 0 ? 0.6 : 1)); g.stroke();
-      }
-    });
-    const orb = (n, r, a) => { const [x, y] = G.see(...G.brain(...n.p)); if (a < 0.03 || x < -r || y < -r || x > W + r || y > H + r) return; g.globalAlpha = Math.min(1, a); g.drawImage(this.halo(n.c), x - r, y - r, r * 2, r * 2); g.drawImage(this.halo([255, 255, 255]), x - r * 0.35, y - r * 0.35, r * 0.7, r * 0.7); };
-    for (const h of web.hubs) { orb(h, G.S * (0.12 + 0.22 * h.n) * Math.sqrt(z), focus < 0 ? 0.9 : focus === h.z ? 1 : 0.4); for (const s of h.kids) { orb(s, G.S * (0.05 + 0.07 * s.n) * Math.sqrt(z), in1); for (const t of s.kids) orb(t, G.S * 0.04 * Math.sqrt(z), in2); } }
-    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
-  },
 
   // ---------- a schermo ----------
   // dà vita a un <canvas>: pw e ph = misure a schermo; born = nasce adesso (o tra tot ms); calm = la piccola accanto all'Automix, sempre in vista;
-  // wide = aperta in grande; each = chiamata a ogni fotogramma con le posizioni (etichette)
-  put(el, c, rays, pw, ph, { born = false, ripe = 1, calm = false, wide = false, each = null, hubs = null, cam = null } = {}) {
-    const k = wide ? Math.min(1.25, devicePixelRatio || 1) : Math.min(2, Math.max(1.5, devicePixelRatio || 1)); el.width = Math.round(pw * k); el.height = Math.round(ph * k); const t = performance.now(), P = this.from(c, rays, !wide && pw < ph * 1.3, wide);
-    this.data.set(el, { P, web: hubs && this.web(P, hubs), cam, ripe, calm, wide, each, focus: -1, k, born: born && !this.still ? t + (born === true ? 0 : born) : 0, hot: 0, extra: 0, next: 0, g: el.getContext('2d') });
+  put(el, c, rays, pw, ph, { born = false, ripe = 1, calm = false } = {}) {
+    const k = Math.min(2, Math.max(1.5, devicePixelRatio || 1)); el.width = Math.round(pw * k); el.height = Math.round(ph * k); const t = performance.now(), P = this.from(c, rays, pw < ph * 1.3);
+    this.data.set(el, { P, ripe, calm, born: born && !this.still ? t + (born === true ? 0 : born) : 0, hot: 0, extra: 0, next: 0, g: el.getContext('2d') });
     this.io = this.io || new IntersectionObserver((L) => { for (const x of L) if (x.isIntersecting) { this.vis.add(x.target); this.paint(x.target, performance.now()); } else this.vis.delete(x.target); this.run(); });
     this.io.observe(el); this.paint(el, t);
   },
   get still() { return VoteUI.still; },
   // lampo: si illumina e pensa più in fretta, poi si calma
   rush(el) { const d = this.data.get(el); if (d) { d.hot = performance.now(); d.next = 0; } },
-  focus(el, i) { const d = this.data.get(el); if (d && d.focus !== i) { d.focus = i; if (this.still) this.paint(el, performance.now()); } },
   // l'impulso lungo la spina: con la musica parte a ogni battito del brano in onda, altrimenti ogni tanto
   pulse(now) {
     const d = [decks.A, decks.B].filter((x) => x.a && Guard.onAir(x)).sort((x, y) => Guard.level(y) - Guard.level(x))[0]; this.live = !!d; if (!d) return (now / 3200) % 1.4;
@@ -149,15 +115,14 @@ const Soul = {
   },
   paint(el, now, run = -1) {
     const d = this.data.get(el); if (!d) return; const still = this.still, hot = d.hot && !still ? Math.max(0, 1 - (now - d.hot) / 1300) : 0; if (hot) d.extra += hot * 0.05;
-    if (d.step) d.step(now); const beat = this.live && run >= 0 ? (1 - run) ** 3 * 0.35 : 0, G = this.draw(d.g, el.width, el.height, d.P, (still ? 3 : now / 1000) + d.extra, { grow: d.born ? clamp((now - d.born) / 1250, 0, 1) : 1, run: still ? -1 : run, hot: Math.max(hot ** 2, beat), ripe: d.ripe, focus: d.focus, wide: d.wide, cam: d.cam, web: d.web });
-    if (d.each) d.each(G, d.k);
+    const beat = this.live && run >= 0 ? (1 - run) ** 3 * 0.35 : 0; this.draw(d.g, el.width, el.height, d.P, (still ? 3 : now / 1000) + d.extra, { grow: d.born ? clamp((now - d.born) / 1250, 0, 1) : 1, run: still ? -1 : run, hot: Math.max(hot ** 2, beat), ripe: d.ripe });
   },
   // un giro solo: 24 fotogrammi al secondo nelle schede; la piccola sempre in vista ne fa 14 con la musica e 9 da ferma, così il PC non scalda
   run() {
-    if (this.timer || !this.vis.size || this.still || document.hidden) return; let fast = 0; for (const el of this.vis) { const d = this.data.get(el); if (d && d.wide) { fast = 26; break; } if (d && (!d.calm || d.hot)) fast = 42; }
+    if (this.timer || !this.vis.size || this.still || document.hidden) return; let fast = 0; for (const el of this.vis) { const d = this.data.get(el); if (d && (!d.calm || d.hot)) fast = 42; }
     this.timer = setTimeout(() => {
       this.timer = 0; const now = performance.now(); let n = 0, r = -1; try { r = this.pulse(now); } catch (e) { }
-      for (const el of this.vis) { if (!el.isConnected) { this.vis.delete(el); this.io.unobserve(el); continue; } const d = this.data.get(el); if (d.hot && now - d.hot > 1300) d.hot = 0; if (now + 8 < d.next || n++ >= this.MAX) continue; d.next = now + (d.wide ? 0 : d.calm && !d.hot ? (this.live ? 70 : 110) : 40); this.paint(el, now, r); }
+      for (const el of this.vis) { if (!el.isConnected) { this.vis.delete(el); this.io.unobserve(el); continue; } const d = this.data.get(el); if (d.hot && now - d.hot > 1300) d.hot = 0; if (now + 8 < d.next || n++ >= this.MAX) continue; d.next = now + (d.calm && !d.hot ? (this.live ? 70 : 110) : 40); this.paint(el, now, r); }
       this.run();
     }, fast || (this.live ? 70 : 110));
   },
@@ -173,9 +138,9 @@ const Soul = {
     const d = this.data.get(el), a = el.getBoundingClientRect(); if (this.still || !d || !a.width) return; if (this._inv) this._inv();
     const c = document.createElement('canvas'), W = (c.width = innerWidth), H = (c.height = innerHeight), g = c.getContext('2d'), P = d.P, A = P.A, F = this.F, sh = this.shapes(), tot = sh.reduce((s, x) => s + x.n, 0); c.className = 'soul-in'; document.body.append(c);
     // i punti di partenza sono quelli del cervello vero, con i suoi colori
-    const src = []; for (let i = 0; i < P.n; i++) if (A[i * F + 7] === -1) src.push(i * F); const N = 2400, G = this.place(a.width, a.height, P, performance.now() / 1000 * P.slow, d.wide, d.cam), B = Math.min(H * 0.47, W * 0.3), Q = [], far = Math.hypot(W, H);
+    const src = []; for (let i = 0; i < P.n; i++) if (A[i * F + 7] === -1) src.push(i * F); const N = 2400, G = d.at ? null : this.place(a.width, a.height, P, performance.now() / 1000 * P.slow), B = Math.min(H * 0.47, W * 0.3), Q = [], far = Math.hypot(W, H);
     for (let i = 0; i < N; i++) {
-      const o = src[(i * 7919) % src.length], x = A[o], y = A[o + 1], z = A[o + 2], [px, py] = G.see(...G.brain(x, y, z)), p = { x0: a.left + px, y0: a.top + py, x1: W / 2 + (x + z * 0.12) * B, y1: H * 0.5 + (y - 0.05) * B, c: `rgb(${A[o + 3]},${A[o + 4]},${A[o + 5]})`, r: Math.random(), z };
+      const o = src[(i * 7919) % src.length], x = A[o], y = A[o + 1], z = A[o + 2], [px, py] = G ? G.brain(x, y, z) : d.at([x, y, z]), p = { x0: a.left + px, y0: a.top + py, x1: W / 2 + (x + z * 0.12) * B, y1: H * 0.5 + (y - 0.05) * B, c: `rgb(${A[o + 3]},${A[o + 4]},${A[o + 5]})`, r: Math.random(), z };
       let q = Math.random() * tot, s = sh[0]; for (const e of sh) { q -= e.n; if (q < 0) { s = e; break; } } p.s = s; p.u = Math.random(); p.dir = Math.random() < 0.5 ? -1 : 1;
       p.d1 = (Math.hypot(p.x1 - p.x0, p.y1 - p.y0) / far) * 420 + p.r * 160; p.d2 = 1500 + Math.abs(x) * 160 + p.r * 260; Q.push(p);
     }
