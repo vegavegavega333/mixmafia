@@ -116,5 +116,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
   ok('logo e asterisco: la sfumatura è dentro ogni disegno', r.n === 6 && r.m >= 1 && !r.out.length, r);
 
+  // 16. il sistema ferma il motore audio (console staccata): si riparte da soli, ma la pausa voluta resta pausa
+  r = await p.evaluate(async () => {
+    const D = __dj, d = D.decks.A, w = (ms) => new Promise((r) => setTimeout(r, ms)); await d.load(D.lib.tracks[0], { force: true }); d.play(); await w(300); await D.ctx.suspend(); await w(900); const via = D.ctx.state;
+    D.Hold.set(true); await w(700); const pausa = D.ctx.state; D.Hold.set(false); d.pause(); return { via, pausa };
+  });
+  ok('motore audio fermato dal sistema: riparte da solo', r.via === 'running' && r.pausa === 'suspended', r);
+
   console.log('ERRS', JSON.stringify(errs)); if (errs.length) bad++; await b.close(); console.log('bad', bad); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

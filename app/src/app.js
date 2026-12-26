@@ -149,7 +149,14 @@ function audio() {
   // gracchiava. Qui si toglie quel compenso e resta un filo di margine.
   outBus = ctx.createGain(); outBus.gain.value = 0.87;
   master.connect(limiter); limiter.connect(outBus); outBus.connect(ctx.destination);
+  ctx.addEventListener('statechange', () => again(0));
   return ctx;
+}
+// Il sistema può fermare il motore da solo (console staccata, scheda audio che si riavvia, telefonata): se un deck suona si riparte senza aspettare un clic.
+let againT = 0;
+function again(k) {
+  clearTimeout(againT); if (ctx.state === 'running' || ctx.state === 'closed' || k > 20) return;
+  againT = setTimeout(() => { if (!Hold.on && (decks.A.playing || decks.B.playing) && ctx.state !== 'running') ctx.resume().catch(() => { }); again(k + 1); }, k ? 1000 : 250);
 }
 function resumeAudio() { audio(); if (Hold.on) return; if (ctx.state !== 'running') ctx.resume(); }
 document.addEventListener('pointerdown', resumeAudio, { capture: true });
