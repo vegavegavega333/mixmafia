@@ -25,7 +25,7 @@ const Phones = {
     $('#hpBtn').innerHTML = this.ICON;
     document.addEventListener('click', (e) => { const b = e.target.closest('[data-pfl]'); if (b) this.toggle(b.dataset.pfl, null, b); });
     $('#hpBtn').onclick = () => this.box ? this.close() : this.open();
-    const md = navigator.mediaDevices; if (md && md.addEventListener) md.addEventListener('devicechange', () => { this.tried = false; this.find().then(() => this.route()); });
+    const md = navigator.mediaDevices; if (md && md.addEventListener) md.addEventListener('devicechange', () => { this.tried = false; this.find().then(() => this.route()).then(() => again(0)); });
     this.levels(); this.find().then(() => this.route());
   },
   save() { try { localStorage.setItem(this.K, JSON.stringify(this.s)); } catch (e) { } },

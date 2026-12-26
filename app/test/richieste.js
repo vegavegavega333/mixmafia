@@ -42,6 +42,13 @@ let bad = 0; const ok = (n, c, x) => { console.log(c ? 'ok  ' : 'NO  ', n, x ===
   await p.reload(); await p.waitForFunction(() => window.__dj && __dj.Requests); await p.waitForTimeout(400);
   r = await p.evaluate(() => ({ c: __rq.log.filter((x) => x.action === 'close').length, k: localStorage.mm_req_shut })); ok('riaprendo con la rete si chiude sul server', r.c === 1 && !r.k, r);
 
+  // il titolo arriva dai tag un attimo dopo: un brano dato per mancante va ricontrollato
+  r = await p.evaluate(async () => {
+    const h = (n) => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, n); return b; }, T = 'Titolo dai tag', id3 = new Blob(['ID3\x03', new Uint8Array(5), new Uint8Array([11 + T.length]), 'TIT2', h(T.length + 1), new Uint8Array(3), T]);
+    const L = __dj.lib, n = L.named || 0; await __dj.addFiles([new File([id3], 'traccia 07.mp3')]); for (let i = 0; i < 50 && (L.named || 0) === n; i++) await new Promise((r) => setTimeout(r, 40)); return { cambia: L.named > n, t: L.tracks.at(-1).title };
+  });
+  ok('titolo arrivato dai tag: gli abbinamenti si rifanno', r.cambia && r.t === 'Titolo dai tag', r);
+
   // libreria grande in analisi: il conto non si rifà a ogni brano
   r = await p.evaluate(() => { const R = __dj.Requests, L = __dj.lib.tracks; for (let i = 0; i < 5000; i++) L.push({ id: 1e5 + i, key: 'z' + i, name: 'x', title: 'Titolo numero ' + i + ' della notte', artist: 'Artista ' + i % 300, a: null, status: 'x', dirs: [], file: { size: 1 } }); const t = performance.now(); for (let i = 0; i < 60; i++) for (const q of L) R.matchScore({ title: 'Titolo ' + i, artist: 'artista ' + i }, q, [['titolo', '' + i], ['artista', '' + i]]); return Math.round(performance.now() - t); });
   ok('60 richieste con 5000 brani', r < 2500, r + ' ms');

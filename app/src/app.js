@@ -588,7 +588,7 @@ class Deck {
       else if (Automix.on && !Automix.trans && !Automix._loading && Automix.lead === this) { this._amFrom = this.a ? this.beatOf(this.pausedPos) : null; Automix.plan = null; if (this.a) Automix.prepareNext(Automix.spare(this.other)); }
       return true;
     } catch (e) {
-      console.error(e); toast('Impossibile leggere ' + t.name + ' (formato non supportato?)');
+      console.error(e); toast(e && e.name === 'EncodingError' ? 'Impossibile leggere ' + t.name + ' (formato non supportato?)' : 'Non trovo più ' + t.name + (srcsOf(t).some(s => s.dev) ? ': ricollega la chiavetta' : ': il file è stato spostato o scollegato'));
       if (token !== this.loadToken) return false;
       this.loading = this.wantPlay = false; Motion.loaded(this, t, false); fade(false); this.el.classList.remove('slow'); this.failed = t; updateDeckUI(this); // resta il brano di prima: il deck deve dire quello che suona davvero
       if (Automix.on && !Automix.trans && !Automix._loading && !Automix.plan && Automix.lead && Automix.lead.other === this) Automix.prepareNext();
@@ -887,13 +887,15 @@ async function saved(st, t) {
 // tag, cue salvati e analisi di un brano. I brani della chiavetta fuori dalle playlist (lazy) passano di qui solo quando servono.
 async function prepTrack(t) {
   t.lazy = false; await Backup.adopt(t);
-  readTags(t.file).then(tags => { if (tags.title) t.title = tags.title; if (tags.artist) t.artist = tags.artist; renderRow(t); return Smart.tag(t, tags); });
+  readTags(t.file).then(tags => { if (tags.title) t.title = tags.title; if (tags.artist) t.artist = tags.artist; if (tags.title || tags.artist) lib.named = (lib.named || 0) + 1; renderRow(t); return Smart.tag(t, tags); });
   const meta = await saved('meta', t);
   if (meta) { t.bpmMult = meta.bpmMult || 1; t.hot = meta.hot || null; t.cue = meta.cue != null ? meta.cue : null; t.grid = meta.grid || null; if (meta.genre) Smart.outside(t, meta.genre); }
   const cached = await saved('ana', t);
   if (cached && cached.version === 8 && (cached.minBpm || 80) === +$('#bpmRange').value) { t.a = cached; t.status = 'pronto'; renderRow(t); Playlists.analyzed(t); }
   else Analyzer.enqueue(t);
 }
+// cambia quando cambiano i brani o i loro titoli (che arrivano dai tag un attimo dopo): chi si ricorda un abbinamento per titolo lo rifà
+const libSign = () => lib.tracks.length + ':' + (lib.tracks.length ? lib.tracks[lib.tracks.length - 1].id : 0) + ':' + (lib.named || 0);
 async function wake(list) { for (const t of list) if (t.lazy) await prepTrack(t); }
 // cartella da cui arriva un file: chiavetta (opt.dirs), "Aggiungi una cartella" (webkitRelativePath) o trascinamento
 function dirOf(f, opt) {
@@ -1406,7 +1408,7 @@ const Rekordbox = {
 // nome di un file per confrontarlo con un altro elenco: senza cartelle né maiuscole, con gli accenti scritti in un modo solo (il Mac li separa dalla lettera)
 function fileKey(p) { let n = String(p || '').split(/[\\/]/).pop(); try { n = decodeURIComponent(n); } catch (e) { } return n.normalize('NFC').toLowerCase(); }
 // testo di una playlist: UTF-8, oppure gli accenti di Windows (molti programmi scrivono così gli .m3u)
-async function readText(f) { const b = await f.arrayBuffer(); try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder('windows-1252').decode(b); } }
+async function readText(f) { const b = await f.arrayBuffer(), h = new Uint8Array(b, 0, Math.min(2, b.byteLength)); if (h[0] + h[1] === 509 && h[0] > 253) return new TextDecoder(h[0] === 255 ? 'utf-16le' : 'utf-16be').decode(b); try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder('windows-1252').decode(b); } }
 const DJImport = {
   // brano di un database: prima per percorso esatto sulla chiavetta (due file possono avere lo stesso nome), poi per nome
   // dev = chiavetta che si sta leggendo: con due collegate i suoi elenchi trovano prima i suoi brani

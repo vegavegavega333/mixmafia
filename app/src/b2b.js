@@ -258,7 +258,7 @@ const B2B = (() => {
   // brano della jam nella mia libreria?
   const libIdx = { sig: '', m: new Map() };
   function mine(it) {
-    const sg = lib.tracks.length; if (libIdx.sig !== sg) { libIdx.sig = sg; libIdx.m = new Map(); for (const t of lib.tracks) libIdx.m.set(nameKey(t), t); }
+    const sg = libSign(); if (libIdx.sig !== sg) { libIdx.sig = sg; libIdx.m = new Map(); for (const t of lib.tracks) libIdx.m.set(nameKey(t), t); }
     const k = nameKey(it); if (libIdx.m.has(k)) return libIdx.m.get(k);
     if (window.__dj && __dj.Requests && __dj.Requests.matchScore) { let best = null, bs = 0; const rk = __dj.Requests.keys(it); for (const t of lib.tracks) { const s = __dj.Requests.matchScore(it, t, rk); if (s > bs) { bs = s; best = t; } } best = bs >= 0.8 ? best : null; libIdx.m.set(k, best); return best; } // il conto su tutta la libreria si fa una volta per brano
     return null;

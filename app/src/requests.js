@@ -250,7 +250,7 @@ const Requests = (() => {
       if (e.status === 404 || e.status === 410) { S = null; reqs = []; save(); stop(); lastErr = 'La serata è stata chiusa.'; }
       else lastErr = 'Connessione assente, riprovo…';
     }
-    libSig = lib.tracks.length + ':' + (lib.tracks.length ? lib.tracks[lib.tracks.length - 1].id : 0); // non le analisi: con una libreria grande si rifarebbero tutti i conti a ogni brano analizzato
+    libSig = libSign(); // non le analisi: con una libreria grande si rifarebbero tutti i conti a ogni brano analizzato
     badge();
     if (visible()) { const a = document.activeElement; if (!(a && body.contains(a) && a.tagName === 'INPUT')) render(); }
   }

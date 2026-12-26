@@ -123,5 +123,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
   ok('motore audio fermato dal sistema: riparte da solo', r.via === 'running' && r.pausa === 'suspended', r);
 
+  // 17. chiavetta staccata: il messaggio non dà la colpa al formato
+  r = await p.evaluate(async () => {
+    const D = __dj, L = D.lib.tracks, t = Object.assign(Object.create(Object.getPrototypeOf(L[0])), L[0], { id: 9e8, srcs: null, usb: 'E:', file: { name: 'x.wav', arrayBuffer: async () => { throw new DOMException('via', 'NotFoundError'); } } });
+    D.decks.B.pause(); await D.decks.B.load(t, { force: true }); return [...document.querySelectorAll('.toast')].map((x) => x.innerText).join('|');
+  });
+  ok('file sparito: dice di ricollegare la chiavetta', /ricollega la chiavetta/.test(r) && !/formato/.test(r), r);
+
   console.log('ERRS', JSON.stringify(errs)); if (errs.length) bad++; await b.close(); console.log('bad', bad); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
