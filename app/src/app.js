@@ -2360,8 +2360,8 @@ const Automix = {
     const re = this._re = { O, I, t, sel }, live = () => this.on && this._re === re && this.lead === O;
     this._gen = (this._gen || 0) + 1; this._loading = true;
     if (this.trans) {
-      this.undoSwitch(); this.stretch(O, 56); this.status();
-      re.fade = true; if (!Hold.on) await new Promise(r => setTimeout(r, 230)); re.fade = false; // il brano sbagliato sfuma, non si taglia
+      const out = re.out = this.undoSwitch(); this.stretch(O, 56); this.status(); if (!t.a) Analyzer.bump(t);
+      if (out && !Hold.on) { re.fade = true; await new Promise(r => setTimeout(r, out * 1000 + 30)); re.fade = false; }
       if (!live() && (this.on || I.playing)) return false; // Automix spento nel frattempo: il brano si carica lo stesso
     }
     let ok = await I.load(t, { force: true, at: opts.at }); if (!live()) return ok;
@@ -2375,17 +2375,28 @@ const Automix = {
     if (this.on && !this.trans && this.plan && this.lead === O && I.track === nx) { this.plan = Jam.plan(O, I, 'now', sel, true); this.status(); }
     return ok;
   },
-  // annulla lo switch in corso: chi entrava sfuma, chi usciva torna intero senza scalini, al tempo che aveva in quel momento
+  // Quanto ci mette a uscire il brano sostituito (s), secondo il momento (Vega, 26/12). Non si sente ancora: 0, si cambia e basta.
+  // Appena accennato: un beat. Ben presente: due. Ha già i bassi: glieli ridà sull'1 della battuta dopo, come in uno switch
+  outTime(tr) {
+    const { O, I } = tr, now = ctx.currentTime, v = I.ch.autoGain.gain.value; if (now < tr.tStart || v < 0.05 || I.ch.level() < 0.01) return 0;
+    if (v < 0.4) return tr.bd; if (I.ch.autoLow.gain.value < -10) return 2 * tr.bd;
+    const b = I.beatOf(I.pos) - I.a.barOffset, k = 4 - (((b % 4) + 4) % 4); return (k < 1 ? k + 4 : k) * tr.bd;
+  },
+  // annulla lo switch in corso: chi entrava esce nel tempo di outTime, chi usciva torna intero senza scalini, al tempo che aveva in quel momento
   undoSwitch() {
-    const tr = this.trans, { O, I } = tr, now = ctx.currentTime, co = O.ch, ci = I.ch;
+    const tr = this.trans, { O, I } = tr, now = ctx.currentTime, co = O.ch, ci = I.ch, out = this.outTime(tr), dur = Math.max(0.25, out), bass = ci.autoLow.gain.value > -10 && out > 0;
     this.trans = null; this.plan = null; tr.x.dead = true; I._sw = null; this.recent = this.recent.slice(0, -1); this.lastStyle = this.recent[this.recent.length - 1];
     for (const { s, g } of tr.bits) { try { g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(0, now, 0.01); s.stop(now + 0.06); } catch (e) { } }
-    const back = [[co.gate.gain, 1, 0.03], [co.autoGain.gain, 1], [co.autoLow.gain, 0], [co.autoMid.gain, 0], [co.autoHi.gain, 0], [co.autoHP.frequency, 10], [co.autoLP.frequency, 22000]].map(([p, to, d]) => [p, p.value, to, d || 0.25]);
+    const back = [[co.gate.gain, 1, 0.03], [co.autoGain.gain, 1], [co.autoLow.gain, 0], [co.autoMid.gain, 0], [co.autoHi.gain, 0], [co.autoHP.frequency, 10], [co.autoLP.frequency, 22000]].map(([p, to, d]) => [p, p.value, to, d || dur]);
     co.resetAuto(true); this.restoreStems();
     for (const [p, v, to, d] of back) { p.cancelScheduledValues(now); p.setValueAtTime(v, now); p.linearRampToValueAtTime(to, now + d); }
+    if (bass) { // i bassi tornano a chi resta in un colpo solo: mai due bassi insieme
+      const z = now + dur, lo = co.autoLow.gain, li = ci.autoLow.gain, v = back[2][1]; lo.cancelScheduledValues(now); lo.setValueAtTime(v, now); lo.setValueAtTime(v, z - 0.03); lo.linearRampToValueAtTime(0, z);
+      li.cancelScheduledValues(now); li.setValueAtTime(0, now); li.setValueAtTime(0, z - 0.03); li.linearRampToValueAtTime(-40, z);
+    }
     const r = O.rate; O.setRate(['brake', 'tapestop'].includes(tr.style) && r < tr.rO * 0.97 ? tr.rO : r); // a metà frenata riprende il passo
-    const gi = ci.autoGain.gain, v = gi.value; gi.cancelScheduledValues(now); gi.setValueAtTime(v, now); gi.linearRampToValueAtTime(0, now + 0.2);
-    updateDeckUI(O); updateDeckUI(I);
+    const gi = ci.autoGain.gain, v = gi.value; gi.cancelScheduledValues(now); gi.setValueAtTime(v, now); gi.linearRampToValueAtTime(0, now + (out || 0.005));
+    updateDeckUI(O); updateDeckUI(I); return out;
   },
   // il brano in onda deve durare almeno altri "need" beat: se sta finendo torna indietro di 32 beat (o multipli), a tempo
   stretch(O, need) {

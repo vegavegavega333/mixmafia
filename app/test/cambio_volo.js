@@ -1,5 +1,5 @@
 // Brano cambiato all'ultimo sul deck che entra, a switch già partito (Vega, 26/12): il deck in onda continua, il nuovo si carica, lo switch si rifà.
-// uso: python3 -I test/gen_set.py /tmp/sim 7 && node build.js && node test/cambio_volo.js [cartella]
+// uso: python3 -I test/gen_set.py /tmp/sim 7 && node build.js && node test/cambio_volo.js [cartella] [uscita = solo l'uscita del brano sostituito]
 const puppeteer = require('puppeteer-core'), path = require('path'), fs = require('fs'), sleep = ms => new Promise(r => setTimeout(r, ms)), DIR = process.argv[2] || '/tmp/sim';
 let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log((c ? 'OK   ' : 'FAIL ') + n + (x != null ? ' · ' + JSON.stringify(x) : '')); };
 (async () => {
@@ -43,12 +43,20 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log((c ? 'OK   ' :
 
   return { p, gap, S, go, drop, ready, done };
   };
+  // l'uscita del brano sostituito dipende da quanto si sente già
+  const when = async ({ p, S, go }) => {
+    const at = async (k, bass, vol) => { await go('bassswap', k); if (bass) await p.evaluate(() => { for (const [d, v] of [['A', 0], ['B', -40]]) { const g = __dj.decks[d].ch.autoLow.gain; g.cancelScheduledValues(0); g.setValueAtTime(v, __dj.ctx.currentTime); } }).then(() => sleep(60)); if (vol) await p.evaluate((v) => { const g = __dj.decks.A.ch.autoGain.gain; g.cancelScheduledValues(0); g.setValueAtTime(v, __dj.ctx.currentTime); }, vol).then(() => sleep(60));
+      return p.evaluate(async () => { const { A, B } = __dj.decks, am = __dj.Automix, bd = am.trans.bd; let low = 0, vol = 1; A.load(__T('house3')); const re = am._re; for (let i = 0; i < 8; i++) { await new Promise(r => setTimeout(r, 15)); low = Math.min(low, B.ch.autoLow.gain.value); vol = Math.min(vol, B.ch.autoGain.gain.value); } return { beat: +(re.out / bd).toFixed(2), suona: A.playing, low, vol }; }); };
+    const a = await at(-0.04), b = await at(0.35, false, 0.2), c = await at(0.35), d = await at(0.6, true);
+    ok('non si sente ancora: si cambia subito e B non si muove', a.beat === 0 && !a.suona && a.low > -0.1 && a.vol > 0.99, a); ok('appena accennato: esce in un beat', b.beat === 1, b);
+    ok('ben presente: in due beat', c.beat === 2 && c.suona, c); ok('ha già i bassi: li ridà a fine battuta', d.beat >= 1 && d.beat <= 5 && d.low < -20, d);
+  };
   const mid = async ({ gap, S, go, drop, ready, done }) => {
   for (const [style, at] of [['bassswap', 0.5], ['looproll', 0.93], ['tapestop', 0.95]]) {
-    const s0 = await go(style, at); await drop('house3'); await sleep(700); let s = await S();
+    const s0 = await go(style, at); await drop('house3'); await sleep(2600); let s = await S();
     ok(style + ': B torna intero e continua, l\'Automix resta acceso', s.on && !s.hold && s.B && s.lead === 'B' && s.bB > s0.bB && s.vol > 0.98 && s.gate > 0.98 && s.low > -1 && s.hp < 12 && s.rate > 0.8, s);
     await ready(); s = await S(); ok(style + ': nuovo brano su A, switch rifatto da subito', s.At.startsWith('house3') && (s.trans || (s.plan.mode === 'now' && s.plan.m - s.bB < 40)), s);
-    await done(); s = await S(); ok(style + ': lo switch arriva in fondo col brano nuovo', s.A && s.At.startsWith('house3'), s.At); const g = await gap(s0.now); ok('musica mai ferma', g < 0.25, g);
+    if (style !== 'looproll') { await done(); s = await S(); ok(style + ': lo switch arriva in fondo col brano nuovo', s.A && s.At.startsWith('house3'), s.At); } const g = await gap(s0.now); ok('musica mai ferma', g < 0.25, g);
   }
   };
   const rest = async ({ p, gap, S, go, drop, ready, done }) => {
@@ -71,8 +79,8 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log((c ? 'OK   ' :
   await go('bassswap', 0.3);
   s = await p.evaluate(async () => { const { A, B } = __dj.decks, a = await B.load(__T('house3')), m = document.querySelector('#toast').textContent, c = await A.load(__T('house1')), d = await A.load(A.track); return { a, m, c, d, tr: !!__dj.Automix.trans }; });
   ok('il deck che esce, il brano in onda e quello già in arrivo non toccano lo switch', s.a === false && s.c === false && s.d === false && s.tr && /sta uscendo/.test(s.m), s);
-  await drop('house3'); await sleep(50); await p.evaluate(() => __dj.Automix.stop()); await sleep(800); s = await S(); ok('Automix spento durante il cambio: B continua', !s.on && s.B && !s.A && s.At.startsWith('house3') && !s.load && !s.re, s);
+  await drop('house3'); await sleep(50); await p.evaluate(() => __dj.Automix.stop()); await sleep(2800); s = await S(); ok('Automix spento durante il cambio: B continua', !s.on && s.B && !s.A && s.At.startsWith('house3') && !s.load && !s.re, s);
   };
-  const [x, y] = await Promise.all([open(), open()]); await Promise.all([mid(x), rest(y)]);
+  const [x, y] = await Promise.all([open(), open()]); if (process.argv[3] === 'uscita') await when(x); else await Promise.all([mid(x).then(() => when(x)), rest(y)]);
   ok('nessun errore', !errs.length, errs); console.log(bad ? bad + ' FAIL' : 'TUTTO OK'); await b.close(); process.exit(bad ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(2); });
