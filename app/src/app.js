@@ -2626,7 +2626,7 @@ const Automix = {
     // se ne va con l'effetto scelto) e il vecchio è GIÀ uscito quando il nuovo droppa. "m" = beat del vecchio dove entra il nuovo.
     let style = this.chooseStyle(sel, diff, false, iFull, sctx);
     const far = diff > 0.1 ? 'loop' : null; // tempi lontani: le ultime battute del vecchio vanno in loop già al tempo del nuovo, senza cambiare nota
-    const R = far || Math.abs(rO - O.rate) < 1e-4 ? 0 : Math.abs(rO / O.rate - 1) < 0.005 ? 4 : 16;     // beat di rincorsa del vecchio prima dell'ingresso
+    let R = far || Math.abs(rO - O.rate) < 1e-4 ? 0 : Math.abs(rO / O.rate - 1) < 0.005 ? 4 : 16;     // beat di rincorsa del vecchio prima dell'ingresso
     const ent = this.entryOf(I.track), clampB = (k) => Math.max(0, k);
     let land = drop, inBeat = null; // land = beat del nuovo in cui arrivano i suoi bassi
     if (ent === 'intro') inBeat = clampB(b.barOffset + Math.floor((b.firstSoundBeat - b.barOffset) / 4) * 4);
@@ -2636,9 +2636,10 @@ const Automix = {
     const H = vote.how, again = H && H.style === style && H.ent === ent && !!H.far === !!far && Votes.same(H.gO, a) && Votes.same(H.gI, b) ? H : null;
     let L = Lsel === 'auto' && again ? again.L : Lsel === 'auto' ? this.autoLen({ keyS: kr.s, diff, pace, intro: drop - first, bl: b.beatLen }) : far ? Math.min(Lsel, 16) : Lsel;
     if (mode === 'now') L = Math.min(L, 32);
+    const short = far || again ? null : this.lastBeats(O, { L, R, rO, bl: b.beatLen, curBeat, endBeat, sel, style }); if (short) { L = short.L; R = short.R; }
     if (inBeat != null) {
       const d0 = drop - inBeat;
-      if (d0 >= 8 && (ent === 'intro' || d0 <= 64)) L = d0; else { L = Math.min(L, 16); land = inBeat + L; }
+      if (d0 >= 8 && !(short && d0 > L) && (ent === 'intro' || d0 <= 64)) L = d0; else { L = Math.min(L, 16); land = inBeat + L; }
     }
     // intro più corta del passaggio: si ripete a tempo (loop d'ingresso) invece di far droppare il nuovo col vecchio ancora dentro
     let loopIn = null;
@@ -2766,8 +2767,26 @@ const Automix = {
       where += ` · ${L} beat insieme` + (genre === 'club' ? ' · house/techno' : genre === 'trap' ? ' · trap' : genre === 'reggaeton' ? ' · reggaeton' : genre === 'rap' ? ' · rap' : '');
       if (ent === 'intro') where += ' · intro fusa';
     }
-    return { m, L, R, E: 0, genre, hook, inBeat, land, loopIn, far, cont: !!cont,
-      rO, mult: t.mult, oBpm, iBpm: b.bpm, diff, style, kind: f.kind, where, keyLabel: kr.label, mode, sel, keyS: kr.s, share: !again || !!again.share, flow: !again || !!again.flow, liked: !!again, wait: !!wait, ib: ent === 'intro' && !loopIn, pace, drop };
+    return this.noRepeat(I, { m, L, R, E: 0, genre, hook, inBeat, land, loopIn, far, cont: !!cont,
+      rO, mult: t.mult, oBpm, iBpm: b.bpm, diff, style, kind: f.kind, where, keyLabel: kr.label, mode, sel, keyS: kr.s, share: !again || !!again.share, flow: !again || !!again.flow, liked: !!again, wait: !!wait, ib: ent === 'intro' && !loopIn, pace, drop });
+  },
+  // il brano in onda sta per finire e non basta per tutto il passaggio: la rincorsa si accorcia e, se serve, anche lo switch, così il vecchio
+  // resta fino in fondo invece di sparire a metà. null = basta così com'è
+  lastBeats(O, q) {
+    const a = O.a, left = (R) => q.endBeat - a.barOffset - Math.ceil((q.curBeat + R + 1.5 - a.barOffset) / 4) * 4, need = (L) => Math.ceil((L - 1) * q.bl * q.rO / a.beatLen); // l'ultimo beat è già muto
+    // con la parola in loop il vecchio serve solo fino a dove comincia il loop: se ci arriva, va bene com'era
+    const h = q.style === 'hook' || (['random', 'auto'].includes(q.sel) && O.buffer && O.buffer.duration < 75) ? this.pickHook(O, q.bl * q.rO) : null, word = q.L >= 12 && (h ? q.style === 'hook' || h.score >= 0.42 : q.style === 'hook' && !(Stems.ready(O) && O.track._hooks));
+    if (left(q.R) >= need(word ? q.L - this.hookLen(q.L) : q.L)) return null;
+    const near = Math.abs(q.rO / O.rate - 1) < 0.03, R = (near ? [4, 0] : [8, 4]).map(x => Math.min(x, q.R)).find((x, i) => i || left(x) >= need(8)), n = left(R);
+    return { R, L: need(q.L) <= n ? q.L : Math.min(q.L, [24, 16, 8].find(x => need(x) <= n) || 8) };
+  },
+  // il nuovo non ha un'intro e canta subito: ripetere i primi beat del pezzo cantato lo fa ripartire più volte da capo (gli switch fatti così
+  // hanno preso un pollice giù, nessuno un cuore). Entra una volta sola e va avanti, come in quelli piaciuti; i suoi bassi arrivano durante il passaggio.
+  // Scambio voce e Incastro ripetono solo la base, quindi restano com'erano
+  noRepeat(I, p) {
+    const q = p.loopIn; if (!q || q.from !== p.land || q.wraps < 2 || p.liked || I.remote || ['vocalswap', 'weave'].includes(p.style)) return p;
+    if (!Stems.ready(I) || !(Stems.voiceIn(I, I.posOfBeat(q.from), I.posOfBeat(q.from + q.len)) >= 0.5)) return p;
+    p.loopIn = null; p.land = p.inBeat + p.L; return p;
   },
   mixNow() {
     if (!this.on) { toast('Avvia prima l\'Automix'); return; }
@@ -2842,7 +2861,7 @@ const Automix = {
     const tS = p.tS ? p.tS : p.far ? O.timeAtPos(O.posOfBeat(p.m)) : this.rampOut(O, tPrep, p.R, p.rO), tB = (k) => tS + k * u, tD = tB(L);
     // 2) il nuovo: entra dall'intro (o da un pezzo dell'intro in loop) e deve sentirsi presto, senza bassi
     let loopExit = 0;
-    I.loop = null;
+    I.loop = null; if (!O.remote) this.noRepeat(I, p); // le voci possono essere arrivate dopo aver scelto il passaggio
     const weave = p.style === 'weave' ? this.weaveSide(O, I, p) : null; if (p.style === 'weave' && !weave) p.style = 'bassswap';
     if (p.style === 'vocalswap' && !p.far && Stems.ready(O) && !this.sings(O, O.posAt(tB(Math.floor(L / 8) * 4)), O.posAt(tB(L)))) p.style = 'bassswap';
     if (p.style === 'vocalswap' || weave === 'old') this.swapBed(I, p);
