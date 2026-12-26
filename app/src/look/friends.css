@@ -16,7 +16,7 @@ body.friends .bottom>*{display:none}body.friends .fr{display:grid}
 /* ---------- elenco ---------- */
 .fr-side{padding:8px}.fr-me{display:flex;align-items:center;gap:4px;margin-bottom:6px}.fr-me:empty{display:none}
 .fr-id{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:50px;padding:0 10px 0 8px;border:0;border-radius:12px;background:none;text-align:left}.fr-id:hover{background:var(--soft)}
-.fr-id .mm-av{width:32px;height:32px;font-size:12px}.fr-id b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:800;font-size:18px;font-stretch:76%}.fr-id b i,.fr-r b i,.fr-big i,.fr-hand i{color:var(--dim);font-weight:600}
+.fr-id .mm-av{width:32px;height:32px;font-size:12px}.fr-id b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:800;font-size:18px;font-stretch:76%}.fr-id b i,.fr-r b i,.fr-big i,.fr-hand i{margin-left:.26em;color:var(--dim);font-weight:600}
 .fr-id svg{flex:none;width:16px;height:16px;color:var(--faint);transition:color .18s,transform .3s cubic-bezier(.34,1.45,.5,1)}.fr-id:hover svg{color:#fff}.fr-id:active svg{transform:scale(.8)}
 .fr-add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 4px;align-items:center;margin:0 4px 10px}.fr-add[hidden]{display:none}
 .fr-add input{height:40px;padding:0 12px;border:0;border-radius:10px;background:#1a1d24;font-size:15px}.fr-err{grid-column:1/-1;margin:6px 2px 0;color:#ff8b98;font-size:13px;line-height:1.35}.fr-err:empty{display:none}
@@ -101,7 +101,7 @@ button.fr-r:hover{background:rgba(255,255,255,.04)}.fr-r.on,button.fr-r.on:hover
 
 /* nel back to back e nelle impostazioni */
 .sidepanel .fr-jam{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:38px;margin:4px 0 8px;border-radius:11px;font-weight:650}.fr-jam svg{width:18px;height:18px}.jam-who .fr-ic{width:28px;height:28px}
-.fr-hand{display:inline-flex;align-items:center;gap:9px;font-family:var(--num);font-weight:700;font-size:15px}.fr-hand i{font-style:normal;margin-left:-9px}.fr-hand svg{width:15px;height:15px;color:var(--dim)}
+.fr-hand{display:inline-flex;align-items:center;gap:9px;font-family:var(--num);font-weight:700;font-size:15px}.fr-hand i{font-style:normal;margin-left:calc(.26em - 9px)}.fr-hand svg{width:15px;height:15px;color:var(--dim)}
 
 /* finestra stretta: il profilo lascia il posto alla chat e "Suona insieme" sale accanto al nome */
 @media (max-width:1180px){.fr{grid-template-columns:236px minmax(0,1fr)}.fr-prof{display:none}.fr-duo{display:block}}
