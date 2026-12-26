@@ -604,8 +604,11 @@ const Hands = {
 const FxPop = {
   el: null, d: null, what: '', t: 0, over: false,
   bind(d, car, what) {
-    car.addEventListener('pointerenter', (e) => { if (e.pointerType === 'touch') return; this.over = true; clearTimeout(this.t); this.t = setTimeout(() => this.open(d, what), this.d ? 0 : 110); });
-    car.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') this.leave(); });
+    // l'elenco si apre se il mouse ci va, non se è il deck a spostarsi sotto il mouse fermo (in B2B i deck si aprono e si chiudono)
+    const enter = (e) => { if (e.pointerType === 'touch' || this.in === car || (e.clientX === this.mx && e.clientY === this.my)) return; this.in = car; this.over = true; clearTimeout(this.t); this.t = setTimeout(() => this.open(d, what), this.d ? 0 : 110); };
+    if (!this.mt) { this.mt = true; for (const v of ['pointermove', 'pointerdown', 'pointerup']) document.addEventListener(v, (e) => { this.mx = e.clientX; this.my = e.clientY; }, { passive: true }); } // dopo "enter", che sente il mouse prima di qui
+    car.addEventListener('pointerenter', enter); car.addEventListener('pointermove', enter);
+    car.addEventListener('pointerleave', (e) => { if (this.in === car) this.in = null; else return; if (e.pointerType !== 'touch') this.leave(); });
     car.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !Phone.on) this.peek(d, what, 3500); });
   },
   leave() { this.over = false; clearTimeout(this.t); this.t = setTimeout(() => this.close(), 240); },
