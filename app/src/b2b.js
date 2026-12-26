@@ -166,7 +166,7 @@ const B2B = (() => {
   }
   function tell(now) {
     const direct = C.direct(partner.id), T = Date.now();
-    const st = { A: deckInfo(decks.A), B: deckInfo(decks.B), am: Jam.amInfo() }, q = (x) => x && [x.k, x.play, x.air, x.rate, x.cue, x.hot, x.loop, x.sync, x.range, x.kl, x.st > 0];
+    const st = { A: deckInfo(decks.A), B: deckInfo(decks.B), am: Jam.amInfo() }, q = (x) => x && [x.k, x.play, x.air, x.rate, x.cue, x.hot, x.loop, x.sync, x.range, x.kl, x.hd, x.st > 0];
     const s2 = JSON.stringify([q(st.A), q(st.B), st.am]);
     // diretto: 5 volte al secondo; dal server: quando cambia qualcosa e ogni 2 s (il socio fa scorrere il tempo da solo)
     if (now || (direct && T - lastSent >= 190) || s2 !== sig || T - lastSent > 2000) { sig = s2; lastSent = T; st.n = ++deckN; C.send('decks', st, partner.id); }
@@ -371,7 +371,7 @@ const B2B = (() => {
   const summary = () => (partner ? `Con ${partner.name}, ${link === 'direct' ? 'diretto' : 'via internet'}` : C ? 'In attesa del socio' : '');
   // quello che serve a jam.js
   const core = {
-    get partner() { return partner; }, get away() { return !!(C && S && !partner && (S.role === 'host' ? lastPartner && S.ptok : S.tok)); }, get role() { return S ? S.role : ''; }, get jam() { return jam; }, get link() { return link; }, me, mine, jamDo, epochOf, push, paintJam, fillJam, bindDrag, get dragging() { return dragging; }, okPhoto: (s) => okPhoto(s),
+    get partner() { return partner; }, get away() { return !!(C && S && !partner && (S.role === 'host' ? lastPartner && S.ptok : S.tok)); }, get role() { return S ? S.role : ''; }, get jam() { return jam; }, get link() { return link; }, me, mine, jamDo, epochOf, push, repaint: () => paint(), paintJam, fillJam, bindDrag, get dragging() { return dragging; }, okPhoto: (s) => okPhoto(s),
     get direct() { return !!(C && partner && C.direct(partner.id)); }, get bulk() { return C && partner ? C.bulk(partner.id) : null; },
     send(ev, p) { if (C && partner) C.send(ev, p, partner.id); }, local: (t) => { const o = C && partner && C.clk.get(partner.id); return t - (o ? o.off : 0); },
   };

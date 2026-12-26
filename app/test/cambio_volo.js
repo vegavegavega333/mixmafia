@@ -73,8 +73,8 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log((c ? 'OK   ' :
   s0 = await go('bassswap', 0.4); await p.evaluate(() => { const t = Object.assign({}, __T('house3'), { id: 9999, key: 'rotto', file: new File(['x'], 'rotto.wav'), name: 'rotto.wav', title: 'rotto', _sp: null, _same: null }); window.__r = __dj.decks.A.load(t); });
   await ready(); s = await S(); ok('resta il brano di prima e lo switch si rifà', s.At.startsWith('house2') && s.B && (s.plan || s.trans), s);
 
-  await go('bassswap', 0.4); await p.click('#deckA .play'); await sleep(200); await drop('house3'); await ready(); s = await S(); ok('caricato, la pausa resta', s.hold && s.At.startsWith('house3'), s);
-  await p.click('#deckB .play'); await sleep(500); const s1 = await S(); ok('Play: B riparte intero dallo stesso punto', !s1.hold && s1.B && s1.bB >= s.bB && s1.bB < s.bB + 3 && s1.vol > 0.98, s1); await done(); ok('e lo switch si fa', (await S()).At.startsWith('house3'));
+  await go('bassswap', 0.4); await p.$eval('#deckA .play', e => e.click()); await sleep(200); ok('Pausa: tutto fermo', (await S()).hold); await drop('house3'); await ready(); s = await S(); ok('caricato, la pausa resta', s.hold && s.At.startsWith('house3'), s);
+  await p.$eval('#deckB .play', e => e.click()); await sleep(500); const s1 = await S(); ok('Play: B riparte intero dallo stesso punto', !s1.hold && s1.B && s1.bB >= s.bB && s1.bB < s.bB + 3 && s1.vol > 0.98, s1); await done(); ok('e lo switch si fa', (await S()).At.startsWith('house3'));
 
   await go('bassswap', 0.3);
   s = await p.evaluate(async () => { const { A, B } = __dj.decks, a = await B.load(__T('house3')), m = document.querySelector('#toast').textContent, c = await A.load(__T('house1')), d = await A.load(A.track); return { a, m, c, d, tr: !!__dj.Automix.trans }; });

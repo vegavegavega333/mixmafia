@@ -9,6 +9,7 @@ const DVAR = { A: '--a', B: '--b', C: '--jc', D: '--jd' };
 const deckVar = (id) => `var(${DVAR[id]})`;
 const Jam = (() => {
   const SIDE = { A: 'C', B: 'D', C: 'A', D: 'B' }, IDS = ['C', 'D'];
+  const NUM = { A: 1, B: 2, C: 1, D: 2 };
   const opt = Object.assign({ share: true, ctl: true }, (() => { try { return JSON.parse(localStorage.mmJam || '{}'); } catch (e) { return {}; } })());
   const core = () => B2B.core, linked = () => !!(window.B2B && B2B.linked), send = (ev, p) => core().send(ev, p);
   const mate = () => (core().partner || pal || {}).name || 'il socio';
@@ -40,7 +41,7 @@ const Jam = (() => {
     // questi invece li chiama il DJ
     toggle() { press(this, '.play'); } cueBtn() { press(this, '.cue'); } syncBtn() { press(this, '.sync'); } sync() { press(this, '.sync'); }
     seek(p) { cmd({ d: this.id, a: 'seek', v: p }); } beatJump(n) { press(this, '.bj', n < 0 ? 0 : 1); } hotCue(i, del) { press(this, '.pad', i, del); }
-    async load(t) { if (!t) return false; if (this.air) { toast(`Il deck ${this.id} è in onda`); return false; } cmd({ d: this.id, a: 'load', k: t.key }); return true; }
+    async load(t) { if (!t) return false; if (this.air) { toast(`${label(this)} è in onda`); return false; } cmd({ d: this.id, a: 'load', k: t.key }); return true; }
     apply(r) {
       if (!r) { if (this.track) { this.k = this.track = this.a = this.buffer = this.overviewImg = null; this.playing = this.air = false; this.lv = [0, 0]; this.pausedPos = 0; updateDeckUI(this); this.art(); } return; }
       const k = r.k || r.title, ct = ctx.currentTime, was = this.playing;
@@ -54,6 +55,7 @@ const Jam = (() => {
       const rate = r.rate || 1, dt = r.play ? (core().epochOf(ct) - core().local(r.at)) / 1000 : 0, L = r.loop;
       const st = r.st ? ct + r.st - dt : 0; let pos = r.pos + (st ? 0 : dt * rate); if (L && r.pos <= L.end && pos > L.end) pos = L.start + (pos - L.end) % Math.max(0.01, L.end - L.start);
       this.loop = L; this.cue = r.cue; this.hot = r.hot; this.syncOn = r.sync; this.range = r.range; this.air = r.play && r.air; this.lv = r.lv; Keylock.on[this.id] = r.kl;
+      { const h = Hands.S[this.id], q = r.hd; h.fx.sel = q[0]; h.fx.on = q[1]; h.roll = q[2]; h.loop = q[3]; h.brake = q[4]; h.rl = q[5]; FxPop.sync(this); }
       // lo stato arriva 5 volte al secondo con qualche ms di incertezza: se siamo già lì non si tocca niente e l'onda scorre liscia
       if (!(was && r.play && !st && this.segs.length === 1 && Math.abs(this.segs[0].rate - rate) < 1e-4 && Math.abs(this.posAt(ct) - pos) < 0.012)) this.segs = [st ? { t: st, pos, rate } : { t: ct, pos, rate }];
       this.playing = r.play; this.pausedPos = pos; this.rateNow = rate;
@@ -87,19 +89,33 @@ const Jam = (() => {
       for (const k of [...ch.querySelectorAll('.knob'), ...el.querySelectorAll('.knob')]) { k._val = k.querySelector('.val'); knobRender(k); }
       const wv = document.createElement('div'); wv.className = 'wv jd'; wv.innerHTML = `<canvas id="wave${id}"></canvas>`; $('#waves').append(wv);
     }
-    for (const id of ['A', 'B', ...IDS]) { const w = $('#wave' + id).parentNode, i = document.createElement('i'); i.className = 'jd-tag'; i.textContent = id; i.style.setProperty('--dc', deckVar(id)); w.append(i); const a = document.createElement('span'); a.className = 'jd-av'; $('#deck' + id + ' .top').prepend(a); }
-    const w = document.createElement('div'); w.id = 'jamWho'; w.className = 'jam-who'; $('header .spacer').before(w);
-    for (const id of IDS) { const d = decks[id] = new MateDeck(id); d.spin = d.el.querySelector('.disc-spin'); d.vu = [$('#vu' + id), $('#pk' + id)]; Hands.S[id] = { track: null }; bind(d); updateDeckUI(d); }
-    $('.console').addEventListener('click', (e) => { const d = e.target.closest('.deck.mini'); if (d && !document.body.classList.contains('browse') && !e.target.closest('button,input,canvas,.disc')) { open = d.classList.contains('jd'); fit(true); } });
+    for (const id of ['A', 'B', ...IDS]) { const w = $('#wave' + id).parentNode, i = document.createElement('i'); i.className = 'jd-tag'; i.innerHTML = `<u>${id}</u><span></span>`; i.style.setProperty('--dc', deckVar(id)); w.append(i); const a = document.createElement('span'); a.className = 'jd-av'; $('#deck' + id + ' .top').prepend(a);
+      const n = document.createElement('button'); n.className = 'jd-nm'; n.onclick = () => { setFocusDeck(decks[own2(id)]); sel(IDS.includes(id)); }; $('#deck' + id + ' .artist').before(n); }
+    // il crossfader del suo mixer, al posto del mio quando suono sui suoi deck
+    const xf = $('.xfade').cloneNode(true), xi = xf.querySelector('input'); xf.classList.add('jd'); xi.id = 'xfaderJ'; xf.querySelector('.xa').textContent = 'C'; xf.querySelector('.xb').textContent = 'D'; xi.oninput = () => xfMate(+xi.value); xi.ondblclick = () => xfMate(0.5); $('.xfade').after(xf);
+    const w = document.createElement('div'); w.id = 'jamWho'; w.className = 'jam-who'; $('header .spacer').before(w); w.onclick = (e) => { const b = e.target.closest('[data-bank]'); if (b) sel(b.dataset.bank === '1'); };
+    for (const id of IDS) { const d = decks[id] = new MateDeck(id); d.spin = d.el.querySelector('.disc-spin'); d.vu = [$('#vu' + id), $('#pk' + id)]; Hands.S[id] = { track: null, fx: { sel: 0, on: false, amt: 0.5 }, roll: 3, loop: 3, brake: 0, rl: false }; bind(d); updateDeckUI(d); }
+    $('.console').addEventListener('click', (e) => { const d = e.target.closest('.deck'); if (!up || Phone.on || !d || e.target.closest('button,input,select,canvas,.disc,.dmore')) return; const id = d.id.slice(4); setFocusDeck(decks[own2(id)]); sel(IDS.includes(id)); });
+    // mentre suono sui suoi deck, in libreria i tasti A e B caricano su C e D
+    $('#libBody').addEventListener('click', (e) => { const x = bank && !Phone.on && e.target.closest('[data-act=A],[data-act=B]'); if (!x) return; e.stopPropagation(); const t = byId(x.closest('tr').dataset.id); if (t) deck(x.dataset.act).load(t); }, true);
     for (const v of ['click', 'input', 'pointerdown', 'pointerup', 'keydown']) document.addEventListener(v, () => { if (up) core().push(); }, { capture: true, passive: true });
     addEventListener('resize', () => fit()); new MutationObserver(() => { const b = document.body.classList.contains('browse'); if (b !== fit.b) { fit.b = b; fit(); } }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   }
   // su uno schermo basso quattro deck interi non ci stanno: una coppia è intera, l'altra tiene disco, onda, Cue, Play e Sync. Un clic e si scambiano
-  let open = false;
+  // ---------- su quali dischi suono ----------
+  // Una riga per volta: i miei due deck o i due del socio. Console MIDI, tastiera, crossfader e tasti A/B della libreria vanno alla riga scelta,
+  // come se fossi davanti alla sua console. Col mouse si può sempre toccare qualunque deck, senza scegliere niente.
+  let bank = false;
+  const own2 = (id) => (IDS.includes(id) ? SIDE[id] : id), deck = (id) => (bank && up && decks.C ? decks[SIDE[own2(id)]] : decks[own2(id)]);
+  const nameOf = (id) => (IDS.includes(id) ? mate() : core().me().name || 'Tu'), label = (d) => (up ? `${nameOf(d.id)} ${NUM[d.id]}` : `Deck ${d.id}`);
+  function sel(on) {
+    on = !!on; if (on && !up) return toast('Per suonare sui deck del socio serve una jam aperta'); if (on && am && am.ctl === false) return toast(`${mate()} non lascia usare i suoi deck`);
+    if (on === bank) return; bank = on; Midi.handover(); document.body.classList.toggle('b2b-mate', on); if (focusDeck) setFocusDeck(focusDeck); if (Phone.on) { if (Phone.mate !== on) Phone.pair(on); } else fit(true); who();
+  }
   function fit(move) {
     if (!decks.C) return; if (Phone.on) return Phone.jam(up); // sul telefono si vede una coppia di deck per volta
     const all = ['A', 'B', ...IDS].map((id) => decks[id].el), y0 = all.map((e) => e.getBoundingClientRect().top), low = innerHeight < 940, lib = document.body.classList.contains('browse');
-    for (const e of all) { const m = up && (lib || (low && e.classList.contains('jd') !== open)); e.classList.toggle('mini', m); e.classList.toggle('slim', up && !m); const x = m && !lib ? 'Clicca per aprire tutti i comandi' : ''; if (x) e.title = x; else e.removeAttribute('title'); }
+    for (const e of all) { const m = up && (lib || (low && e.classList.contains('jd') !== bank)); e.classList.toggle('mini', m); e.classList.toggle('slim', up && !m); const x = m && !lib ? 'Clicca per suonare su questi deck' : ''; if (x) e.title = x; else e.removeAttribute('title'); }
     if (move && !matchMedia('(prefers-reduced-motion:reduce)').matches) all.forEach((e, i) => {
       const y = y0[i] - e.getBoundingClientRect().top; if (y) e.animate([{ transform: `translateY(${y}px)` }, { transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.34,1.45,.5,1)' });
       if (!e.classList.contains('mini')) [...e.querySelectorAll('.full .row,.pitch')].forEach((q, k) => q.animate([{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }], { duration: 300, delay: 60 + k * 35, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' }));
@@ -107,9 +123,9 @@ const Jam = (() => {
     requestAnimationFrame(() => { for (const d of list()) d.renderOverview(); });
   }
   function show(on) {
-    if (on === up) return; up = on;
+    if (on === up) return; if (!on) { sel(false); letGo(); } up = on;
     if (on && !decks.C) build();
-    document.body.classList.toggle('b2b-on', on); open = false; fit();
+    document.body.classList.toggle('b2b-on', on); fit();
     if (on) {
       sentA = {}; sentUi = {}; sentCov.clear(); libSig = ''; whoK = '';
       const els = [...$$('.jd'), $('#jamWho')]; if (!matchMedia('(prefers-reduced-motion:reduce)').matches) els.forEach((e, i) => e.animate([{ opacity: 0, transform: e.classList.contains('deck') ? `translateX(${e.id === 'deckC' ? -28 : 28}px)` : 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: i * 45, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' }));
@@ -121,14 +137,34 @@ const Jam = (() => {
   }
   const list = () => (up ? [decks.A, decks.B, decks.C, decks.D] : [decks.A, decks.B]);
   function who() {
-    const c = core(), p = c.partner || pal, st = !c.partner ? (c.away ? 'Aspetto che torni…' : 'Finisce lo switch…') : c.link === 'direct' ? 'Diretto' : c.link === 'relay' ? 'Via internet' : 'Riconnessione…', k = [p.name, st, (p.photo || '').length, (p.photo || '').slice(-20), c.me().name, (c.me().photo || '').slice(-20)].join(); if (k === whoK) return; whoK = k; document.body.classList.toggle('b2b-away', !c.partner);
-    $('#jamWho').innerHTML = `${Profile.avatar(p, 'sm')}<b>${escapeHtml(p.name)}</b><span><i class="cn-dot ${!c.partner ? 'wait' : c.link === 'direct' ? 'ok' : c.link === 'relay' ? 'ok2' : 'wait'}"></i>${st}</span>`;
-    for (const id of ['A', 'B', ...IDS]) { const m = IDS.includes(id), a = $('#deck' + id + ' .jd-av'); a.innerHTML = Profile.avatar(m ? p : c.me(), 'sm'); a.title = m ? 'Deck di ' + p.name : 'Il tuo deck'; }
+    const c = core(), p = c.partner || pal, st = !c.partner ? (c.away ? 'Aspetto che torni…' : 'Finisce lo switch…') : c.link === 'direct' ? 'Diretto' : c.link === 'relay' ? 'Via internet' : 'Riconnessione…', k = [p.name, st, (p.photo || '').length, (p.photo || '').slice(-20), c.me().name, (c.me().photo || '').slice(-20), bank].join(); if (k === whoK) return; whoK = k; document.body.classList.toggle('b2b-away', !c.partner);
+    const seg = (q, m) => `<button data-bank="${m ? 1 : 0}" class="${bank === m ? 'on' : ''}" aria-pressed="${bank === m}" title="${m ? `Suona sui deck di ${escapeHtml(q.name)}` : 'Suona sui tuoi deck'}: console, tastiera e crossfader vanno lì (freccia ${m ? 'giù' : 'su'})">${Profile.avatar(q, 'sm')}<b>${escapeHtml(q.name)}</b></button>`;
+    $('#jamWho').innerHTML = `<em>Suoni su</em><div class="jw-seg">${seg(c.me(), false)}${seg(p, true)}</div><span><i class="cn-dot ${!c.partner ? 'wait' : c.link === 'direct' ? 'ok' : c.link === 'relay' ? 'ok2' : 'wait'}"></i>${st}</span>`;
+    for (const id of ['A', 'B', ...IDS]) { const m = IDS.includes(id), a = $('#deck' + id + ' .jd-av'); a.innerHTML = Profile.avatar(m ? p : c.me(), 'sm'); a.title = m ? 'Deck di ' + p.name : 'Il tuo deck';
+      const n = (m ? p : c.me()).name || 'DJ', s = (n.length > 9 ? n.slice(0, 8) + '…' : n) + ' ' + NUM[id], b = $('#deck' + id + ' .jd-nm'); b.textContent = $('#wave' + id).parentNode.querySelector('.jd-tag span').textContent = chOf(id).dataset.nm = s; b.classList.toggle('on', m === bank); b.setAttribute('aria-pressed', m === bank); b.title = m ? `Suona sui deck di ${n}` : 'Suona sui tuoi deck'; }
     side();
   }
 
   // ---------- comandi: dal mio schermo ai suoi deck ----------
-  function cmd(m) { if (!linked()) return; if (am && am.ctl === false) { if (performance.now() - (cmd.t || -1e9) > 3000) { cmd.t = performance.now(); toast(`${mate()} non lascia usare i suoi deck`); } return; } send('cmd', Object.assign(m, { d: SIDE[m.d] })); }
+  function can() { if (!linked()) return false; if (!am || am.ctl !== false) return true; if (performance.now() - (can.t || -1e9) > 3000) { can.t = performance.now(); toast(`${mate()} non lascia usare i suoi deck`); } return false; }
+  // manopole, cursori e piatto mandano centinaia di valori al secondo: ne parte uno ogni 12 ms, l'ultimo (o la somma, per il piatto). Un tasto li fa partire subito, così l'ordine resta quello delle mani
+  const slow = new Map(); let slowT = 0, slowAt = 0;
+  const wire = (m) => send('cmd', Object.assign({}, m, { d: SIDE[m.d] }));
+  function flush() { clearTimeout(slowT); slowT = 0; slowAt = performance.now(); const L = [...slow.values()]; slow.clear(); L.forEach(wire); }
+  function cmd(m) { if (!can()) return; if (slow.size) flush(); wire(m); }
+  function slide(m) {
+    if (!can()) return; const k = m.d + m.a + (m.k || ''), o = slow.get(k); if (o && (m.a === 'scr' || m.a === 'jog')) o.v += m.v; else slow.set(k, m); if (slowT) return;
+    const w = (core().direct ? 12 : 100) - (performance.now() - slowAt); if (w <= 0) flush(); else slowT = setTimeout(flush, w);
+  }
+  // ---- la mia console sui suoi deck (midi.js) ----
+  const far = (d, x, on = true, o) => cmd(Object.assign({ d: d.id, a: 'mi', x, v: on ? 1 : 0 }, o));
+  function touch(d, on) { d.hand = on; cmd({ d: d.id, a: on ? 'scr1' : 'scr0' }); }
+  const jog = (d, n, sec) => slide(d.hand ? { d: d.id, a: 'scr', v: sec } : { d: d.id, a: 'jog', v: n });
+  let xfT = -1e9; function xfMate(v) { xfT = performance.now(); $('#xfaderJ').value = v; slide({ d: 'C', a: 'xf', v }); }
+  function rateTo(d, r) { d._rt = { r, t: performance.now() }; const s = d.el.querySelector('.pitchSl'); s.value = clamp((r - 1) / d.range, -1, 1); slide({ d: d.id, a: 'pitch', v: +s.value }); }
+  const pick = (d, what, i) => cmd({ d: d.id, a: what === 'fx' ? 'fxi' : 'roli', v: i });
+  // valore a schermo di un comando del socio, per l'aggancio morbido della console
+  const val = (d, a) => (a === 'rate' ? (d._rt && performance.now() - d._rt.t < 700 ? d._rt.r : d.rateNow) : a === 'fader' ? +chOf(d.id).querySelector('.fader').value : +(a === 'fxamt' ? d.el.querySelector('.hamt') : chOf(d.id).querySelector(`[data-k="${a}"]`)).dataset.v);
   function press(d, q, n = 0, shift) { const s = KEYS.findIndex((x) => x[0] === q); cmd({ d: d.id, a: 'ck', i: s + '.' + n, s: shift ? 1 : 0 }); }
   function bind(d) {
     const el = d.el, id = d.id, find = (e) => { for (const [i, k] of keysOf(el)) if (k.e === e) return [i, k]; return null; };
@@ -140,8 +176,10 @@ const Jam = (() => {
       else k.e.addEventListener('click', (e) => cmd({ d: id, a: 'ck', i, s: e.shiftKey ? 1 : 0 }));
     }
     for (const c of el.querySelectorAll('.hcar')) { let acc = 0; c.addEventListener('wheel', (e) => { e.preventDefault(); acc += e.deltaY * (e.deltaMode ? 30 : 1); if (Math.abs(acc) < 30) return; const b = find(c.querySelector(acc > 0 ? '.hnext' : '.hprev')); acc = 0; if (b) cmd({ d: id, a: 'ck', i: b[0] }); }, { passive: false }); }
+    FxPop.bind(d, el.querySelector('.fxcar'), 'fx'); FxPop.bind(d, el.querySelector('.rollcar'), 'roll');
+    el.querySelector('.brk').addEventListener('wheel', (e) => { e.preventDefault(); slide({ d: id, a: 'brk', v: Hands.S[id].brake = clamp(Hands.S[id].brake - Math.sign(e.deltaY) * 0.2, 0, 6) }); }, { passive: false });
     // pitch, posizione, manopole e fader: si manda il valore
-    const sl = el.querySelector('.pitchSl'); sl.oninput = () => cmd({ d: id, a: 'pitch', v: +sl.value }); sl.ondblclick = () => press(d, '.reset');
+    const sl = el.querySelector('.pitchSl'); sl.oninput = () => slide({ d: id, a: 'pitch', v: +sl.value }); sl.ondblclick = () => press(d, '.reset');
     const ov = el.querySelector('.overview'); ov.onclick = (e) => { const r = ov.getBoundingClientRect(); if (d.dur) d.seek((e.clientX - r.left) / r.width * d.dur); };
     const knob = (k, put) => {
       const min = +k.dataset.min, max = +k.dataset.max; let y0 = 0, v0 = 0; const set = (v) => { k._mine = performance.now(); k.dataset.v = v; knobRender(k); put(v); };
@@ -150,15 +188,15 @@ const Jam = (() => {
       k.addEventListener('wheel', (e) => { e.preventDefault(); set(clamp(+k.dataset.v - Math.sign(e.deltaY) * 0.05 * (max - min) / 2, min, max)); }, { passive: false });
       return set;
     };
-    const amt = el.querySelector('.hamt'); knob(amt, (v) => cmd({ d: id, a: 'amt', v })); amt.addEventListener('dblclick', () => cmd({ d: id, a: 'amt0' }));
-    const ch = chOf(id); ch.querySelectorAll('.knob').forEach((k) => { const set = k._set = knob(k, (v) => cmd({ d: id, a: 'mix', k: k.dataset.k, v })); k.addEventListener('dblclick', () => set(+k.dataset.def)); });
-    const f = ch.querySelector('.fader'); f.oninput = () => { f._mine = performance.now(); cmd({ d: id, a: 'mix', k: 'fader', v: +f.value }); }; f.ondblclick = () => { f.value = 0.85; f.oninput(); };
+    const amt = el.querySelector('.hamt'); amt._set = knob(amt, (v) => slide({ d: id, a: 'amt', v })); amt.addEventListener('dblclick', () => cmd({ d: id, a: 'amt0' }));
+    const ch = chOf(id); ch.querySelectorAll('.knob').forEach((k) => { const set = k._set = knob(k, (v) => slide({ d: id, a: 'mix', k: k.dataset.k, v })); k.addEventListener('dblclick', () => set(+k.dataset.def)); });
+    const f = ch.querySelector('.fader'); f.oninput = () => { f._mine = performance.now(); slide({ d: id, a: 'mix', k: 'fader', v: +f.value }); }; f.ondblclick = () => { f.value = 0.85; f.oninput(); };
     // disco: lo scratch si fa da qui, il suono è sul suo PC
     const D = el.querySelector('.disc'), ang = (e) => { const r = D.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2; return Math.hypot(x, y) < 8 ? null : Math.atan2(y, x); };
-    let last = null, on = false, sum = 0, tm = 0; const flush = () => { if (sum) { cmd({ d: id, a: 'scr', v: sum }); sum = 0; } };
-    D.addEventListener('pointerdown', (e) => { if (e.button || !d.track) return; e.preventDefault(); D.setPointerCapture(e.pointerId); on = true; last = ang(e); cmd({ d: id, a: 'scr1' }); clearInterval(tm); tm = setInterval(flush, core().direct ? 16 : 100); });
-    D.addEventListener('pointermove', (e) => { if (!on) return; const a = ang(e); if (a != null && last != null) { let k = a - last; if (k > Math.PI) k -= 2 * Math.PI; if (k < -Math.PI) k += 2 * Math.PI; sum += k / (2 * Math.PI) * TURN; } last = a; });
-    const end = () => { if (!on) return; on = false; clearInterval(tm); flush(); cmd({ d: id, a: 'scr0' }); }; for (const v of ['pointerup', 'pointercancel', 'lostpointercapture']) D.addEventListener(v, end);
+    let last = null, on = false;
+    D.addEventListener('pointerdown', (e) => { if (e.button || !d.track) return; e.preventDefault(); D.setPointerCapture(e.pointerId); on = true; last = ang(e); cmd({ d: id, a: 'scr1' }); });
+    D.addEventListener('pointermove', (e) => { if (!on) return; const a = ang(e); if (a != null && last != null) { let k = a - last; if (k > Math.PI) k -= 2 * Math.PI; if (k < -Math.PI) k += 2 * Math.PI; if (k) slide({ d: id, a: 'scr', v: k / (2 * Math.PI) * TURN }); } last = a; });
+    const end = () => { if (!on) return; on = false; cmd({ d: id, a: 'scr0' }); }; for (const v of ['pointerup', 'pointercancel', 'lostpointercapture']) D.addEventListener(v, end);
     // un brano lasciato sul suo deck parte dalla mia libreria (o dalla sua) e lo carica il suo PC
     el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drag'); }); el.addEventListener('dragleave', () => el.classList.remove('drag'));
     el.addEventListener('drop', async (e) => { e.preventDefault(); el.classList.remove('drag'); const t = byId(e.dataTransfer.getData('text/x-track')); if (t) return d.load(t); if (e.dataTransfer.files.length) { const a = await addFiles(e.dataTransfer.files); if (a[0]) d.load(a[0]); } });
@@ -169,6 +207,11 @@ const Jam = (() => {
 
   // ---------- comandi: quelli del socio sui miei deck ----------
   const LIFT = { fader: [0, 1], trim: [-1, 1], hi: [-1, 1], mid: [-1, 1], low: [-1, 1], filter: [-1, 1] };
+  // tasti e piatto tenuti giù da lontano: se il collegamento cade il rilascio non arriva più, e si fa qui
+  const held = new Map();
+  function down(k, off, ms = 30000) { lift(k); held.set(k, { off, t: setTimeout(() => { held.delete(k); off(); }, ms) }); }
+  function lift(k) { const h = held.get(k); if (h) { clearTimeout(h.t); held.delete(k); } }
+  function letGo() { for (const [k, h] of [...held]) { lift(k); try { h.off(); } catch (e) { console.warn('Jam, rilascio:', e); } } }
   async function run(m) {
     const d = m.d === 'A' || m.d === 'B' ? decks[m.d] : null; if (!d || !opt.ctl) return;
     const u = sentUi[d.id]; if (u && m.k) delete u[m.k]; if (u && m.a === 'amt') delete u[AMT]; // gli si risponde sempre: se intanto l'ho mosso io, vale il mio
@@ -177,13 +220,20 @@ const Jam = (() => {
     if (m.a === 'ck' && btn) btn.dispatchEvent(new MouseEvent('click', { shiftKey: !!m.s }));
     else if ((m.a === 'dn' || m.a === 'up') && btn && key.hold) {
       // il puntatore vero è sull'altro PC: qui non c'è niente da catturare
-      btn.setPointerCapture = () => { }; try { btn.dispatchEvent(new PointerEvent(m.a === 'dn' ? 'pointerdown' : 'pointerup', { button: 0, pointerId: 990 })); } finally { delete btn.setPointerCapture; }
-      clearTimeout(btn._far); if (m.a === 'dn') btn._far = setTimeout(() => btn.dispatchEvent(new PointerEvent('pointerup', { button: 0, pointerId: 990 })), 30000); // rete caduta a tasto premuto
+      const go = (t) => { btn.setPointerCapture = () => { }; try { btn.dispatchEvent(new PointerEvent(t, { button: 0, pointerId: 990 })); } finally { delete btn.setPointerCapture; } }; go(m.a === 'dn' ? 'pointerdown' : 'pointerup');
+      if (m.a === 'dn') down(d.id + m.i, () => go('pointerup')); else lift(d.id + m.i);
     } else if (m.a === 'pitch') { const s = d.el.querySelector('.pitchSl'); s.value = clamp(v, -1, 1); s.oninput(); }
     else if (m.a === 'seek' && d.buffer) { if (Guard.mixing(d)) return; d.seek(v); }
     else if (m.a === 'amt') Hands.setAmt(d, clamp(v, 0, 1)); else if (m.a === 'amt0') Hands.resetFx(d);
     else if (m.a === 'mix' && Object.hasOwn(LIFT, m.k)) mixerSet(d.id, m.k, clamp(v, ...LIFT[m.k]));
-    else if (m.a === 'scr1') Hands.scratchStart(d); else if (m.a === 'scr') Hands.scratchMove(d, clamp(v, -4, 4)); else if (m.a === 'scr0') Hands.scratchEnd(d);
+    else if (m.a === 'xf') setXfader(clamp(v, 0, 1)); else if (m.a === 'brk') Hands.setBrake(d, clamp(v, 0, 6));
+    else if (m.a === 'fxi') Hands.setFx(d, clamp(v | 0, 0, HAND_FX.length - 1)); else if (m.a === 'roli') Hands.setRoll(d, v | 0);
+    else if (m.a === 'jog') Midi.push(d, clamp(v, -3000, 3000));
+    else if (m.a === 'mi' && MIDI_DECK.has(m.x)) {
+      const o = { k: m.k == null ? null : Math.sign(num(m.k, -1e3, 1e3, 0)), i: num(m.i, 0, 7, 0) | 0, mode: Object.hasOwn(MIDI_PADS, m.mode) ? m.mode : 'cue', sh: !!m.sh }, on = !!m.v, K = d.id + m.x + o.i;
+      if (MIDI_HOLD.has(m.x)) { if (on) down(K, () => Midi.key(d, m.x, false, o)); else lift(K); } Midi.key(d, m.x, on, o);
+    }
+    else if (m.a === 'scr1') { if (Hands.scratchStart(d)) down(d.id + 'scr', () => Hands.scratchEnd(d), 120000); } else if (m.a === 'scr') Hands.scratchMove(d, clamp(v, -4, 4)); else if (m.a === 'scr0') { lift(d.id + 'scr'); Hands.scratchEnd(d); }
     else if (m.a === 'load') { const t = byKey(str(m.k, 400)); if (t) { if (await d.load(t)) toast(`${mate()} ha caricato «${t.title}» sul tuo deck ${d.id}`); } }
     core().push();
   }
@@ -252,12 +302,13 @@ const Jam = (() => {
   }
   // quello che si aggiunge allo stato di un deck (b2b.js manda il resto)
   function extra(d) {
-    const s = Levels.S[d.id], g = d.playing ? d.segs[0].t - ctx.currentTime : 0, L = d.loop;
-    return { cue: +d.cue.toFixed(3), hot: d.hot.map((h) => (h == null ? null : +h.toFixed(3))), loop: L ? [+L.start.toFixed(4), +L.end.toFixed(4), L.beats] : null, sync: d.syncOn ? 1 : 0, range: d.range, kl: Keylock.on[d.id] ? 1 : 0, lv: [Math.round(s.v), Math.round(s.pk)], st: g > 0.02 ? +g.toFixed(3) : 0 };
+    const h = Hands.S[d.id], s = Levels.S[d.id], g = d.playing ? d.segs[0].t - ctx.currentTime : 0, L = d.loop;
+    return { cue: +d.cue.toFixed(3), hot: d.hot.map((h) => (h == null ? null : +h.toFixed(3))), loop: L ? [+L.start.toFixed(4), +L.end.toFixed(4), L.beats] : null, sync: d.syncOn ? 1 : 0, range: d.range, kl: Keylock.on[d.id] ? 1 : 0, lv: [Math.round(s.v), Math.round(s.pk)], st: g > 0.02 ? +g.toFixed(3) : 0, hd: [h.fx.sel, h.fx.on ? 1 : 0, h.roll, h.loop, h.brake, d._roll ? 1 : 0] };
   }
   function cleanExtra(r) {
     const L = Array.isArray(r.loop) ? r.loop.map((x) => num(x, -60, 86400, 0)) : null;
-    return { cue: num(r.cue, 0, 86400, 0), hot: [0, 1, 2, 3].map((i) => (Array.isArray(r.hot) ? num(r.hot[i], 0, 86400, null) : null)), loop: L && L[1] > L[0] ? { start: L[0], end: L[1], beats: L[2] } : null, sync: !!r.sync, range: [0.08, 0.16, 0.5].includes(r.range) ? r.range : 0.08, kl: !!r.kl, lv: Array.isArray(r.lv) ? [num(r.lv[0], 0, 100, 0), num(r.lv[1], 0, 100, 0)] : [0, 0], st: num(r.st, 0, 60, 0) };
+    const q = Array.isArray(r.hd) ? r.hd : [], int = (v, n, d) => num(v, 0, n - 1, d) | 0;
+    return { hd: [int(q[0], HAND_FX.length, 0), !!q[1], int(q[2], HAND_ROLLS.length, 3), int(q[3], HAND_LOOPS.length, 3), num(q[4], 0, 6, 0), !!q[5]], cue: num(r.cue, 0, 86400, 0), hot: [0, 1, 2, 3].map((i) => (Array.isArray(r.hot) ? num(r.hot[i], 0, 86400, null) : null)), loop: L && L[1] > L[0] ? { start: L[0], end: L[1], beats: L[2] } : null, sync: !!r.sync, range: [0.08, 0.16, 0.5].includes(r.range) ? r.range : 0.08, kl: !!r.kl, lv: Array.isArray(r.lv) ? [num(r.lv[0], 0, 100, 0), num(r.lv[1], 0, 100, 0)] : [0, 0], st: num(r.st, 0, 60, 0) };
   }
 
   // ---------- file: dalla libreria di uno al deck dell'altro, sul canale diretto ----------
@@ -386,28 +437,31 @@ const Jam = (() => {
     for (const g of Array.isArray(M.p) ? M.p.slice(0, 60) : []) if (Array.isArray(g) && src[g[0]]) { const S = src[g[0]]; if (!by.has(S)) by.set(S, []); by.get(S).push(g); }
     for (const [S, G] of by) for (const g of G) { const nm = str(g[1], 40), one = G.length < 2 || !nm, v = one ? S.v : `${S.v}/${nm}`, h = one ? S : node(v, nm, [], [], 'fd'), K = grow(g[2], v, 0); if (one) S.kids.push(...K); else { h.kids = K; h.items = mix(h); if (K.length) S.kids.push(h); } }
     shelf.top = src.filter((n) => n.items.length || n.kids.length);
-    if (!shelf.list.length && inShelf()) setLibView('all'); else if (inShelf() && lib.view !== 'b2b' && !shelf.at.has(lib.view)) setLibView('b2b');
-    side(); if (inShelf() || joined()) { renderLibrary(true); updateLibHeader(); } core().paintJam();
+    if (!shelf.list.length && inShelf()) setLibView('all'); else if (inShelf() && !joined() && lib.view !== 'b2b' && !shelf.at.has(lib.view)) setLibView('b2b');
+    side(); if (inShelf()) { renderLibrary(true); updateLibHeader(); } core().paintJam();
   }
-  const inShelf = () => /^b2b(:|$)/.test(lib.view || ''), joined = () => !!(up && opt.join && shelf.list.length);
+  // 'shared' = Libreria condivisa: i miei brani e i suoi in un elenco solo
+  const inShelf = () => /^(shared$|b2b(:|$))/.test(lib.view || ''), joined = () => lib.view === 'shared';
   // brani di una vista del socio; le playlist restano nel loro ordine finché non si clicca una colonna
-  function tracks(v) { const n = shelf.at.get(v), L = (n ? n.items : shelf.list).slice(); if (n && lib.sort.k === 'idx') lib.pos = new Map(L.map((t, i) => [t.id, i + 1])); return L; }
-  // "Tutti i brani" con ∞ acceso: i miei e i suoi, senza ripetere quelli che abbiamo tutti e due
+  function tracks(v) { const n = shelf.at.get(v), L = v === 'shared' ? [...lib.tracks, ...others()] : (n ? n.items : shelf.list).slice(); if ((n || v === 'shared') && lib.sort.k === 'idx') lib.pos = new Map(L.map((t, i) => [t.id, i + 1])); return L; }
+  // quelli del socio che io non ho: nella libreria condivisa un brano che abbiamo tutti e due c'è una volta sola
   const others = () => { const f = finder(); return shelf.list.filter((t) => !f(t.key)); };
-  function join(L) { const all = [...L, ...others()]; if (lib.order !== 'compat' && lib.sort.k !== 'idx') sortTracks(all, lib.sort.k, lib.sort.dir); lib.pos = new Map(all.map((t, i) => [t.id, i + 1])); return all; }
-  function fuse(on) { set('join', on); side(); renderLibrary(); updateLibHeader(); toast(on ? `Librerie unite: Tutti i brani e ricerca mostrano anche i brani di ${mate()}` : 'Librerie separate: Tutti i brani e ricerca mostrano solo i tuoi'); }
   const byKey = (k) => finder()(k) || shelf.m.get(k) || null;
   // libreria del socio di lato: il suo PC e le sue chiavette, ognuna con le sue playlist
+  const SHARED = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 15V5l11-2v10"/><circle cx="6.5" cy="15" r="2.5"/><circle cx="17.5" cy="13" r="2.5"/><path d="M4 21h16"/></svg>';
   const PC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5h14v10H5zM2.5 19h19"/></svg>';
   function side() {
-    let el = $('#jamLib'); if (!up || !shelf.list.length) { if (el) el.hidden = true; return; }
+    let el = $('#jamLib'); if (!up) { if (el) el.hidden = true; return; }
     if (!el) {
       el = document.createElement('div'); el.id = 'jamLib'; el.className = 'tree'; $('#sideNav [data-lv="all"]').after(el);
-      el.innerHTML = `<div class="usbrow"><button data-lv="b2b">${LINK_ICONS.b2b}<span class="nm"></span><span class="cnt"></span></button><button class="ib fuse" id="jamFuse">${Usb.INF}</button></div><div class="tree" id="jamTree"></div>`; $('#jamFuse').onclick = () => fuse(!opt.join);
+      el.innerHTML = `<div class="jl-h"></div><div class="usbrow"><button data-lv="shared">${SHARED}<span class="nm">Libreria condivisa</span><span class="cnt"></span></button></div>${Usb.swHtml('jamShare', '')}<div class="usbrow"><button data-lv="b2b">${LINK_ICONS.b2b}<span class="nm"></span><span class="cnt"></span></button></div><div class="tree" id="jamTree"></div>`;
+      $('#jamShare').onclick = () => { set('share', !opt.share); side(); if (linked()) sendLib(); core().repaint(); toast(opt.share ? `${mate()} vede i tuoi brani e può suonarli` : `${mate()} non vede più i tuoi brani`); };
     }
-    el.hidden = false; const b = el.querySelector('[data-lv=b2b]'), f = $('#jamFuse'), top = shelf.top || [], O = Playlists.open;
+    el.hidden = false; const b = el.querySelector('[data-lv=b2b]'), s = el.querySelector('[data-lv=shared]'), sg = lib.tracks.length + '|' + shelf.list.length, top = shelf.top || [], O = Playlists.open;
+    const no = !shelf.list.length, hd = no ? (core().bulk ? `${mate()} non condivide la sua libreria` : 'Le librerie si uniscono col collegamento diretto') : 'In jam con ' + mate(), h0 = el.querySelector('.jl-h'); if (h0.textContent !== hd) h0.textContent = hd;
+    for (const x of [b, s]) x.parentNode.hidden = no; Usb.swSet($('#jamShare'), !!opt.share, `Condividi con ${mate()}`, opt.share ? `Vede i tuoi ${lib.tracks.length} brani` : 'Non vede i tuoi brani', opt.share ? `${mate()} vede i tuoi brani, chiavette comprese, e può suonarli. Clicca per tenerli solo per te` : `Fai vedere a ${mate()} i tuoi brani, chiavette comprese`);
     b.querySelector('.nm').textContent = mate(); b.querySelector('.cnt').textContent = shelf.list.length; b.title = `Libreria di ${mate()}: i brani arrivano quando li carichi`; b.classList.toggle('on', lib.view === 'b2b');
-    f.classList.toggle('fused', !!opt.join); f.setAttribute('aria-pressed', !!opt.join); f.title = opt.join ? 'Separa le librerie' : `Unisci: Tutti i brani e ricerca mostrano anche i brani di ${mate()}`; f.setAttribute('aria-label', f.title);
+    if (s._sg !== sg) { s._sg = sg; s.querySelector('.cnt').textContent = lib.tracks.length + others().length; } s.title = `I tuoi brani e quelli di ${mate()} in un elenco solo, con dentro tutte le chiavette`; s.classList.toggle('on', joined());
     const IC = { pc: PC, usb: Usb.IC, fd: Playlists.IC.fd, pl: Playlists.IC.pl }, row = (n, d) => { const k = n.kids.length, op = k && O.has(n.v), v = escapeHtml(n.v); return `<button data-lv="${v}" ${k ? `aria-expanded="${!!op}"` : ''} class="tn${lib.view === n.v ? ' on' : ''}" style="--d:${d}" title="${escapeHtml(n.name)}"><span class="tw${k ? '' : ' none'}"${k ? ' data-tw="1"' : ''}>${k ? Playlists.IC.ch : ''}</span>${IC[n.ic]}<span class="tnm">${escapeHtml(n.name)}</span><span class="cnt">${n.items.length || ''}</span></button>` + (op ? n.kids.map((x) => row(x, d + 1)).join('') : ''); };
     const h = top.length > 1 || (top[0] && (top[0].ic === 'usb' || top[0].kids.length)) ? top.map((n) => row(n, 0)).join('') : ''; const t = $('#jamTree'); if (t._h !== h) { t._h = h; t.innerHTML = h; }
   }
@@ -418,7 +472,7 @@ const Jam = (() => {
   const both = () => linked() && am && am.on, jobs = () => core().jam.filter((x) => !x.played), own = (it) => it.j[0] === core().role[0];
   // lo switch tra due miei deck, con i suoi tempi: il socio ne vede luci e avanzamento sui deck C e D
   function mixInfo() { const t = Automix.trans; if (!t || t.O.remote || t.I.remote) return null; if (!t.view) { const e = (x) => Math.round(core().epochOf(x)); t.view = { o: t.O.id, i: t.I.id, p: e(t.tPrep), s: e(t.tStart), e: e(t.tEnd), bd: +t.bd.toFixed(4), L: t.L, f: t.style, k: t.kind }; } return t.view; }
-  const amInfo = () => ({ on: Automix.on && !Automix.oneShot, lead: Automix.lead ? Automix.lead.id : null, tr: !!Automix.trans, ctl: opt.ctl, mx: linked() ? mixInfo() : null });
+  const amInfo = () => ({ on: Automix.on && !Automix.oneShot, lead: Automix.lead ? Automix.lead.id : null, tr: !!Automix.trans, ctl: opt.ctl, xf: +xfVal.toFixed(3), mx: linked() ? mixInfo() : null });
   let mix = null, mixK = '';
   function seeMix(m) {
     const k = m ? m.o + m.s : ''; if (k === mixK) return; mixK = k; mix = null; if (!m || !SIDE[m.o] || !SIDE[m.i] || m.o === m.i || !fxById(m.f)) return;
@@ -604,8 +658,8 @@ const Jam = (() => {
     // jam chiusa a metà di uno switch in due: ognuno lo porta in fondo, poi continua solo chi è in onda. Chi ha chiuso non ha più il giro di b2b.js
     const last = up && !on && !core().away && crossing();
     show(on || last || (up && core().away && performance.now() - lostAt < 60000)); clearTimeout(endT); if (up || grip) onTempo(); if (!up) return;
-    if (last) endT = setTimeout(() => tick(remote), 150); who(); if (!on) return watch();
-    if (remote.am && remote.at !== amAt) { amAt = remote.at; const a = remote.am; am = { on: !!a.on, lead: SIDE[a.lead] ? a.lead : null, tr: !!a.tr, ctl: a.ctl !== false }; seeMix(a.mx); }
+    if (last) endT = setTimeout(() => tick(remote), 150); who(); if (!on) { letGo(); return watch(); }
+    if (remote.am && remote.at !== amAt) { amAt = remote.at; const a = remote.am; am = { on: !!a.on, lead: SIDE[a.lead] ? a.lead : null, tr: !!a.tr, ctl: a.ctl !== false }; seeMix(a.mx); if (performance.now() - xfT > 500) $('#xfaderJ').value = num(a.xf, 0, 1, 0.5); if (bank && !am.ctl) { sel(false); toast(`${mate()} non lascia usare i suoi deck: torni ai tuoi`); } }
     for (const id of IDS) if (remote.at) { const d = decks[id], r = remote[SIDE[id]], t = Automix.trans; d.empty = !r; if (r || !t || (t.O !== d && t.I !== d)) d.apply(r); }
     if (++beat % 5 === 0) ahead();
     for (const d of [decks.A, decks.B]) {
@@ -615,9 +669,9 @@ const Jam = (() => {
     sendLib(); clock(); watch();
   }
   function draw() { if (up) for (const id of IDS) decks[id].draw(); }
-  const set = (k, v) => { opt[k] = v; localStorage.mmJam = JSON.stringify(opt); if (k === 'share') { libSig = ''; libT = 0; } };
+  const set = (k, v) => { opt[k] = v; localStorage.mmJam = JSON.stringify(opt); if (k === 'share') { libSig = ''; libT = 0; side(); } };
   return {
-    msg, tick, draw, mirrors() { if (linked()) { mirror(decks.A); mirror(decks.B); } }, onBulk, extra, cleanExtra, amInfo, decks: list, tracks, inShelf, join, side, others: () => others().length, get mate() { return mate(); }, get joined() { return joined(); }, byId: (n) => shelf.list.find((t) => t.id === n), pull, byKey, queued, opt, set,
+    msg, tick, draw, mirrors() { if (linked()) { mirror(decks.A); mirror(decks.B); } }, onBulk, extra, cleanExtra, amInfo, decks: list, tracks, inShelf, side, sel, deck, label, far, touch, jog, xf: xfMate, rateTo, pick, val, slide, side1: own2, get bank() { return bank; }, get mate() { return mate(); }, get joined() { return joined(); }, byId: (n) => shelf.list.find((t) => t.id === n), pull, byKey, queued, opt, set,
     turn, plan, ready, lost, wait: hold, follow, passed, first, press: cmd,
     stopped() { if (sent) { send('amStop', { n: sent.n }); sent = null; } asked = null; count = 0; tension = offAt = 0; },
     waiting: () => { const I = SetPath.next && [decks.A, decks.B].find((d) => d.track === SetPath.next && !d.playing); return I ? AutomixUI.card(I.id, I.track, 'Pronto, tocca a te', 'next') : `<div class="am-msg">In onda c'è ${escapeHtml(mate())}. Quando tocca a te, il tuo brano entra a tempo.</div>`; },
