@@ -84,6 +84,6 @@ html:not(.phone) .b2b-split.b2b-cbig #deckA{grid-row:1}html:not(.phone) .b2b-spl
 
 /* chi comanda: sul mio deck si vede quando ci sta suonando il socio */
 .jd-in{float:left;display:flex;align-items:center;gap:6px;height:20px;margin-right:9px;font:700 13px/20px var(--num);font-stretch:88%;font-style:normal;color:var(--text);white-space:nowrap}.jd-in[hidden]{display:none}.jd-in .mm-av{width:18px;height:18px;font-size:8px}
-body:not(.b2b-on) .jd-in{display:none}.deck.jd .jd-in{color:var(--dc)}
+.phone .jd-in,body:not(.b2b-on) .jd-in{display:none}.deck.jd .jd-in{color:var(--dc)}
 /* il bordo acceso resta alla musica: gira con l'Automix. Chi comanda lo dicono il nome pieno e la scritta */
 .am-t[data-d="C"]{--c:var(--jc)}.am-t[data-d="D"]{--c:var(--jd)}.am-t em.nm{width:auto;height:24px;padding:0 9px;border-radius:999px;font-family:var(--num);font-stretch:88%;white-space:nowrap}
