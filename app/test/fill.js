@@ -33,9 +33,12 @@ const DIR = process.argv[2] || '/tmp/sim'; let bad = 0; const ok = (n, c, x) => 
     // l'eco si apre sull'ultima parola: finisce al beat 26 di 32, poi solo base
     const ev = [], x = (flow, end) => { ev.length = 0; A.buffer._vb.fill(0); for (let k = 100; k < 100 + end; k++) A.buffer._vb[k] = 1; const X = { O: A, p: { flow }, L: 32, tB: (k) => k, co: { echoSend: { gain: 0 } }, lin: (pr, a, k0, v, k1) => ev.push([k0, k1]) }; const at = A.posAt; A.posAt = (k) => A.posOfBeat(100 + Math.floor(k)) + (k % 1) * A.a.beatLen; am.lastWord(X, 16); A.posAt = at; return [X.word, ev[0][0]]; };
     // a BPM lontani si sentono le ultime due battute in loop, non il punto dove sarebbe arrivato il deck: è lì che si guarda chi canta
-    const far = { far: 'loop', rO: 1.25 }, u = A.a.beatLen, pos0 = A.posAt; A.posAt = (t) => t; A.buffer._vb.fill(0);
-    const a0 = am.span(A, far, 50, u, 24), cont = am.span(A, { ...far, cont: true }, 50, u, 24), near = am.span(A, { rO: 1.25 }, 50, u, 24)(8, 10)[0]; A.posAt = pos0;
-    out.span = { giro: a0(2, 4)[0] === a0(10, 12)[0], fine: Math.abs(a0(6, 8)[1] - 50) < 1e-6, tutto: Math.abs(a0(0, 24)[1] - a0(0, 24)[0] - 10 * u) < 1e-6, avanti: Math.abs(cont(8, 10)[0] - 50 - 10 * u) < 1e-6, vicino: Math.abs(near - 50 - 8 * u) < 1e-6 };
+    const far = { far: 'loop', rO: 1.25, flow: true }, u = A.a.beatLen, pos0 = A.posAt; A.posAt = (t) => t; A.buffer._vb.fill(0);
+    const a0 = am.span(A, far, 50, u, 24), cont = am.span(A, { ...far, cont: true }, 50, u, 24), near = am.span(A, { rO: 1.25 }, 50, u, 24)(8, 10)[0], heart = am.span(A, { ...far, flow: false }, 50, u, 24)(8, 10)[0]; A.posAt = pos0;
+    out.span = { giro: a0(2, 4)[0] === a0(10, 12)[0], fine: Math.abs(a0(6, 8)[1] - 50) < 1e-6, tutto: Math.abs(a0(0, 24)[1] - a0(0, 24)[0] - 10 * u) < 1e-6, avanti: Math.abs(cont(8, 10)[0] - 50 - 10 * u) < 1e-6, vicino: Math.abs(near - 50 - 8 * u) < 1e-6, cuore: Math.abs(heart - 50 - 8 * u) < 1e-6 };
+    // B2B: il riassunto che parte per l'altro PC dice la stessa cosa che si sente qui, tratto per tratto, ed è piccolo
+    const PP = { L: 32, m: 64, iBpm: A.a.bpm, rO: 1, flow: true }, pr = am.profile(A, PP), qui = am.fine(A, A.posOfBeat(64 + 8), A.posOfBeat(64 + 12), undefined, 3).map((e) => 20 * Math.log10(e + 1e-6));
+    out.b2b = { uguale: pr.e[2].every((e, i) => Math.abs(e - qui[i]) < 0.2), tratti: pr.e.length === 8 && pr.w.length === 8 && pr.v.length === 32, piccolo: JSON.stringify(pr).length < 1200, cuore: am.profile(A, { ...PP, flow: false }) === null };
     out.eco = { presto: x(true, 26), fine: x(true, 32), zitto: x(true, 0), cuore: x(false, 26) }; return out;
   });
   ok('dove il vecchio è pieno non c\'è nessun vuoto', r.base.vuoto === 0, r.base);
@@ -46,5 +49,6 @@ const DIR = process.argv[2] || '/tmp/sim'; let bad = 0; const ok = (n, c, x) => 
   ok('l\'eco si apre sull\'ultima parola', r.eco.presto[0] === 26 && r.eco.presto[1] === 22 && r.eco.fine[0] === 32, r.eco);
   ok('voce mai sentita o switch già col cuore: come prima', r.eco.zitto[0] === 32 && r.eco.cuore[0] === 32);
   ok('BPM lontani: si guarda il pezzo che suona davvero', Object.values(r.span).every(Boolean), r.span);
+  ok('B2B: il riassunto per il PC del socio è fedele e piccolo', Object.values(r.b2b).every(Boolean), r.b2b);
   ok('nessun errore', !errs.length, errs); await b.close(); console.log(bad ? bad + ' ERRORI' : 'TUTTO OK'); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

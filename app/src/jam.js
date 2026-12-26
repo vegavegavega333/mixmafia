@@ -495,6 +495,18 @@ const Jam = (() => {
     if (Math.abs(to - g.set) > 1e-5) { d.setRate(to); g.set = d.rateNow; }
   }
   const NUMS = ['m', 'L', 'R', 'inBeat', 'land', 'rO', 'mult', 'oBpm', 'iBpm', 'diff', 'drop', 'keyS'], FLAGS = ['cont', 'ib', 'liked', 'share', 'flow'];
+  // il riassunto del vecchio e la sua parte del passaggio arrivano dalla rete: si prendono solo se sono della forma giusta. Con un socio che ha
+  // la versione di prima mancano, e i due PC usano la divisione fissa
+  const three = (a, lo, hi) => Array.isArray(a) && a.length === 3 && a.every((v) => typeof v === 'number' && Number.isFinite(v)) ? a.map((v) => clamp(v, lo, hi)) : null;
+  function cleanProf(x, p) {
+    if (!x || typeof x !== 'object' || !p.flow || p.L < 12 || p.L > 64) return null;
+    const n = Math.floor(p.L / (p.L >= 32 ? 4 : 2)), rows = (a) => { const o = Array.isArray(a) && a.length === n ? a.map((e) => three(e, -120, 20)) : []; return o.every(Boolean) ? o : []; }, e = rows(x.e), b = three(x.b, -120, 20);
+    return e.length && b ? { e, b, w: rows(x.w), v: Array.isArray(x.v) && x.v.length === p.L ? x.v.map((v) => num(v, 0, 1, 0)) : [] } : null;
+  }
+  function cleanMate(x, p) {
+    if (!x || typeof x !== 'object' || !p.flow) return null; const k = three(x.k, 0, p.L), O = three(x.O, -14, 0), I = three(x.I, -14, 0);
+    return k && O && I ? { k, O, I, half: num(x.half, 1, p.L, p.L / 2), c: x.c && typeof x.c === 'object' ? { c1: !!x.c.c1, c2: !!x.c.c2 } : null } : null;
+  }
   // true = il socio è pronto a partire allo stesso istante, si può eseguire
   function ready(O, p, tPrep, now) {
     const left = tPrep - now; if (!both()) { lost(); return false; }
@@ -504,7 +516,7 @@ const Jam = (() => {
     if (!p.sent) {
       const o = { far: p.far ? 1 : 0, style: p.style, kind: p.kind, genre: p.genre, pace: p.pace }; for (const k of NUMS) o[k] = p[k]; for (const k of FLAGS) o[k] = p[k] ? 1 : 0; if (p.loopIn) o.loopIn = [p.loopIn.from, p.loopIn.len, p.loopIn.wraps];
       p.hand = p.far ? null : SetMemory.hand(); if (p.hand) o.hand = [p.hand.inn, p.hand.out, p.hand.bass, p.hand.n];
-      p.tsAt = tS; p.t0 = p.t0 || now; p.sent = ++mixN; sent = { p, O, n: p.sent }; send('amMix', { n: p.sent, d: SIDE[Automix.cross.id], k: Automix.cross.k, at: (p.pact = steady(tS)), p: o, lv: Automix.heard(O, p.m - 32, p.m + 16) }); return false;
+      p.tsAt = tS; p.t0 = p.t0 || now; p.sent = ++mixN; sent = { p, O, n: p.sent }; send('amMix', { n: p.sent, d: SIDE[Automix.cross.id], k: Automix.cross.k, at: (p.pact = steady(tS)), p: o, lv: Automix.heard(O, p.m - 32, p.m + 16), pr: Automix.profile(O, p) || undefined }); return false;
     }
     if (!p.ok) { if (now - p.t0 > 3 || left < 0.12) lost(); return false; }
     if (left < 2.5) { sent = null; return true; } return false;
@@ -516,9 +528,9 @@ const Jam = (() => {
     const p = { style: x.style, kind: fxById(x.style).kind, genre: str(x.genre, 20), pace: str(x.pace, 20), far: x.far ? 'loop' : null, hook: null, loopIn: null, where: '', keyLabel: '', mode: 'smart', sel: 'auto' }; for (const k of NUMS) p[k] = num(x[k], -20000, 20000, 0); for (const k of FLAGS) p[k] = !!x[k];
     if (!(p.L >= 1 && p.L <= 128 && p.rO > 0.2 && p.rO < 5)) return;
     if (Array.isArray(x.loopIn)) p.loopIn = { from: num(x.loopIn[0], 0, 20000, 0), len: num(x.loopIn[1], 1, 64, 8), wraps: num(x.loopIn[2], 1, 64, 1) };
-    p.hand = Array.isArray(x.hand) ? { inn: num(x.hand[0], 0, 1, null), out: num(x.hand[1], 0, 1, null), bass: num(x.hand[2], 0, 1, null), n: num(x.hand[3], 0, 1000, 0) } : null; p.oLv = num(q.lv, 0, 1, 0);
+    p.hand = Array.isArray(x.hand) ? { inn: num(x.hand[0], 0, 1, null), out: num(x.hand[1], 0, 1, null), bass: num(x.hand[2], 0, 1, null), n: num(x.hand[3], 0, 1000, 0) } : null; p.oLv = num(q.lv, 0, 1, 0); p.prof = cleanProf(q.pr, p);
     const now = ctx.currentTime, tS = p.tS = now + (core().local(num(q.at, 0, 1e14, 0)) - steady(now)) / 1000; if (tS < now + 0.06 || tS > now + 60) return;
-    A.plan = p; A.commit(O, I, p, Math.max(now, tS - 0.1)); A.trans.mx = q.n; A.trans.pact = steady(tS); send('amOk', { n: q.n }); A.status();
+    A.plan = p; A.commit(O, I, p, Math.max(now, tS - 0.1)); A.trans.mx = q.n; A.trans.pact = steady(tS); { const f = A.trans.flow; send('amOk', { n: q.n, f: p.prof && f ? f : undefined }); } A.status();
   }
   function undo() { const tr = Automix.trans; if (!tr || !tr.mx || ctx.currentTime > tr.tStart) return; Automix.trans = null; tr.I.stop(); tr.I.loop = null; tr.I.ch.resetAuto(); tr.I.ch.autoGain.gain.setValueAtTime(0, ctx.currentTime); tr.I.pausedPos = tr.I.a ? Math.max(0, tr.I.posOfBeat(tr.I.a.mixIn)) : 0; }
   // il socio non risponde: il prossimo lo metto io
@@ -580,7 +592,7 @@ const Jam = (() => {
     if (ev === 'cov') { const k = str(p.k, 400); if (core().okPhoto(p.img)) { covers.set(k, p.img); if (covers.size > 60) covers.delete(covers.keys().next().value); const t = shelf.m.get(k); if (t) t.cover = p.img; for (const id of IDS) if (decks[id] && decks[id].k === k) decks[id].track.cover = p.img; } return; }
     if (ev === 'get') return void give(p); if (ev === 'soon') { const a = asks.get(p.k); if (a) { a.n = 0; a.at = performance.now(); } return; } if (ev === 'nofile') { const a = asks.get(p.k); if (a) a.no(new Error('Il socio non può mandare questo brano')); return; }
     if (ev === 'amReq') return void onReq(p); if (ev === 'amMix') return onMix(p); if (ev === 'amStop') { if (Automix.trans && Automix.trans.mx === p.n) undo(); return; }
-    if (ev === 'amOk') { const q = Automix.plan; if (q && q.sent === p.n) q.ok = true; return; }
+    if (ev === 'amOk') { const q = Automix.plan; if (q && q.sent === p.n) { q.ok = true; q.mate = cleanMate(p.f, q); } return; }
     if (asked && asked.n === p.n) { if (ev === 'amNo') asked.no = true; if (ev === 'amReady' && (p.d === 'A' || p.d === 'B')) { asked.k = str(p.k, 400); asked.d = p.d; } }
   }
   // dal giro di b2b.js, 10 volte al secondo

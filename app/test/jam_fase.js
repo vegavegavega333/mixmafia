@@ -24,19 +24,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
   const s = (p) => p.evaluate(() => {
     const A = __dj.Automix, tr = A.trans, c = __dj.B2B.core, O = A.lead; if (A.on && A.plan && !tr && O && !O.remote && O.a && A.plan.mode !== 'now' && O.beatOf(O.pos) > 6) A.mixNow();
     if (!tr || tr.O.remote === tr.I.remote) return null; const d = tr.O.remote ? tr.I : tr.O, ct = d.ch.fader.context.currentTime, k = d === tr.O ? tr.mult || 1 : 1;
-    return { far: tr.far, style: tr.style, t: ct - tr.tStart, left: tr.lockEnd - ct, b: d.beatOf(d.posAt(ct)) * k, e: c.epochOf(ct), ms: 60000 / d.effBpm() / k, loc: c.local(0), rate: d.rate };
+    return { far: tr.far, style: tr.style, flow: tr.flow && JSON.stringify([tr.flow.k, tr.flow.O, tr.flow.I]), t: ct - tr.tStart, left: tr.lockEnd - ct, b: d.beatOf(d.posAt(ct)) * k, e: c.epochOf(ct), ms: 60000 / d.effBpm() / k, loc: c.local(0), rate: d.rate };
   });
-  const L = []; let at = 0, style = '', base = 0;
+  const L = []; let at = 0, style = '', base = 0, same = '';
   for (const t0 = Date.now(); Date.now() - t0 < 45000;) {
     const [a, z] = await Promise.all([s(H), s(G)]);
     if (a && z && a.t > 0.3 && a.left > 0.3 && z.left > 0.3) {
-      style = a.style + (a.far ? ' (BPM lontani)' : ''); let x = a.b + (z.e + a.loc - a.e) / a.ms - z.b; x -= Math.round(x); base = base || z.rate; L.push({ t: a.t, ms: x * a.ms, push: Math.abs(z.rate / base - 1) });
+      style = a.style + (a.far ? ' (BPM lontani)' : ''); let x = a.b + (z.e + a.loc - a.e) / a.ms - z.b; x -= Math.round(x); base = base || z.rate; same = a.flow === z.flow ? a.flow || same : ''; L.push({ t: a.t, ms: x * a.ms, push: Math.abs(z.rate / base - 1) });
       // l'audio di Marco si inceppa: da qui in poi esce più tardi
       if (!at && a.t > 3) { at = a.t; await G.evaluate((ms) => { const c = __dj.decks.A.ch.fader.context, f = c.getOutputTimestamp.bind(c); c.getOutputTimestamp = () => { const t = f(); return { contextTime: t.contextTime, performanceTime: t.performanceTime + ms }; }; }, SLIP); }
     } else if (L.length && !a && !z) break;
     await sleep(100);
   }
   if (!L.length) for (const p of [H, G]) console.log(JSON.stringify(await p.evaluate(() => { const A = __dj.Automix; return [A.on, A.lead && A.lead.id, !!A.plan, A.plan && A.plan.mode, document.querySelector('#amState').textContent.slice(0, 200), __dj.Jam.dbg]; })));
+  ok(!!same, 'le fasce passano di mano negli stessi momenti sui due PC, scelti ascoltando i due brani ' + same);
   console.log('     ' + style + ', distanza tra le casse (ms):', L.filter((x, i) => i % 3 === 0).map((x) => x.t.toFixed(1) + 's ' + x.ms.toFixed(0)).join('  '));
   const med = (l) => { const v = l.map((x) => Math.abs(x.ms)).sort((x, y) => x - y); return v.length ? v[v.length >> 1] : 999; }, pre = L.filter((x) => x.t < at), hit = L.filter((x) => x.t > at && x.t < at + 0.5), post = L.filter((x) => x.t > at + 4);
   ok(!/lontani/.test(style) && post.length > 5, 'i due brani si sovrappongono a tempo'); ok(med(pre) < 8, `prima: casse insieme (${med(pre).toFixed(1)} ms)`);
