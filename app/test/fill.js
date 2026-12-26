@@ -32,6 +32,10 @@ const DIR = process.argv[2] || '/tmp/sim'; let bad = 0; const ok = (n, c, x) => 
     for (const st of ['vocalswap', 'weave', 'bassswap']) { const P = plan(st); out[st] = { m: P.m, canta: __dj.Stems.voiceIn(A, A.posOfBeat(P.m + L / 2), A.posOfBeat(P.m + L - 2)), where: P.where }; }
     // l'eco si apre sull'ultima parola: finisce al beat 26 di 32, poi solo base
     const ev = [], x = (flow, end) => { ev.length = 0; A.buffer._vb.fill(0); for (let k = 100; k < 100 + end; k++) A.buffer._vb[k] = 1; const X = { O: A, p: { flow }, L: 32, tB: (k) => k, co: { echoSend: { gain: 0 } }, lin: (pr, a, k0, v, k1) => ev.push([k0, k1]) }; const at = A.posAt; A.posAt = (k) => A.posOfBeat(100 + Math.floor(k)) + (k % 1) * A.a.beatLen; am.lastWord(X, 16); A.posAt = at; return [X.word, ev[0][0]]; };
+    // a BPM lontani si sentono le ultime due battute in loop, non il punto dove sarebbe arrivato il deck: è lì che si guarda chi canta
+    const far = { far: 'loop', rO: 1.25 }, u = A.a.beatLen, pos0 = A.posAt; A.posAt = (t) => t; A.buffer._vb.fill(0);
+    const a0 = am.span(A, far, 50, u, 24), cont = am.span(A, { ...far, cont: true }, 50, u, 24), near = am.span(A, { rO: 1.25 }, 50, u, 24); A.posAt = pos0;
+    out.span = { giro: a0(2, 4)[0] === a0(10, 12)[0], fine: Math.abs(a0(6, 8)[1] - 50) < 1e-6, tutto: Math.abs(a0(0, 24)[1] - a0(0, 24)[0] - 10 * u) < 1e-6, avanti: Math.abs(cont(8, 10)[0] - 50 - 10 * u) < 1e-6, vicino: Math.abs(near(8, 10)[0] - 50 - 8 * u) < 1e-6 };
     out.eco = { presto: x(true, 26), fine: x(true, 32), zitto: x(true, 0), cuore: x(false, 26) }; return out;
   });
   ok('dove il vecchio è pieno non c\'è nessun vuoto', r.base.vuoto === 0, r.base);
@@ -41,5 +45,6 @@ const DIR = process.argv[2] || '/tmp/sim'; let bad = 0; const ok = (n, c, x) => 
   ok('Scambio voce e Incastro: parte dove il vecchio canta nella seconda metà', r.vocalswap.canta > 0.8 && r.weave.canta > 0.8, [r.vocalswap, r.weave]);
   ok('l\'eco si apre sull\'ultima parola', r.eco.presto[0] === 26 && r.eco.presto[1] === 22 && r.eco.fine[0] === 32, r.eco);
   ok('voce mai sentita o switch già col cuore: come prima', r.eco.zitto[0] === 32 && r.eco.cuore[0] === 32);
+  ok('BPM lontani: si guarda il pezzo che suona davvero', Object.values(r.span).every(Boolean), r.span);
   ok('nessun errore', !errs.length, errs); await b.close(); console.log(bad ? bad + ' ERRORI' : 'TUTTO OK'); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
