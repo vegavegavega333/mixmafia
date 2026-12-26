@@ -10,7 +10,7 @@ const Friends = (() => {
     copy: svg('<rect x="9" y="9" width="11" height="11" rx="2.6"/><path d="M5.5 15H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v.5"/>'),
     add: svg('<circle cx="10" cy="8" r="3.8"/><path d="M3.2 19.5c.8-3.4 3.4-5.3 6.8-5.3 1.6 0 3 .4 4.1 1.2"/><path d="M18 14.5v6M15 17.5h6"/>'),
     ok: svg('<path d="M5 12.5l4.6 4.6L19 7.5"/>', 2.2), no: svg('<path d="M7 7l10 10M17 7L7 17"/>', 2), send: svg('<path d="M12 19V5M6 11l6-6 6 6"/>', 2.2),
-    note: svg('<path d="M9 17.5V6l10-2v11.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/>'), get: svg('<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>', 2),
+    note: svg('<path d="M9 17.5V6l10-2v11.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/>'), get: svg('<path d="M12 5v14M5 12h14"/>', 2.2), down: svg('<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>', 2),
     back: svg('<path d="M15 5l-7 7 7 7"/>', 2), star: svg('<path d="M12 4v16M18.9 8 5.1 16M18.9 16 5.1 8"/>', 3.4),
   };
   const lic = () => window.MixMafiaLicense, able = () => !!(lic() && lic().friends), linked = () => able() && lic().linked;
@@ -130,7 +130,7 @@ const Friends = (() => {
   async function load(no, older) {
     const c = chat(no); if (c.busy) { c.again = !older; return; } c.busy = true;
     const first = c.msgs.find((m) => m.id), r = await api('chat', older && first ? { no, before: first.id } : { no }); c.busy = false; if (!r || r.status !== 200 || !F(no)) { c.off = !c.loaded; return paintChat(); }
-    const had = c.loaded, joined = merge(c, r.data.msgs, !!older); if (older || !had || !joined) c.more = r.data.more; c.loaded = true; c.stale = c.off = false; if (older || had) c.old = older;
+    Files.mark(no, r.data.msgs); const had = c.loaded, joined = merge(c, r.data.msgs, !!older); if (older || !had || !joined) c.more = r.data.more; c.loaded = true; c.stale = c.off = false; if (older || had) c.old = older;
     if (r.data.msgs.some((m) => m.kind === 'style')) c.styles = null; paintChat(older ? 'old' : had ? '' : 'open'); seen(); if (no === sel) paintProf(); if (c.again) { c.again = false; load(no); }
   }
   function seen() {
@@ -208,7 +208,7 @@ const Friends = (() => {
     else if (a === 'pk') { picking(false); sendTrack(sel, byId(b.dataset.cov)); }
     else {
       const w = b.closest('.fr-m'), m = w && chat(sel).msgs.find((x) => key(x) === w.dataset.k); if (!m) return;
-      if (a === 'again') deliver(sel, m); else if (a === 'unsend') sure(b, 'Togli', () => unsend(sel, m)); else if (a === 'get') Files.want(sel, m); else if (a === 'stop') Files.stop(m.id); else if (a === 'A' || a === 'B') deckLoad(Files.have(m.body.k), a);
+      if (a === 'again') deliver(sel, m); else if (a === 'unsend') sure(b, 'Togli', () => unsend(sel, m)); else if (a === 'get') Files.want(sel, m); else if (a === 'stop') Files.stop(m.id); else if (a === 'down') Files.keep(Files.have(m.body.k)); else if (a === 'A' || a === 'B') deckLoad(Files.have(m.body.k), a);
     }
   }
   async function deckLoad(t, id) { if (!t) return; if (Jam.on && !Phone.on) return void Jam.put(t, id); const d = decks[id]; if (Remote.audible(d) && !Automix.swaps(d)) return toast(`Il deck ${id} è in onda`); if (await d.load(t) !== false) setFocusDeck(d); }

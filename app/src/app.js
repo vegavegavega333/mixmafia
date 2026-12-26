@@ -858,11 +858,11 @@ async function addFiles(files, opt = {}) {
       continue;
     }
     const pn = parseName(f.name);
-    const t = { id: nextId++, key, file: f, name: f.name, title: pn.title, artist: pn.artist, status: 'in coda', a: null, bpmMult: 1, hot: null, usb: opt.usb || null, dirs: [].concat(dir || []), added: opt.usb ? f.lastModified : (opt.added && opt.added.get(f)) || Date.now() };
+    const t = { id: nextId++, key, file: f, name: f.name, title: pn.title, artist: pn.artist, status: 'in coda', a: null, bpmMult: 1, hot: null, usb: opt.usb || null, dirs: [].concat(dir || []), added: opt.usb ? f.lastModified : (opt.added && opt.added.get(f)) || Date.now(), got: opt.got || (opt.gots && opt.gots.get(f)) || 0 };   // got = numero dell'amico che me l'ha mandato
     setSrcs(t, srcsOf(t)); t.srcs[0].key = key;
     if (opt.lazy && opt.lazy.has(f)) { t.lazy = true; t.status = 'da analizzare'; }
     lib.tracks.push(t); added.push(t); known.set(key, t);
-    if (!opt.restore && !opt.usb) DB.put('files', key, { file: f, added: Date.now(), dirs: t.dirs }).then(r => { if (r === null) toast('Spazio del browser pieno: il brano resta solo fino alla chiusura'); });
+    if (!opt.restore && !opt.usb) DB.put('files', key, { file: f, added: Date.now(), dirs: t.dirs, ...(t.got && { got: t.got }) }).then(r => { if (r === null) toast('Spazio del browser pieno: il brano resta solo fino alla chiusura'); });
   }
   if (added.length && Playlists.list.some(p => p.keys.some(k => k.startsWith('rb-missing|')))) {
     const m = new Map(added.map(t => [fileKey(t.name), t.key]));
@@ -908,9 +908,9 @@ async function restoreLibrary() {
   const rows = await DB.all('files');
   if (!rows || !rows.length) return;
   rows.sort((a, b) => (a.added || 0) - (b.added || 0));
-  const dirs = new Map(), when = new Map();
-  const files = rows.map(r => { const f = r.file; if (!f) return null; const x = f.name ? f : new File([f], r.name || 'brano', { type: f.type }); dirs.set(x, r.dirs || []); when.set(x, r.added); return x; });
-  const added = await addFiles(files, { restore: true, dirs, added: when });
+  const dirs = new Map(), when = new Map(), gots = new Map();
+  const files = rows.map(r => { const f = r.file; if (!f) return null; const x = f.name ? f : new File([f], r.name || 'brano', { type: f.type }); dirs.set(x, r.dirs || []); when.set(x, r.added); if (r.got) gots.set(x, r.got); return x; });
+  const added = await addFiles(files, { restore: true, dirs, added: when, gots });
   if (added.length) toast(added.length === 1 ? '1 brano ripristinato dalla tua libreria' : added.length + ' brani ripristinati dalla tua libreria');
 }
 function removeTrack(t) {
@@ -1864,7 +1864,7 @@ function rowHtml(t) {
   return `<td class="num">${lib.pos && lib.pos.get(t.id) || Math.abs(t.id)}</td><td title="${escapeHtml(t.name)}">${covHtml(t)}${escapeHtml(t.title)} ${st}</td><td>${escapeHtml(t.artist)}</td>` +
     `<td class="num">${a ? trackBpm(t).toFixed(1) : '--'}</td><td>${a ? keyChip(a.key.camelotNum, a.key.camelotLetter) : '--'}</td>` +
     `<td>${genreHtml(t)}</td><td class="num">${a ? fmtDur(a.duration) : '--'}</td>` +
-    `<td class="act"><div class="rowact"><button data-act="A">A</button> <button data-act="B">B</button> <button data-act="Q" title="Aggiungi alla scaletta Automix">+Q</button> <button data-act="M" title="Mostra con quali brani si abbina meglio (BPM e tonalità)" aria-label="Abbina"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/></svg></button> ${Playlists.editable(Playlists.atView(lib.view)) ? '<button data-act="up" title="Sposta su">↑</button> <button data-act="down" title="Sposta giù">↓</button> <button data-act="PX" title="Togli dalla playlist">−</button>' : '<button data-act="P" title="Aggiungi alla playlist attiva (o trascina il brano su una playlist)">+P</button> <button data-act="X" title="Togli dalla libreria">✕</button>'}</div></td>`;
+    `<td class="act"><div class="rowact"><button data-act="A">A</button> <button data-act="B">B</button> <button data-act="Q" title="Aggiungi alla scaletta Automix">+Q</button> <button data-act="M" title="Mostra con quali brani si abbina meglio (BPM e tonalità)" aria-label="Abbina"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/></svg></button> ${t.got ? `<button data-act="DL" title="Scarica sul PC" aria-label="Scarica sul PC">${Friends.I.down}</button> ` : ''}${Playlists.editable(Playlists.atView(lib.view)) ? '<button data-act="up" title="Sposta su">↑</button> <button data-act="down" title="Sposta giù">↓</button> <button data-act="PX" title="Togli dalla playlist">−</button>' : '<button data-act="P" title="Aggiungi alla playlist attiva (o trascina il brano su una playlist)">+P</button> <button data-act="X" title="Togli dalla libreria">✕</button>'}</div></td>`;
 }
 // Righe della tabella: con liste lunghe stanno nella pagina solo quelle vicine a quelle visibili, il resto è spazio vuoto sopra e sotto.
 // Così cambiare ordine a 400 brani costa come cambiarlo a 60 (prima il browser rimisurava tutto: 0,2-0,6 s di blocco).
@@ -4761,6 +4761,7 @@ function init() {
     else if (act === 'Q') { if (Automix.add(t) !== false) toast('In scaletta: ' + t.title); }
     else if (act === 'M') { selectTrack(t); showTab('mashup'); }
     else if (act === 'X') removeTrack(t);
+    else if (act === 'DL') Files.keep(t);
     else if (act === 'P') Playlists.addTrack(Playlists.target(), t);
     else if (act === 'PX' || act === 'up' || act === 'down') { const p = Playlists.byId(lib.view.slice(3)); if (!p) return; if (act === 'PX') Playlists.removeTrack(p, t); else Playlists.move(p, t, act === 'up' ? -1 : 1); }
     else { if (t.lazy) prepTrack(t); selectTrack(t); }

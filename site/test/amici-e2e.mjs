@@ -4,6 +4,7 @@
 import { createRequire, registerHooks } from 'node:module';
 import { spawn } from 'node:child_process';
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, porta } from './browser.mjs';
@@ -83,12 +84,20 @@ ok('sul server c\'è la scheda, non la canzone', JSON.stringify(T.mm_friend_msgs
 await until(() => m.$('.fr-tk')); await shot(m, '06-brano-arrivato'); ok('chi lo riceve vede titolo e tasto per prenderlo', !!await m.$('.fr-tk .fr-get')); const title = await txt(m, '.fr-tt b');
 await m.click('.fr-get'); ok('arriva da PC a PC, in libreria', await until(() => m.evaluate(() => __dj.lib.tracks.length === 1), 25000), await m.evaluate(() => [...__dj.Files.jobs.values()].map((j) => [j.st, j.n, j.why])));
 ok('identico', await (async () => { const h = (p, t) => p.evaluate(async (t) => { const f = __dj.lib.tracks.find((x) => x.title === t || x.name.includes(t)).file; return [f.name, f.lastModified, [...new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer()))].join()].join(); }, t); return await h(v, title) === await h(m, title); })());
-await m.waitForSelector('.fr-ld'); await m.click('.fr-ld'); ok('e si carica sul deck A con un clic', await until(() => m.evaluate(() => !!__dj.decks.A.track)));
+// la freccia in giù: solo sui brani ricevuti, nella chat, nel menu del tasto destro e sulla riga della libreria
+const got = await v.evaluate(async (t) => { const f = __dj.lib.tracks.find((x) => x.title === t || x.name.includes(t)).file; return [f.name, [...new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer()))].map((x) => x.toString(16).padStart(2, '0')).join('')].join(); }, title);
+const save = async (go) => { const [d] = await Promise.all([m.waitForEvent('download'), go()]); return [d.suggestedFilename(), createHash('sha256').update(fs.readFileSync(await d.path())).digest('hex')].join() === got; };
+await m.waitForSelector('.fr-tk [data-f=down]'); await sleep(400); await shot(m, '20-scarica-chat'); ok('scarica sul PC dalla chat: stesso file, col suo nome', await save(() => m.click('.fr-tk [data-f=down]')));
+await m.click('.fr-tk[data-id]', { button: 'right' }); await m.waitForSelector('.fr-menu [data-save]'); await sleep(400); await shot(m, '21-scarica-menu'); ok('e dal tasto destro', await save(() => m.click('.fr-menu [data-save]')) && !await m.$('.fr-menu'));
+await m.click('#viewSeg [data-view=browse]'); await m.hover('#libBody tr.trk'); await sleep(400); await shot(m, '22-scarica-libreria'); ok('e dalla libreria', await save(() => m.click('#libBody tr.trk [data-act=DL]'))); ok('i brani miei non ce l\'hanno', !await v.$('[data-act=DL]'));
+ok('riaprendo si ricorda che è ricevuto', await m.evaluate(() => new Promise((res) => { const q = indexedDB.open('deckmind'); q.onsuccess = () => { const r = q.result.transaction('files').objectStore('files').getAll(); r.onsuccess = () => { q.result.close(); res(r.result.length === 1 && r.result[0].got === 4821); }; }; })));
+ok('uno ricevuto prima si riconosce dalla chat', await m.evaluate(async () => { const t = __dj.lib.tracks[0], r = await __dj.Friends.api('chat', { no: 4821 }); t.got = 0; __dj.Files.mark(4821, r.data.msgs); return t.got === 4821; }));
+await amici(m); await m.waitForSelector('.fr-ld'); await m.click('.fr-ld'); ok('e si carica sul deck A con un clic', await until(() => m.evaluate(() => !!__dj.decks.A.track)));
 await m.evaluate((n) => { const C = __dj.Friends; C.tell(n, 'want', { id: 1, room: 'mmt-aaaaaaaaaaaaaaaaaaaaaaaa' }); }, 4821); await sleep(500); ok('si può chiedere solo un brano mandato davvero', await v.evaluate(() => __dj.Files.out.size === 0));
 
 // ---------- tasto destro, tanti amici ----------
 for (let i = 0; i < 14; i++) { const id = '00000000-0000-4000-9000-0000000000' + (10 + i); T.mm_profiles.push({ id, dj_name: ['Giada', 'Tommi', 'Nox', 'Rebecca Sanna', 'Dario', 'Kappa', 'Sole', 'Bruno', 'Ines', 'Zeta', 'Frah', 'Pietro', 'Nina', 'Ugo'][i], friend_no: 5000 + i, inbox: 'x' + i, avatar: pic(4 + i), avatar_h: 'z' + i }); T.mm_friends.push({ id: 'p' + i, a: ID(1), b: id, state: 'ok', hid: false, room: 'st' + i, read_a: 0, read_b: 0, last_id: 0, last: null, created_at: new Date().toISOString(), updated_at: new Date(Date.now() - (i + 1) * 36e5).toISOString() }); }
-await F(v, (f) => f.sync()); await v.click('#libBody tr.trk td:nth-child(2)', { button: 'right' }); ok('tasto destro: subito tutti gli amici con la foto, senza scrivere', await until(async () => (await v.$$('.fr-menu .fr-to .mm-av')).length === 15) && !await v.$('.fr-menu input')); await shot(v, '07-manda-a');
+await F(v, (f) => f.sync()); await v.click('#libBody tr.trk td:nth-child(2)', { button: 'right' }); ok('tasto destro: subito tutti gli amici con la foto, senza scrivere', await until(async () => (await v.$$('.fr-menu .fr-to .mm-av')).length === 15) && !await v.$('.fr-menu input') && !await v.$('.fr-menu [data-save]')); await shot(v, '07-manda-a');
 await v.click('.fr-menu .fr-to:nth-child(4)'); ok('un clic e parte', await until(() => T.mm_friend_msgs.filter((x) => x.kind === 'track').length === 2) && T.mm_friend_msgs.at(-1).pair !== T.mm_friends[0].id);
 await drag(v, '#libBody tr.trk:nth-child(2) td:nth-child(2)'); await until(() => v.$('.fr-dock .more')); await sleep(600); ok('trascinando: 5 foto e un cerchio con gli altri', (await v.$$('.fr-dock [data-no]')).length === 5 && await txt(v, '.fr-dock .more .fr-av') === '+10', await txt(v, '.fr-dock .more')); await shot(v, '08-trascina-tanti');
 await v.mouse.move(...await mid(v, '.fr-dock .more .fr-av'), { steps: 6 }); ok('fermandosi lì si aprono tutti', await until(async () => (await v.$$('.fr-all [data-no]')).length === 15)); await sleep(500); const far = await mid(v, '.fr-all [data-no]:nth-child(9) .fr-av'); await v.mouse.move(...far, { steps: 8 }); await shot(v, '09-trascina-tutti'); await v.mouse.up(); ok('e si lascia su uno qualunque', await until(() => T.mm_friend_msgs.filter((x) => x.kind === 'track').length === 3));

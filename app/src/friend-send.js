@@ -1,6 +1,6 @@
 // ======================= Amici: mandare un brano senza cambiare vista =======================
 // Inserito da build.js dentro app.js, prima di friends.js. Trascinando un brano dalla libreria o dalla scheda Brano salgono le foto degli amici:
-// lo lasci su una faccia ed è partito. Se sono tanti l'ultimo cerchio apre l'elenco intero. Tasto destro su un brano: "Manda a", stesso elenco.
+// lo lasci su una faccia ed è partito. Se sono tanti l'ultimo cerchio apre l'elenco intero. Tasto destro su un brano: "Manda a", stesso elenco; se il brano è arrivato da un amico anche la freccia in giù per scaricarlo.
 // Dal disco di un deck no: lì si fa scratch (scelta di Vega).
 const SendTo = (() => {
   const FEW = 6; let dock = null, drag = null, all = null, tick = 0, y = 0, openT = 0, shutT = 0, menu = null;
@@ -48,26 +48,30 @@ const SendTo = (() => {
 
   // ---------- "Manda a": subito tutti gli amici con foto e nome, un clic e parte ----------
   // at = punto [x, y] oppure un elemento. Dà il numero scelto, 0 se si chiude senza scegliere
-  function choose(at, title) {
+  // save = salva il file sul PC, per i brani ricevuti da un amico; people = false: solo quello (senza account)
+  function choose(at, title, save, people = true) {
     shut(0); return new Promise((res) => {
       const L = Friends.ranked(), m = document.createElement('div'), back = document.activeElement; m.className = 'fr-menu'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', title);
-      m.innerHTML = `<h4>${escapeHtml(title)}</h4>${L.length ? `<div class="fr-lst">${rows(L)}</div>` : '<p class="fr-hint">Ancora nessun amico</p><button class="primary" data-add>Aggiungi</button>'}`; document.body.append(m);
+      m.innerHTML = `<div class="fr-mh"><h4>${escapeHtml(title)}</h4>${save ? `<button class="fr-ic" data-save title="Scarica sul PC" aria-label="Scarica sul PC">${Friends.I.down}</button>` : ''}</div>${!people ? '' : L.length ? `<div class="fr-lst">${rows(L)}</div>` : '<p class="fr-hint">Ancora nessun amico</p><button class="primary" data-add>Aggiungi</button>'}`; document.body.append(m);
       const r = Array.isArray(at) ? { left: at[0], top: at[1], bottom: at[1] } : at && at.getBoundingClientRect ? at.getBoundingClientRect() : { left: innerWidth / 2 - 130, top: innerHeight / 3, bottom: innerHeight / 3 }, h = m.offsetHeight, w = m.offsetWidth, top = clamp(r.bottom + 4, 8, Math.max(8, innerHeight - h - 8));
       m.style.left = clamp(r.left, 8, innerWidth - w - 8) + 'px'; m.style.top = top + 'px'; m.style.transformOrigin = `20px ${Math.max(0, r.bottom - top)}px`;
-      menu = { m, res, back }; m.onclick = (e) => { const b = e.target.closest('[data-no]'); if (b) shut(+b.dataset.no); else if (e.target.closest('[data-add]')) { shut(0); Friends.add(); } };
+      menu = { m, res, back }; m.onclick = (e) => { const b = e.target.closest('[data-no]'); if (b) shut(+b.dataset.no); else if (e.target.closest('[data-save]')) { shut(0); save(); } else if (e.target.closest('[data-add]')) { shut(0); Friends.add(); } };
       m.onkeydown = (e) => { const B = [...m.querySelectorAll('button')], i = B.indexOf(document.activeElement); e.stopPropagation(); if (e.key === 'Escape') shut(0); else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = B[(i + (e.key === 'ArrowDown' ? 1 : -1) + B.length) % B.length]; if (n) n.focus(); } };
-      const f = m.querySelector('button'); if (f) f.focus({ preventScroll: true, focusVisible: false }); if (!Motion.still) { m.animate([{ opacity: 0, transform: 'scale(.9)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: Motion.OUT }); [...m.querySelectorAll('.fr-to')].slice(0, 10).forEach((e, i) => e.animate([{ opacity: 0, transform: 'translateX(-12px)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: 30 + i * 18, easing: Motion.OUT, fill: 'backwards' })); }
+      const f = m.querySelector('.fr-to,.primary') || m.querySelector('button'); if (f) f.focus({ preventScroll: true, focusVisible: false }); if (!Motion.still) { m.animate([{ opacity: 0, transform: 'scale(.9)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: Motion.OUT }); [...m.querySelectorAll('.fr-to')].slice(0, 10).forEach((e, i) => e.animate([{ opacity: 0, transform: 'translateX(-12px)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: 30 + i * 18, easing: Motion.OUT, fill: 'backwards' })); }
     });
   }
   function shut(no) { if (!menu) return; const { m, res, back } = menu; menu = null; m.remove(); if (back && back.isConnected && back.focus) back.focus({ preventScroll: true }); res(no); }
-  async function track(t, at) { if (t.peer) return toast('Questo brano è del tuo socio: può mandarlo solo chi ce l\'ha'); const no = await choose(at, `Manda «${t.title.length > 34 ? t.title.slice(0, 33) + '…' : t.title}» a`); if (no && await Friends.sendTrack(no, t)) told(no, t); }
+  async function track(t, at) {
+    const name = t.title.length > 34 ? t.title.slice(0, 33) + '…' : t.title, save = t.got && !t.peer ? () => Files.keep(t) : null;
+    if (!Friends.linked) return save && choose(at, `«${name}»`, save, false); if (t.peer) return toast('Questo brano è del tuo socio: può mandarlo solo chi ce l\'ha'); const no = await choose(at, `Manda «${name}» a`, save); if (no && await Friends.sendTrack(no, t)) told(no, t);
+  }
 
   function init() {
     const from = '#libBody tr.trk, #tab-mashup .sug[data-cov]';
     // la fila compare un attimo dopo: cambiare la pagina durante dragstart annulla il trascinamento
     document.addEventListener('dragstart', (e) => { if (!Friends.linked || !e.target.closest || !e.target.closest(from)) return; const id = e.dataTransfer.getData('text/x-track'); if (id) setTimeout(() => up(id), 0); });
     document.addEventListener('dragend', () => { if (dock && drag) down(); });
-    document.addEventListener('contextmenu', (e) => { const r = Friends.linked && e.target.closest('#libBody tr.trk, #tab-mashup .sug[data-cov], .fr-tk[data-id]'), t = r && byId(r.dataset.id || r.dataset.cov); if (!t) return; e.preventDefault(); track(t, [e.clientX, e.clientY]); });
+    document.addEventListener('contextmenu', (e) => { const r = e.target.closest('#libBody tr.trk, #tab-mashup .sug[data-cov], .fr-tk[data-id]'), t = r && byId(r.dataset.id || r.dataset.cov); if (!t || !(Friends.linked || t.got)) return; e.preventDefault(); track(t, [e.clientX, e.clientY]); });
     document.addEventListener('pointerdown', (e) => { if (menu && !menu.m.contains(e.target)) shut(0); }, true); addEventListener('blur', () => shut(0)); addEventListener('resize', () => shut(0));
   }
   return { init, choose, track, get dock() { return dock; } };

@@ -40,8 +40,19 @@ const Files = (() => {
   async function done(j) {
     const k = j.body.k.split('|'), lm = +k.pop() || Date.now(), size = +k.pop(), name = k.join('|'), u = j.u; setTimeout(() => end(j), 400);   // l'ultima conferma fa in tempo a partire
     clearInterval(j.t); if (size !== u.length || !AUDIO_EXT.test(name) || name.length > 255) return fail(j, 'Il file arrivato non è quello giusto');
-    await addFiles([new File([u], name, { lastModified: lm })], { quiet: true }); j.u = null; jobs.delete(j.id); if (cur === j) cur = null; save(); toast(`«${j.body.title}» è nella tua libreria`); Friends.paintChat(); setTimeout(kick, 500);
+    await addFiles([new File([u], name, { lastModified: lm })], { quiet: true, got: j.no }); j.u = null; jobs.delete(j.id); if (cur === j) cur = null; save(); toast(`«${j.body.title}» è nella tua libreria`); Friends.paintChat(); setTimeout(kick, 500);
   }
+
+  // brani arrivati prima che si segnasse chi li ha mandati: si riconoscono dalla chat (stesso file, entrato in libreria dopo il messaggio)
+  function mark(no, msgs) {
+    for (const m of msgs) {
+      if (m.me || m.kind !== 'track') continue; const t = lib.tracks.find((x) => x.key === m.body.k && !x.got && !x.peer && x.added >= m.at); if (!t) continue;
+      t.got = no; renderRow(t); DB.get('files', t.key).then((r) => r && DB.put('files', t.key, Object.assign(r, { got: no })));
+    }
+  }
+
+  // la freccia in giù: il brano ricevuto diventa un file sul PC, identico a quello mandato
+  const keep = (t) => t && t.got && !t.peer && saveFile(t.name, t.file, 'Brano salvato');
 
   // ---------- mandare ----------
   function heard(no, ev, p, from) {
@@ -74,14 +85,14 @@ const Files = (() => {
 
   // ---------- la scheda nella chat ----------
   const pc = (j) => Math.floor(j.n / j.body.size * 100);
-  function view(m) { const t = have(m.body.k), j = !t && jobs.get(m.id), st = t ? 'have' : m.me ? 'gone' : j ? j.st : 'new'; return { t, j, st, sig: st + (t ? t.id : '') + (j && j.why ? j.why : '') }; }
+  function view(m) { const t = have(m.body.k), j = !t && jobs.get(m.id), st = t ? 'have' : m.me ? 'gone' : j ? j.st : 'new'; return { t, j, st, sig: st + (t ? t.id + (t.got ? 'g' : '') : '') + (j && j.why ? j.why : '') }; }
   function card(m, S) {
     const b = m.body, e = escapeHtml, no = Friends.F(Friends.sel), I = Friends.I, key = /^(\d+)([AB])$/.exec(b.key || ''), info = [b.bpm ? Math.round(b.bpm) : '', b.dur ? fmtDur(b.dur) : ''].filter(Boolean).map((x) => `<i>${x}</i>`).join('');
     const say = S.st === 'wait' ? `Lo prendo appena ${e(no ? no.name : 'torna')} è online` : S.st === 'ask' ? 'Lo sto chiedendo…' : S.st === 'bad' ? e(S.j.why) : '';
-    const act = S.st === 'have' ? ['A', 'B'].map((d) => `<button class="fr-ld" data-f="${d}" style="--c:${deckVar(d)}" title="Carica sul deck ${d}" aria-label="Carica sul deck ${d}">${d}</button>`).join('') : S.st === 'new' || S.st === 'bad' ? `<button class="fr-get" data-f="get" title="Prendi il brano" aria-label="Prendi il brano">${I.get}</button>` : m.me ? '' : `<button class="fr-ic" data-f="stop" title="Lascia stare" aria-label="Lascia stare">${I.no}</button>`;
+    const act = S.st === 'have' ? (S.t.got ? `<button class="fr-ic" data-f="down" title="Scarica sul PC" aria-label="Scarica sul PC">${I.down}</button>` : '') + ['A', 'B'].map((d) => `<button class="fr-ld" data-f="${d}" style="--c:${deckVar(d)}" title="Carica sul deck ${d}" aria-label="Carica sul deck ${d}">${d}</button>`).join('') : S.st === 'new' || S.st === 'bad' ? `<button class="fr-get" data-f="get" title="Metti in libreria" aria-label="Metti in libreria">${I.get}</button>` : m.me ? '' : `<button class="fr-ic" data-f="stop" title="Lascia stare" aria-label="Lascia stare">${I.no}</button>`;
     return `<div class="fr-tk ${S.st}"${S.t ? ` draggable="true" data-id="${S.t.id}" title="Trascinalo su un deck"` : ''}><span class="fr-cv"><i class="cov none"></i><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" pathLength="100"/></svg><b></b></span><span class="fr-tt"><b>${e(b.title)}</b><small>${e(b.artist)}</small><span class="fr-in">${info}${key ? `<span class="keychip" style="--k:${camColor(+key[1])}">${b.key}</span>` : ''}</span></span><span class="fr-ac">${act}</span>${say ? `<span class="fr-sa">${say}</span>` : ''}</div>`;
   }
   function dress(el, m, S) { const c = el.querySelector('.cov'); if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(m.body.cov || '')) { c.classList.remove('none'); c.style.backgroundImage = `url("${m.body.cov}")`; } ring(el, S); }
   function ring(el, S) { if (S.st !== 'run') return; const p = pc(S.j); el.querySelector('.fr-cv circle').style.strokeDashoffset = 100 - p; el.querySelector('.fr-cv b').textContent = p + '%'; }
-  return { want, stop, kick, heard, have, view, card, dress, ring, jobs, out };
+  return { want, stop, kick, heard, have, mark, keep, view, card, dress, ring, jobs, out };
 })();
