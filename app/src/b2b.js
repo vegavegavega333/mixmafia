@@ -412,7 +412,7 @@ const B2B = (() => {
     const it = b.closest('.bb-ji');
     if (a === 'bRm' && it) return jamDo({ op: 'rm', j: it.dataset.j });
     if (a === 'bSug' && sugg) { const L = jam.filter((x) => !x.played), tgt = L[sugg.to]; return jamDo({ op: 'move', j: sugg.it.j, to: Math.max(0, jam.indexOf(tgt)) }); }
-    if (a === 'bLoad') { const d = decks[b.dataset.d], t = byId(b.dataset.id); if (!d || !t) return; if (Remote.audible(d)) { toast(`Il deck ${d.id} è in onda`); return; } await d.load(t); setFocusDeck(d); }
+    if (a === 'bLoad') { const d = decks[b.dataset.d], t = byId(b.dataset.id); if (!d || !t) return; if (Remote.audible(d) && !Automix.swaps(d)) { toast(`Il deck ${d.id} è in onda`); return; } await d.load(t); setFocusDeck(d); }
   }
   function profileChanged() { if (partner) C.send('prof', me(), partner.id); if (C) C.setMeta({ name: me().name }); }
   function init() {

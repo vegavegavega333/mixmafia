@@ -247,6 +247,6 @@ const Keylock = {
   const H = { brakeStart: Hands.brakeStart, brakeClear: Hands.brakeClear };
   Hands.brakeStart = function (d, ...a) { d._vinyl = true; Keylock.detach(d); return H.brakeStart.call(this, d, ...a); };
   Hands.brakeClear = function (d) { d._vinyl = false; return H.brakeClear.call(this, d); };
-  for (const m of ['commit', 'phaseLock', 'stop', 'finish', 'tick']) { const f = Automix[m]; Automix[m] = function (...a) { Keylock.auto++; try { return f.apply(this, a); } finally { Keylock.auto--; } }; }
+  for (const m of ['commit', 'phaseLock', 'stop', 'finish', 'tick', 'undoSwitch', 'stretch']) { const f = Automix[m]; Automix[m] = function (...a) { Keylock.auto++; try { return f.apply(this, a); } finally { Keylock.auto--; } }; }
 }
 queueMicrotask(() => { Keylock.init(); if (window.__dj) window.__dj.Keylock = Keylock; });

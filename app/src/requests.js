@@ -201,7 +201,7 @@ const Requests = (() => {
     if (a === 'queue' && m) { if (Automix.add(m.t) !== false) toast('In coda Automix: ' + m.t.title); return mark(r, 'queued'); }
     if ((a === 'A' || a === 'B') && m) {
       const d = decks[a];
-      if (d.playing) return toast('Il deck ' + a + ' sta suonando');
+      if (d.playing && !Automix.swaps(d)) return toast('Il deck ' + a + ' sta suonando');
       if (!await d.load(m.t)) return; // brano non caricato: per il pubblico resta in attesa
       setFocusDeck(d); return mark(r, 'queued');
     }
