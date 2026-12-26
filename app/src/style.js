@@ -1,4 +1,4 @@
-// ======================= Automix by… : lo stile di un DJ, da mandare a un amico =======================
+// ======================= Automix Soul: lo stile di un DJ, da mandare a un amico =======================
 // Taste e SetMemory imparano da chi suona e valgono per i suoi switch: quella strada non cambia. Qui lo stesso stile diventa una scheda col suo
 // nome e la sua foto, che un altro può accendere sui brani suoi. La scheda contiene solo somme: quante volte ogni tipo di switch è piaciuto o no,
 // quanto durano i mix, come si aprono i volumi, quanto resta in onda un brano. Mai titoli, file o date dei voti.
@@ -10,7 +10,7 @@ const Styles = {
   id: null, list: [], cur: null, _n: 0,
   FAM: [['bassswap', 'eqblend', 'xfilter', 'breakdown'], ['vocalswap', 'weave', 'hook'], ['looproll', 'roll'], ['echo', 'reverb', 'filter'], ['slam', 'silence'], ['scratch', 'backspin', 'brake', 'tapestop']],
   FAMN: ['Fusioni', 'Voce', 'Loop', 'Eco e filtri', 'Tagli', 'Vinile'],
-  I: { send: 'M21 3L10 14M21 3l-7 18-4-7-7-4z', save: 'M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14', open: 'M12 15V4M7.5 8.5L12 4l4.5 4.5M5 20h14', ear: 'M4 15v-2a8 8 0 0 1 16 0v2M4 14h3v6H5a1 1 0 0 1-1-1zM20 14h-3v6h2a1 1 0 0 0 1-1z', back: 'M15 5l-7 7 7 7', ok: 'M5 12.5l4.5 4.5L19 7.5', rm: 'M7 7l10 10M17 7L7 17' },
+  I: { in: 'M12 6v12M6 12h12', out: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z', send: 'M21 3L10 14M21 3l-7 18-4-7-7-4z', save: 'M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14', open: 'M12 15V4M7.5 8.5L12 4l4.5 4.5M5 20h14', ear: 'M4 15v-2a8 8 0 0 1 16 0v2M4 14h3v6H5a1 1 0 0 1-1-1zM20 14h-3v6h2a1 1 0 0 0 1-1z', back: 'M15 5l-7 7 7 7', rm: 'M7 7l10 10M17 7L7 17' },
 
   // ---------- dati ----------
   load() { return (this.ready = this.read()); },
@@ -33,12 +33,13 @@ const Styles = {
     for (const f of FX) { const r = o.w && Object.hasOwn(o.w, f.id) && o.w[f.id]; if (!r || typeof r !== 'object') continue; for (const k of Object.keys(r).slice(0, 40)) { if (!/^(near|mid|far|-)\|(club|trap|reggaeton|-)$/.test(k) || !Array.isArray(r[k])) continue; const u = int(r[k][0], 200), d = int(r[k][1], 200); if (u + d) { (w[f.id] = w[f.id] || {})[k] = [u, d]; tot += u + d; } } }
     if (!tot) return null;
     const h = o.hand && typeof o.hand === 'object' ? { inn: num(o.hand.inn, 0, 1), out: num(o.hand.out, 0, 1), bass: num(o.hand.bass, 0, 1), n: Math.max(3, int(o.hand.n, 40)) } : null;
-    return { v: this.V, id: o.id, name: 'Automix by ' + by, by, photo: typeof o.photo === 'string' && o.photo.length <= 16000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(o.photo) ? o.photo : '', at: int(o.at, 4e12),
+    return { v: this.V, id: o.id, name: 'Automix Soul by ' + by, by, photo: typeof o.photo === 'string' && o.photo.length <= 16000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(o.photo) ? o.photo : '', at: int(o.at, 4e12),
       n: Array.isArray(o.n) ? [int(o.n[0], 9999), int(o.n[1], 9999)] : [0, 0], w, len: [8, 16, 32, 64].includes(o.len) ? o.len : 0, hand: h && (h.inn != null || h.out != null || h.bass != null) ? h : null, air: o.air > 0 ? num(o.air, 45, 360) || 0 : 0 };
   },
 
   // ---------- la mia scheda ----------
   // cosa manca per poterla mandare: 'few' = pochi voti e mix, 'name' = nessun nome da DJ, '' = pronta
+  ripe() { return clamp(1 - Math.max(0, this.left()) / this.MIN * 0.6, 0.4, 1); }, // la soul cresce coi voti
   need() { return this.left() > 0 ? 'few' : Profile.get().name.trim() ? '' : 'name'; },
   left() { return this.MIN - Taste.n - Math.max(SetMemory.data.n, Pairs.list.length); },
   mine() {
@@ -104,7 +105,7 @@ const Styles = {
     this.cur = c || null; this.trial = !!(c && trial);
     try { c && !trial ? localStorage.setItem(this.K, this.key(c)) : localStorage.removeItem(this.K); } catch (e) { }
     if (Automix.on) Automix.replan(true); this.changed();
-    toast(!c ? 'Automix col tuo stile' : trial ? 'In prova: così ti sente chi riceve il tuo Automix' : c.name + ' acceso');
+    toast(!c ? 'Nel tuo Automix c\'è la tua soul' : trial ? 'In prova: così ti sente chi riceve la tua soul' : `Nel tuo Automix c'è la soul di ${c.by}`);
   },
   remove(c) { this.list = this.list.filter((x) => x !== c); this.save(); if (this.cur === c) this.use(null); else this.changed(); },
   changed() { this.paint(); for (const el of document.querySelectorAll('.sty-b')) if (el._sty) el._sty(); },
@@ -122,31 +123,107 @@ const Styles = {
     const c = this.add(o, ''); if (c) this.use(c); return c;
   },
 
-  // ---------- la firma: la foto con sei raggi, uno per famiglia di switch. Più è lungo, più quel DJ la usa ----------
+  // ---------- cosa racconta una scheda. Solo quello che c'è dentro: dove i dati sono pochi lo dice ----------
+  FAMT: ['I due brani si fondono piano: bassi, medi e alti passano di mano uno alla volta.', 'La voce di un brano canta sulla base dell\'altro.', 'Il brano che esce resta in loop mentre il nuovo sale.', 'Il brano che esce si scioglie in un\'eco, in un riverbero o in un filtro.', 'Cambio netto, sul drop.', 'Scratch, freno e giri del disco.'],
+  FAMS: ['fusioni lunghe', 'voci incrociate', 'loop', 'eco e filtri', 'tagli netti', 'giochi da vinile'], GEN: { trap: 'rap e trap', club: 'house e club', reggaeton: 'reggaeton' }, BPM: { near: 'vicini', mid: 'medi', far: 'lontani' },
+  // sei raggi, uno per famiglia di switch: da 0 a 1, 1 = quella che usa di più
   rays(c) {
     const S = this.FAM.map((L) => L.reduce((s, st) => s + Object.values(c.w[st] || {}).reduce((x, v) => x + v[0] - v[1] * 0.5, 0), 0)).map((x) => Math.max(0, x)), m = Math.max(...S);
     return S.map((x) => (m ? Math.sqrt(x / m) : 0));
   },
-  emblem(c, cls = '') {
-    const g = 'sty' + ++this._n, R = c ? this.rays(c) : [0, 0, 0, 0, 0, 0], tip = c ? this.FAMN.map((n, i) => [n, R[i]]).filter((x) => x[1] > 0).sort((x, y) => y[1] - x[1]).map((x) => x[0]).join(', ') : '';
-    return `<span class="sty-em ${cls}"${tip ? ` title="${tip}"` : ''}><svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="${g}" gradientUnits="userSpaceOnUse" x1="14" y1="14" x2="86" y2="86"><stop offset="0" stop-color="#3fa2ff"/><stop offset=".5" stop-color="#a78bfa"/><stop offset="1" stop-color="#ff7a3d"/></linearGradient><mask id="${g}m" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">${R.map((r, i) => `<g transform="rotate(${i * 60} 50 50)"><path class="ray" style="--i:${i}" d="M50 ${21 - 0.01}V${(20.9 - r * 14.5).toFixed(1)}" stroke="#fff" stroke-width="11" stroke-linecap="round"${r ? '' : ' opacity=".32"'}/></g>`).join('')}</mask></defs><rect width="100" height="100" fill="url(#${g})" mask="url(#${g}m)"/></svg>${c && c.photo ? `<i style="background-image:url('${c.photo}')"></i>` : `<i class="no">${c ? escapeHtml(c.by.slice(0, 1)) : ''}</i>`}</span>`;
+  stats(c) {
+    const T = {}, g = {}, b = {}; let up = 0; for (const st in c.w) { const t = (T[st] = [0, 0]); for (const k in c.w[st]) { const [bk, fam] = k.split('|'), v = c.w[st][k]; t[0] += v[0]; t[1] += v[1]; up += v[0]; if (fam !== '-') g[fam] = (g[fam] || 0) + v[0]; if (bk !== '-') b[bk] = (b[bk] || 0) + v[0]; } }
+    const list = (o) => { const n = Object.values(o).reduce((s, x) => s + x, 0); return { n, L: Object.entries(o).filter((x) => x[1]).sort((x, y) => y[1] - x[1]).map(([k, v]) => [k, v, Math.round(v / n * 100)]) }; };
+    return { T, up, g: list(g), b: list(b), fam: this.FAM.map((L) => L.reduce((s, st) => s + (T[st] ? T[st][0] : 0), 0)) };
   },
-  // cosa fa di diverso, in disegnini: i tre switch che usa di più e quanto suonano insieme i due brani
-  marks(c) {
-    const T = Object.entries(c.w).map(([st, r]) => [st, Object.values(r).reduce((s, v) => s + v[0] - v[1], 0)]).filter((x) => x[1] > 0).sort((x, y) => y[1] - x[1]).slice(0, 3);
-    return `<span class="sty-m">${T.map(([st]) => `<span title="${STYLE_NAMES[st]}" role="img" aria-label="${STYLE_NAMES[st]}">${AutomixUI.fxGlyph(st)}</span>`).join('')}${c.len ? `<em title="Quanto suonano insieme i due brani">${c.len / 4} battute</em>` : ''}</span>`;
+  // una riga sola, da leggere al volo
+  desc(c) {
+    const S = this.stats(c), R = this.rays(c), F = R.map((x, i) => [x, i]).filter((x) => x[0] > 0.62).sort((x, y) => y[0] - x[0]).slice(0, 2).map((x) => this.FAMS[x[1]]), g = S.g.n >= 5 && S.g.L[0][2] >= 55 ? this.GEN[S.g.L[0][0]] : '', t = F.length ? F.join(F.some((x) => x.includes(' e ')) ? ', ' : ' e ') : 'un po\' di tutto';
+    return t[0].toUpperCase() + t.slice(1) + (g ? ', soprattutto su ' + g : '') + (c.len === 64 ? '. Mix lunghi' : c.len === 8 ? '. Mix corti' : '');
   },
+  // gli undici punti luminosi: sei sul cervello, cinque lungo la spina
+  points(c, mine) {
+    const S = this.stats(c), who = escapeHtml(c.by), nm = (st) => STYLE_NAMES[st], few = 'Ancora pochi dati per dirlo.', pct = (o, N) => o.L.map(([k, , p]) => `${N[k]} ${p}%`).join(', '), cap = (x) => x[0].toUpperCase() + x.slice(1);
+    const P = this.FAM.map((L, i) => {
+      const U = L.filter((st) => S.T[st] && S.T[st][0]).sort((x, y) => S.T[y][0] - S.T[x][0]), D = L.filter((st) => S.T[st] && S.T[st][1] > S.T[st][0]), p = S.up ? Math.round(S.fam[i] / S.up * 100) : 0;
+      return { k: this.FAMN[i], v: p + '%', off: !p, t: this.FAMT[i] + (p ? ` È il ${p}% degli switch ${mine ? 'che ti piacciono' : 'che piacciono a ' + who}: ${U.slice(0, 3).map((st) => `${nm(st)} (${S.T[st][0]})`).join(', ')}.` : ' Per ora quasi mai.') + (D.length ? ` ${mine ? 'Non ti convince' : 'Non convince'}: ${D.map(nm).join(', ')}.` : '') };
+    });
+    // dentro ogni zona: i tipi di switch, e dentro ogni tipo le situazioni in cui l'ha scelto
+    P.forEach((p, i) => { const L = this.FAM[i].filter((st) => S.T[st] && S.T[st][0] + S.T[st][1]), m = Math.max(1, ...Object.values(S.T).map((x) => x[0])); p.kids = L.map((st) => { const [u, d] = S.T[st], W = Object.entries(c.w[st]).map(([k, v]) => { const [bk, fam] = k.split('|'); return { k: cap([fam !== '-' && this.GEN[fam], bk !== '-' && 'BPM ' + this.BPM[bk]].filter(Boolean).join(', ') || 'altre volte'), u: v[0], d: v[1] }; }).sort((x, y) => y.u + y.d - x.u - x.d).slice(0, 6), say = (u, d) => [u && u + ' sì', d && d + ' no'].filter(Boolean).join(' e ');
+      return { n: u / m, k: nm(st), v: String(u), t: `${fxById(st).desc}. ${cap(say(u, d))}${W.length > 1 ? ': ' + W.map((w) => `${w.k[0].toLowerCase() + w.k.slice(1)} (${say(w.u, w.d)})`).join('; ') : ''}.`.replace(/bPM/g, 'BPM'), kids: W.map((w) => ({ n: w.u / Math.max(1, u), k: w.k, v: say(w.u, w.d), t: `${nm(st)} in questa situazione: ${say(w.u, w.d)}.` })) }; }); });
+    const best = (fam) => { let m = 0, w = ''; for (const st in c.w) { let n = 0; for (const k in c.w[st]) if (k.endsWith('|' + fam)) n += c.w[st][k][0]; if (n > m) { m = n; w = st; } } return w; }, G = S.g, B = S.b, h = c.hand;
+    P.push({ k: 'Genere', v: G.n < 5 ? '?' : G.L[0][2] < 55 ? 'Misto' : cap(this.GEN[G.L[0][0]]), off: G.n < 5, t: G.n >= 5 ? `${cap(pct(G, this.GEN))}, su ${G.n} switch col genere segnato. Su ${this.GEN[G.L[0][0]]} sceglie più spesso ${nm(best(G.L[0][0]))}.` : few });
+    P.push({ k: 'BPM', v: B.n >= 5 ? cap(this.BPM[B.L[0][0]]) : '?', off: B.n < 5, t: B.n >= 5 ? `Quanto sono distanti i brani che unisce: ${pct(B, this.BPM)}. Vicini vuol dire entro l'8%, lontani oltre il 20%.` : few });
+    P.push({ k: 'Durata', v: c.len ? c.len / 4 + ' battute' : '?', off: !c.len, t: c.len ? `Per quanto suonano insieme i due brani: di solito ${c.len / 4} battute.` : 'Per quanto suonano insieme i due brani. ' + few + ' Servono almeno 3 mix a mano.' });
+    P.push({ k: 'Volumi', v: !h || h.inn == null ? '?' : h.inn < 0.35 ? 'Entra presto' : h.inn > 0.6 ? 'Entra tardi' : 'Entra a metà', off: !h, t: h ? [h.inn != null && `Il brano nuovo si sente davvero al ${Math.round(h.inn * 100)}% del passaggio`, h.bass != null && `i bassi cambiano di mano al ${Math.round(h.bass * 100)}%`, h.out != null && `il vecchio comincia a uscire all'altezza del ${Math.round(h.out * 100)}%`].filter(Boolean).map((x, i) => (i ? x : cap(x))).join(', ') + '.' : 'Come si muovono i volumi durante un passaggio. ' + few + ' Servono almeno 3 mix a mano.' });
+    P.push({ k: 'In onda', v: c.air ? fmtTime(c.air).replace(/\.\d+$/, '') : '?', off: !c.air, t: c.air ? `Quanto resta in onda un brano prima del prossimo: circa ${Math.floor(c.air / 60)} minuti e ${Math.round(c.air % 60)} secondi.` : 'Quanto resta in onda un brano prima del prossimo. ' + few + ' Servono almeno 12 brani suonati.' });
+    return P;
+  },
+
+  // ---------- la soul (soul.js) ----------
+  PX: { '': [52, 52], big: [320, 170], soulbar: [42, 42] }, _w: new Map(),
+  // un canvas che prende vita con wake(), appena è nella pagina
+  emblem(c, cls = '', ripe = 1) {
+    const k = 's' + ++this._n; this._w.set(k, { c, R: c ? this.rays(c) : null, ripe, px: this.PX[cls] });
+    return `<canvas class="sty-em ${cls}" data-soul="${k}" role="img" aria-label="Automix Soul${c ? ' di ' + escapeHtml(c.by) : ''}"></canvas>`;
+  },
+  wake(box, born) { for (const el of box.querySelectorAll('[data-soul]')) { const w = this._w.get(el.dataset.soul); this._w.delete(el.dataset.soul); el.removeAttribute('data-soul'); if (w) Soul.put(el, w.c, w.R, w.px[0], w.px[1], { ripe: w.ripe, born, calm: el.matches('.soulbar') }); } },
+  face(c) { return c && c.photo ? `<i class="sty-f" style="background-image:url('${c.photo}')"></i>` : ''; },
+  // si accende, e l'anima entra: i suoi punti partono da el e invadono lo schermo
+  enter(c, el, trial) { const was = this.cur; Soul.invade(el); this.use(c, trial); if (this.cur === was && Soul._inv) Soul._inv(); },
   // la scheda dentro la chat. Il tasto segue da solo quello che succede altrove
   bubble(o, { mine = false, from = '' } = {}) {
-    const el = document.createElement('div'), c = this.valid(o); el.className = 'sty-b'; if (!c) { el.textContent = 'Automix non leggibile'; return el; }
-    from = String(from); el.innerHTML = `${this.emblem(c, 'big')}<div class="sty-t"><b>${escapeHtml(c.name)}</b>${this.marks(c)}</div>${mine ? '' : '<button class="sty-go"></button>'}`;
-    const b = el.querySelector('.sty-go'); if (!b) return el;
+    const el = document.createElement('div'), c = this.valid(o); el.className = 'sty-b'; if (!c) { el.textContent = 'Automix Soul non leggibile'; return el; }
+    from = String(from); el.innerHTML = `${this.emblem(c, 'big')}<div class="sty-t"><small>Automix Soul</small><b>${this.face(c)}<span>by ${escapeHtml(c.by)}</span></b><span class="sty-s">${this.desc(c)}</span></div><div class="sty-bt">${mine ? '' : '<button class="sty-go"></button>'}<button class="sty-eye" title="Guarda com'è fatta" aria-label="Guarda com'è fatta">${AutomixUI.svg(this.I.eye)}</button></div>`;
+    // nasce davanti agli occhi la prima volta che si vede; chi scorre la chat dopo la trova già viva
+    const seen = from + c.id + c.at; this.wake(el, !Soul.seen.has(seen)); Soul.seen.add(seen); const soul = el.querySelector('.sty-em'), b = el.querySelector('.sty-go');
+    el.querySelector('.sty-eye').onclick = () => this.explore(c, { mine, from }); if (!b) return el;
     const state = () => { const h = this.has(c, from); return this.isOn(c, from) ? (this.cur.at < c.at ? 'Aggiorna' : 'Spegni') : h && h.at < c.at ? 'Aggiorna' : 'Accendi'; };
     el._sty = () => { const s = state(); if (b.textContent !== s) b.textContent = s; b.classList.toggle('on', s === 'Spegni'); }; el._sty();
-    b.onclick = () => { if (state() === 'Spegni') return this.use(null); const x = this.add(c, from); if (x) { this.use(x); this.bloom(el); } }; return el;
+    b.onclick = () => { if (state() === 'Spegni') return this.use(null); const x = this.add(c, from); if (x) this.enter(x, soul); }; return el;
   },
-  // i raggi escono uno dopo l'altro
-  bloom(box) { if (VoteUI.still) return; for (const r of box.querySelectorAll('.ray')) r.animate([{ transform: 'scaleY(0)' }, { transform: 'none' }], { duration: 460, delay: 30 + r.style.getPropertyValue('--i') * 45, easing: VoteUI.SPRING, fill: 'backwards' }); },
+
+  // ---------- aperta in grande: cervello, spina e nervi, con i punti luminosi da toccare ----------
+  explore(c, { mine = false, from = '' } = {}) {
+    if (this.shut) this.shut(); const P = this.points(c, mine), ov = document.createElement('div'), back = document.activeElement, few = mine && this.left() > 0;
+    const act = (a, tt, x) => `<button class="so-i" data-so="${a}" title="${tt}" aria-label="${tt}">${AutomixUI.svg(this.I[x || a])}</button>`, rest = `<b>${this.desc(c)}</b><span>Trascina per girarla, rotella o due dita per entrare.</span>`;
+    // tutti i nodi in fila: le zone e la spina, poi i tipi di switch, poi le situazioni
+    const N = P.map((p, i) => ({ ...p, lv: 0, z: i })), hubs = P.slice(0, 6).map((p, i) => ({ z: i, n: this.rays(c)[i], kids: p.kids })); hubs.forEach((h) => h.kids.forEach((s) => { N.push({ ...s, lv: 1, z: h.z, at: s }); s.kids.forEach((t) => N.push({ ...t, lv: 2, z: h.z, at: t })); }));
+    // quanto ha imparato finora: numeri della scheda
+    const kids = P.flatMap((p) => p.kids || []), know = [[c.n[0], 'voto', 'voti'], [c.n[1], 'mix a mano', 'mix a mano'], [kids.length, 'tipo di switch', 'tipi di switch'], [kids.reduce((s, x) => s + x.kids.length, 0), 'situazione', 'situazioni']].filter((x) => x[0]).map(([n, a, b]) => `<li><b>${n}</b>${n === 1 ? a : b}</li>`).join('');
+    ov.className = 'overlay so-ov'; ov.innerHTML = `<div class="so-box" role="dialog" aria-modal="true" aria-label="Automix Soul di ${escapeHtml(c.by)}"><canvas class="so-cv" aria-hidden="true"></canvas>
+      ${N.map((p, i) => `<button class="so-p l${p.lv}${p.off ? ' off' : ''}${i > 5 && !p.lv ? ' r' : ''}" data-i="${i}"${p.lv ? ' hidden' : ''}><i></i><span>${p.k}<em>${p.v}</em></span></button>`).join('')}
+      <div class="so-h">${this.face(c)}<div><small>Automix Soul</small><b>${escapeHtml(c.by)}</b></div></div><ul class="so-n">${know}</ul><div class="so-t" aria-live="polite">${rest}</div><div class="so-a">${mine ? (few ? '' : act('ear', 'Senti come suona a chi la riceve') + (this.chat ? act('send', 'Manda a un amico') : '') + act('save', 'Salva il file da passare a un amico')) : ''}<button class="so-go"></button></div>
+      <div class="so-z">${act('in', 'Entra')}${act('out', 'Vedi tutta')}</div><button class="so-x" aria-label="Chiudi" title="Chiudi">${AutomixUI.svg(this.I.rm)}</button></div>`;
+    document.body.append(ov); const q = (x) => ov.querySelector(x), box = q('.so-box'), T = q('.so-t'), pts = [...ov.querySelectorAll('.so-p')], go = q('.so-go'), out = q('[data-so=out]'), zin = q('[data-so=in]');
+    const isOn = () => (mine ? !this.cur || !!this.trial : this.isOn(c, from)), label = () => { const s = isOn(); go.textContent = s ? 'Accesa' : 'Accendi'; go.disabled = s; go.classList.toggle('on', s); const e = q('[data-so=ear]'); if (e) e.classList.toggle('on', !!this.trial); }; label();
+    const V = Soul3.open(q('.so-cv'), c, this.rays(c), hubs, { ripe: mine ? this.ripe() : 1, each: () => labels() }), at = N.map((n) => (n.at ? n.at.p : n.z < 6 ? hubs[n.z].p : Soul3.spine(Soul.NODE[n.z - 6]))); Soul.data.set(V.cv, V); let hold = -1, hover = -1, turn = 0;
+    // le etichette seguono i nodi: quelle interne si vedono solo da vicino, e due non si coprono mai (resta il punto, il nome torna passandoci sopra)
+    const wid = pts.map(() => 0), labels = () => {
+      const D = V.cam.D, w = box.clientWidth, h = box.clientHeight, low = h < 480, put = [], on = hover >= 0 ? hover : hold, seen = [], free = (turn++ % 3) === 0 || !V.moving; V.nodes = [];
+      pts.forEach((b, i) => { const n = N[i], [x, y, z] = V.at(at[i]), show = i === hold || i === hover || ((n.lv === 0 ? D > 1 : n.lv === 1 ? D < 2.5 && D > 0.62 : D < 1.15) && (n.lv === 0 || (z < 0.45 && z > -0.65)) && x > 8 && y > 8 && x < w - 8 && y < h - 8); if (b.hidden === show) b.hidden = !show; if (!show) return; V.nodes.push(at[i]); b.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; seen.push([i === on ? -9 : n.lv === 0 && D < 2 ? 5 + z : z, i, x, y]); });
+      if (free) for (const [, i, x, y] of seen.sort((a, b) => a[0] - b[0])) { const b = pts[i]; if (!wid[i]) wid[i] = b.lastElementChild.offsetWidth; const e = wid[i] / 2 + 4, r = i > 5 && !N[i].lv ? [x, y - 14, x + e * 2 + 30, y + 14] : [x - e, y - (low ? 42 : 52), x + e, y - (low ? 12 : 16)], hit = i !== on && (r[1] < 4 || put.some((o) => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1])); if (b.classList.contains('q') !== hit) b.classList.toggle('q', hit); if (!hit) put.push(r); }
+      const far = !V.turned; if (out.disabled !== far) out.disabled = far; zin.disabled = V.to.D <= Soul3.MIN * 1.01;
+    };
+    const show = (i) => { V.focus = i < 0 ? -2 : N[i].z < 6 ? N[i].z : 10 + Soul.NODE[N[i].z - 6]; pts.forEach((b, n) => b.classList.toggle('on', n === i)); T.innerHTML = i < 0 ? rest : `<b>${N[i].k}</b><span>${N[i].t}</span>`; V.go(); }, pin = (i) => { hold = i; show(i); };
+    const start = () => { V.reset(); pin(-1); }, inn = (f) => V.zoom(f, undefined, undefined, hold >= 0 ? at[hold] : null);
+    for (const b of pts) { const i = +b.dataset.i; b.onpointerenter = (e) => { if (e.pointerType === 'mouse' && !F.size) { hover = i; show(i); } }; b.onpointerleave = () => { if (hover === i) { hover = -1; show(hold); } }; b.onfocus = () => { if (b.matches(':focus-visible')) pin(i); }; b.onclick = (e) => { e.stopPropagation(); if (!moved) pin(i); }; b.ondblclick = (e) => { e.stopPropagation(); pin(i); V.zoom(V.to.D / [1.5, 0.8, 0.42][N[i].lv], undefined, undefined, at[i]); }; }
+    // la camera la muove chi guarda: trascina = gira, rotella, pad o due dita = entra dove punta, tasto destro o Maiusc = sposta, doppio clic nel vuoto = da capo
+    const F = new Map(), rel = (e) => { const r = box.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }; let moved = false, two = null, pan = false, when = 0, sum = 0;
+    box.addEventListener('wheel', (e) => { e.preventDefault(); V.stop(); const [x, y] = rel(e), d = e.deltaY * (e.deltaMode ? 30 : 1); V.zoom(Math.exp(-clamp(d * (e.ctrlKey ? 0.011 : 0.0022), -0.45, 0.45)), x, y); }, { passive: false }); box.oncontextmenu = (e) => e.preventDefault();
+    box.addEventListener('pointerdown', (e) => { if (e.target.closest('.so-a,.so-z,.so-x')) return; if (!F.size) { moved = false; sum = 0; } F.set(e.pointerId, rel(e)); two = null; V.hold = true; V.stop(); pan = e.button === 2 || e.shiftKey; });
+    const move = (e) => {
+      const p = F.get(e.pointerId); if (!p) return; const n = rel(e), dx = n[0] - p[0], dy = n[1] - p[1]; F.set(e.pointerId, n); sum += Math.hypot(dx, dy); if (sum < 5 && F.size < 2) return; moved = true; when = performance.now(); box.classList.add('drag');
+      if (F.size > 1) { const [a, b] = [...F.values()], x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2, d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (two) { V.pan(x - two[0], y - two[1]); if (two[2] > 20) V.zoom(d / two[2], x, y); } two = [x, y, d]; } else if (pan) V.pan(dx, dy); else V.turn(dx, dy);
+    }, up = (e) => { if (!F.delete(e.pointerId)) return; two = null; if (!F.size) { V.hold = false; box.classList.remove('drag'); if (moved && !pan) V.fling(performance.now() - when); } };
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up); const resize = () => V.size(box.clientWidth, box.clientHeight);
+    const KEY = { ArrowLeft: () => V.turn(-40, 0), ArrowRight: () => V.turn(40, 0), ArrowUp: () => V.turn(0, -40), ArrowDown: () => V.turn(0, 40), '+': () => inn(1.35), '-': () => inn(0.74), 0: start }, key = (e) => { const esc = e.key === 'Escape'; if (!esc && (!KEY[e.key] || e.ctrlKey || e.metaKey)) return; e.stopPropagation(); e.preventDefault(); if (!esc) KEY[e.key](); else if (V.to.D < V.D0 * 0.9) start(); else this.shut(); };
+    this.shut = () => { V.close(); ov.remove(); document.removeEventListener('keydown', key, true); document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up); removeEventListener('resize', resize); this.shut = null; if (back && back.isConnected) back.focus({ preventScroll: true }); };
+    document.addEventListener('keydown', key, true); addEventListener('resize', resize); ov.onclick = (e) => { if (moved) return; if (e.target === ov) this.shut(); else if (!e.target.closest('button,.so-t') && hold >= 0) pin(-1); }; box.ondblclick = (e) => { if (!e.target.closest('button') && !moved) start(); };
+    q('.so-x').onclick = () => this.shut(); go.onclick = () => { const x = mine ? null : this.add(c, from); if (mine || x) { this.enter(x, V.cv); this.shut(); } }; zin.onclick = () => inn(1.45); out.onclick = start;
+    q('.so-a').addEventListener('click', (e) => { const a = e.target.closest('[data-so]'); if (!a) return; const s = a.dataset.so; if (s === 'save') this.file(); else if (s === 'send') this.send(a); else if (this.trial) { this.use(null); label(); } else { const m = this.mine(); if (!m) return this.ask(this.need()); this.use(m, true); label(); } });
+    resize(); q('.so-x').focus({ preventScroll: true });
+  },
 
   // ---------- scheda Automix ----------
   init() {
@@ -159,32 +236,32 @@ const Styles = {
   toggle(on = !this.open) {
     const T = $('#tab-automix'); if (on === this.open) return;
     if (on && !this.pane) { this.pane = document.createElement('div'); this.pane.className = 'sty-pane'; this.pane.onclick = (e) => this.click(e); this.pane.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); this.toggle(false); } }; T.append(this.pane); }
-    T.classList.toggle('sty-open', on); this._top = on ? T.scrollTop : this._top; if (on) { this._h = ''; this.paint(); T.scrollTop = 0; this.bloom(this.pane); this.pane.querySelector('.sty-x').focus({ preventScroll: true }); } else { T.scrollTop = this._top || 0; $('#amBy').focus({ preventScroll: true }); }
+    T.classList.toggle('sty-open', on); this._top = on ? T.scrollTop : this._top; if (on) { this._h = ''; this.paint(); T.scrollTop = 0; this.pane.querySelector('.sty-x').focus({ preventScroll: true }); } else { T.scrollTop = this._top || 0; $('#amBy').focus({ preventScroll: true }); }
   },
-  row(k, c, name, sub, on, acts) {
-    return `<div class="sty-r${on ? ' on' : ''}" data-k="${escapeHtml(k)}"><button class="sty-p" aria-pressed="${on}">${this.emblem(c)}<span class="sty-t"><b>${escapeHtml(name)}</b>${sub}</span>${on ? `<span class="sty-ok">${AutomixUI.svg(this.I.ok)}</span>` : ''}</button>${acts}</div>`;
+  row(k, c, name, sub, acts, ripe) {
+    return `<div class="sty-r" data-k="${escapeHtml(k)}"><button class="sty-p">${this.emblem(c, '', ripe)}<span class="sty-t"><b>${this.face(c)}<span>${escapeHtml(name)}</span></b><span class="sty-s">${sub}</span></span></button><span class="sty-a">${acts}</span></div>`;
   },
   paint() {
-    const b = $('#amBy'); if (!b) return; const me = this.valid(this.make()), p = Profile.get(), face = this.cur || me || { w: {}, by: p.name || '·', photo: this.small(p.photo) };
-    const t = this.cur && !this.trial ? this.cur.name : this.trial ? 'In prova: il tuo Automix, come lo sente un amico' : 'Il tuo stile', h = JSON.stringify([face.w, face.photo, t]);
-    if (b._h !== h) { const was = b._h; b._h = h; b.innerHTML = this.emblem(face); b.title = `Stile dell'Automix: ${t}`; b.setAttribute('aria-label', b.title); b.firstChild.removeAttribute('title'); b.classList.toggle('on', !!this.cur); if (was) this.bloom(b); }
+    const b = $('#amBy'); if (!b) return; const me = this.valid(this.make()), p = Profile.get(), blank = { v: 1, id: this.id || '0'.repeat(12), w: {}, by: p.name.trim() || 'La tua', photo: this.small(p.photo), n: [0, 0], len: 0, hand: null, air: 0 }, face = this.cur || me || blank, ripe = this.cur && !this.trial ? 1 : this.ripe(), who = p.name.trim() || 'La tua'; this._me = me || blank;
+    const t = this.cur && !this.trial ? 'by ' + this.cur.by : this.trial ? 'la tua, in prova' : p.name.trim() ? 'by ' + who : 'la tua', h = JSON.stringify([face.id, face.w, t, ripe]);
+    if (b._h !== h) { const was = b._h; b._h = h; b.innerHTML = this.emblem(face, 'soulbar', ripe); this.wake(b); b.title = `Automix Soul: ${t}`; b.setAttribute('aria-label', b.title); b.classList.toggle('on', !!this.cur); if (was) Soul.rush(b.firstChild); }
     AutomixUI.sum(); if (!this.open) return;
-    const act = (a, tt, x) => `<button class="qb" data-sa="${a}" title="${tt}" aria-label="${tt}">${AutomixUI.svg(this.I[x || a])}</button>`, few = this.left() > 0, n = this.left();
-    const mine = this.row('', me || face, 'Il tuo stile', this.trial ? '<span class="sty-s">In prova, come lo sente un amico</span>' : few ? `<span class="sty-s">Ancora ${n === 1 ? 'un voto' : n + ' voti'} e lo puoi mandare</span>` : this.marks(me), !this.cur,
-      few ? '' : `<span class="sty-a">${act('ear', 'Senti come suona a chi lo riceve').replace('class="qb"', `class="qb${this.trial ? ' on' : ''}" aria-pressed="${!!this.trial}"`)}${this.chat ? act('send', 'Manda a un amico') : ''}${act('save', 'Salva il file da passare a un amico')}</span>`);
-    const html = `<div class="sty-h"><button class="qb sty-x" data-sa="back" title="Torna all'Automix" aria-label="Torna all'Automix">${AutomixUI.svg(this.I.back)}</button><b>Automix by</b>${act('open', 'Apri un file .automix')}</div>${mine}` +
-      this.list.map((c) => this.row(this.key(c), c, c.by, this.marks(c), this.cur === c, `<span class="sty-a">${act('rm', 'Togli')}</span>`)).join('') + (this.list.length ? '' : '<div class="hint">Qui trovi gli Automix che ti mandano gli amici. Ne accendi uno e i tuoi brani si mixano come farebbe chi te l\'ha mandato.</div>');
-    if (this._h !== html.replace(/sty\d+/g, '')) { this._h = html.replace(/sty\d+/g, ''); const f = document.activeElement, r = f && this.pane.contains(f) && f.closest('.sty-r'), k = r && r.dataset.k, a = f && f.dataset.sa; this.pane.innerHTML = html; if (r || a) { const q = [...this.pane.querySelectorAll('.sty-r')].find((x) => x.dataset.k === k) || this.pane, z = q.querySelector(a ? `[data-sa=${a}]` : '.sty-p'); if (z) z.focus({ preventScroll: true }); } }
+    const act = (a, tt, x) => `<button class="qb" data-sa="${a}" title="${tt}" aria-label="${tt}">${AutomixUI.svg(this.I[x || a])}</button>`, eye = act('eye', 'Guarda com\'è fatta'), n = this.left(), few = n > 0;
+    const html = `<div class="sty-h"><button class="qb sty-x" data-sa="back" title="Torna all'Automix" aria-label="Torna all'Automix">${AutomixUI.svg(this.I.back)}</button><b>Automix Soul</b>${act('open', 'Apri un file .automix')}</div>` +
+      this.row('', me || blank, who, this.trial ? 'In prova, come la sente un amico' : few ? `Sta nascendo: ancora ${n === 1 ? 'un voto' : n + ' voti'} agli switch` : this.desc(me), eye + (few || !this.chat ? '' : act('send', 'Manda a un amico')), this.ripe()) +
+      this.list.map((c) => this.row(this.key(c), c, c.by, this.desc(c), eye + act('rm', 'Togli'))).join('') + (this.list.length ? '' : '<div class="hint">Qui arrivano le soul che ti mandano gli amici. Ne tocchi una, entra in MixMafia e i tuoi brani si mixano come farebbe chi te l\'ha mandata.</div>');
+    const flat = html.replace(/data-soul="s\d+"/g, '') + (this.id || '');
+    if (this._h !== flat) { this._h = flat; const f = document.activeElement, r = f && this.pane.contains(f) && f.closest('.sty-r'), k = r && r.dataset.k, a = f && f.dataset.sa; this.pane.innerHTML = html; this.wake(this.pane); if (r || a) { const q = [...this.pane.querySelectorAll('.sty-r')].find((x) => x.dataset.k === k) || this.pane, z = q.querySelector(a ? `[data-sa=${a}]` : '.sty-p'); if (z) z.focus({ preventScroll: true }); } }
+    // quella accesa ha il bordo verde
+    const now = this.cur && !this.trial ? this.key(this.cur) : ''; for (const r of this.pane.querySelectorAll('.sty-r')) { const on = r.dataset.k === now; r.classList.toggle('on', on); r.querySelector('.sty-p').setAttribute('aria-pressed', on); }
   },
   click(e) {
-    const r = e.target.closest('.sty-r'), a = e.target.closest('[data-sa]'), c = r && this.list.find((x) => this.key(x) === r.dataset.k);
+    const r = e.target.closest('.sty-r'), a = e.target.closest('[data-sa]'), mine = !!r && r.dataset.k === '', c = r && this.list.find((x) => this.key(x) === r.dataset.k);
     if (a) {
-      const s = a.dataset.sa; if (s === 'back') this.toggle(false); else if (s === 'open') this.inp.click(); else if (s === 'send') this.send(a); else if (s === 'save') this.file();
-      else if (s === 'ear') { if (this.trial) return this.use(null); const m = this.mine(); m ? this.use(m, true) : this.ask(this.need()); }
+      const s = a.dataset.sa; if (s === 'back') this.toggle(false); else if (s === 'open') this.inp.click(); else if (s === 'send') this.send(a); else if (s === 'eye') this.explore(mine ? this._me : c, { mine, from: mine ? '' : c.from });
       else if (s === 'rm' && c) { if (a.dataset.sure) return this.remove(c); a.dataset.sure = 1; a.textContent = 'Togli?'; setTimeout(() => { if (a.isConnected) { delete a.dataset.sure; a.innerHTML = AutomixUI.svg(this.I.rm); } }, 3000); }
       return;
     }
-    if (!r || !e.target.closest('.sty-p')) return; const k = r.dataset.k;
-    if (k === '' ? this.cur : this.cur !== c) { this.use(k === '' ? null : c); const n = [...this.pane.querySelectorAll('.sty-r')].find((x) => x.dataset.k === k); if (n) this.bloom(n); }
+    if (r && e.target.closest('.sty-p') && (mine ? this.cur : this.cur !== c)) this.enter(mine ? null : c, r.querySelector('.sty-em'));
   },
 };

@@ -165,14 +165,14 @@ const Friends = (() => {
   const dayName = (t) => { const n = ago(t); return n <= 0 ? 'Oggi' : n === 1 ? 'Ieri' : new Date(t).toLocaleDateString('it-IT', n < 7 ? { weekday: 'long' } : { day: 'numeric', month: 'long' }); };
   const shortTime = (t) => { const n = ago(t); return n <= 0 ? clock(t) : n === 1 ? 'ieri' : new Date(t).toLocaleDateString('it-IT', n < 7 ? { weekday: 'short' } : { day: 'numeric', month: 'numeric' }); };
   const put = (el, h) => { if (el._h === h) return false; el._h = h; el.innerHTML = h; return true; };
-  const brief = (f) => { const l = f.last; if (!l) return 'Siete amici, scrivi qualcosa'; const w = l.me ? 'Tu: ' : ''; return l.kind === 'track' ? `${I.note}${w}${esc(l.text)}` : l.kind === 'style' ? `${I.star}${w}Automix` : w + esc(l.text); };
+  const brief = (f) => { const l = f.last; if (!l) return 'Siete amici, scrivi qualcosa'; const w = l.me ? 'Tu: ' : ''; return l.kind === 'track' ? `${I.note}${w}${esc(l.text)}` : l.kind === 'style' ? `${I.star}${w}Automix Soul` : w + esc(l.text); };
   function build() {
     root = document.createElement('section'); root.id = 'friends'; root.className = 'fr'; root.setAttribute('aria-label', 'Amici');
     root.innerHTML = `<aside class="panel fr-side"><div class="fr-me"></div>
       <form class="fr-add" hidden><input type="text" placeholder="Nome #1234" aria-label="Nome e numero dell'amico" maxlength="80" autocomplete="off" spellcheck="false"><button class="fr-ic" title="Manda la richiesta" aria-label="Manda la richiesta">${I.send}</button><p class="fr-err" role="status"></p></form>
       <div class="fr-rows"></div></aside>
       <section class="panel fr-chat"><header class="fr-top"></header><div class="fr-msgs" tabindex="-1"></div><div class="fr-pick" hidden><input type="search" placeholder="Quale brano?" aria-label="Cerca un brano da mandare"><div class="fr-found"></div></div>
-      <form class="fr-say" hidden><button type="button" class="fr-ic" data-f="pick" title="Manda un brano" aria-label="Manda un brano" aria-expanded="false">${I.note}</button>${typeof Styles !== 'undefined' ? `<button type="button" class="fr-ic" data-f="style" title="Manda il tuo Automix" aria-label="Manda il tuo Automix">${I.star}</button>` : ''}<textarea rows="1" maxlength="2000" placeholder="Scrivi" aria-label="Messaggio"></textarea><button class="fr-ic fr-go" title="Invia" aria-label="Invia">${I.send}</button></form></section>
+      <form class="fr-say" hidden><button type="button" class="fr-ic" data-f="pick" title="Manda un brano" aria-label="Manda un brano" aria-expanded="false">${I.note}</button>${typeof Styles !== 'undefined' ? `<button type="button" class="fr-ic" data-f="style" title="Manda la tua Automix Soul" aria-label="Manda la tua Automix Soul">${I.star}</button>` : ''}<textarea rows="1" maxlength="2000" placeholder="Scrivi" aria-label="Messaggio"></textarea><button class="fr-ic fr-go" title="Invia" aria-label="Invia">${I.send}</button></form></section>
       <aside class="panel fr-prof"></aside>`;
     $('.bottom').append(root);
     root.addEventListener('click', click);
@@ -270,7 +270,7 @@ const Friends = (() => {
     const e = document.createElement('div'), foot = m.st === 'bad' ? `<button class="fr-re" data-f="again">Non inviato, riprova</button>` : `<time>${m.st === 'go' ? '…' : clock(m.at)}</time>`;
     e.className = `fr-m ${m.kind} ${m.me ? 'me' : 'you'}${glued ? ' glued' : ''}${m.st ? ' ' + m.st : ''}`; e.dataset.k = key(m);
     if (m.kind === 'text') e.innerHTML = `<p></p>`; else if (m.kind === 'track') { e.innerHTML = Files.card(m, S); Files.dress(e, m, S); }
-    else { const box = document.createElement('div'), S2 = typeof Styles !== 'undefined' && Styles.valid(m.body.style); box.className = 'fr-sty'; if (S2) box.append(Styles.bubble(S2, { mine: m.me, from: m.me ? me.no : f.no })); else box.innerHTML = `${I.star}<span>${m.me ? 'Il tuo Automix' : 'Automix di ' + esc(f.name)}</span>`; e.append(box); }
+    else { const box = document.createElement('div'), S2 = typeof Styles !== 'undefined' && Styles.valid(m.body.style); box.className = 'fr-sty'; if (S2) box.append(Styles.bubble(S2, { mine: m.me, from: m.me ? me.no : f.no })); else box.innerHTML = `${I.star}<span>${m.me ? 'La tua Automix Soul' : 'Automix Soul di ' + esc(f.name)}</span>`; e.append(box); }
     if (m.kind === 'text') words(e.firstChild, m.body.text);
     e.insertAdjacentHTML('beforeend', `<span class="fr-ft">${foot}${m.me && m.st !== 'go' ? `<button class="fr-un" data-f="unsend" title="Togli per tutti e due" aria-label="Togli per tutti e due">${I.no}</button>` : ''}</span>`); return e;
   }
@@ -288,7 +288,7 @@ const Friends = (() => {
     if (!root || !shown) return; const f = F(sel), el = q('.fr-prof'); el.classList.toggle('off', !f); if (!f) return put(el, '');
     const c = chat(sel), w = invite && invite.no === f.no, has = typeof Styles !== 'undefined'; if (has && !c.styles) { c.styles = []; const no = sel; api('styles', { no }).then((r) => { if (!r || r.status !== 200 || !r.data.styles.length) return; c.styles = r.data.styles; if (no === sel) paintProf(); }); }
     const L = has ? c.styles.map((m) => Styles.valid(m.body.style)).filter(Boolean) : [];
-    if (put(el, `<div class="fr-card"><span class="fr-av big${on(sel) ? ' live' : ''}">${face(f)}</span><b>${esc(f.name)}</b><small>${status(f)}</small><button class="${w ? '' : 'primary'}" data-f="play"${on(sel) || w ? '' : ' disabled'}>${w ? 'Annulla' : 'Suona insieme'}</button></div>${L.length ? `<h4>I suoi Automix</h4><div class="fr-stys" data-n="${L.map((s) => JSON.stringify(s).length)}"></div>` : ''}<button class="fr-out" data-f="drop">Togli dagli amici</button>`)) { const b = el.querySelector('.fr-stys'); if (b) b.append(...L.map((s) => Styles.bubble(s, { mine: false, from: f.no }))); }
+    if (put(el, `<div class="fr-card"><span class="fr-av big${on(sel) ? ' live' : ''}">${face(f)}</span><b>${esc(f.name)}</b><small>${status(f)}</small><button class="${w ? '' : 'primary'}" data-f="play"${on(sel) || w ? '' : ' disabled'}>${w ? 'Annulla' : 'Suona insieme'}</button></div>${L.length ? `<h4>Le sue Automix Soul</h4><div class="fr-stys" data-n="${L.map((s) => JSON.stringify(s).length)}"></div>` : ''}<button class="fr-out" data-f="drop">Togli dagli amici</button>`)) { const b = el.querySelector('.fr-stys'); if (b) b.append(...L.map((s) => Styles.bubble(s, { mine: false, from: f.no }))); }
   }
 
   // ---------- dentro il back to back: chiedere l'amicizia al socio ----------
