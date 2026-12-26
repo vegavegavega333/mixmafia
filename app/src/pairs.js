@@ -41,7 +41,7 @@ const Pairs = {
     const { A, B } = decks, hear = { A: SetHistory.audible(A) && !!A.a, B: SetHistory.audible(B) && !!B.a };
     for (const d of [A, B]) {
       if (d._pT !== d.track) { d._pT = d.track; this.on[d.id] = 0; if (this.c && !(this.c.gone && this.c.O === d)) this.c = null; }
-      this.follow(d, now);
+      this.follow(d);
     }
     const c = this.c;
     if (!c) {
@@ -56,16 +56,16 @@ const Pairs = {
       if (!back && !c.gone) { c.gone = now; c.m = this.make(c, now); } else if (back && c.gone) c.gone = 0;
       // il secondo è uscito prima di restare solo: era una prova
       if (!hear[I.id]) { c.out = c.out || now; if (now - c.out > this.GONE) this.c = null; } else c.out = 0;
-      if (this.c && c.gone && now - c.gone > this.GONE && now - c.t0 > this.HEARD) { this.c = null; if (c.m) this.offer(c.m); }
+      if (this.c && c.gone && now - c.gone > this.GONE && now - c.t0 > this.HEARD) { this.c = null; if (c.m) this.offer(c.m, O, I); }
     }
     for (const d of [A, B]) if (!hear[d.id]) { if (this.on[d.id] && now - (d._pQ || (d._pQ = now)) > this.GONE) this.on[d.id] = 0; } else { d._pQ = 0; if (!this.on[d.id]) this.on[d.id] = now; }
   },
   // da dove è partito un deck: cambia con play e con i salti, non con SYNC o con una spinta
-  follow(d, now) {
-    const f = d._pF, s = d.segs[0];
+  follow(d) {
+    const f = d._pF, s = d.segs[0], now = ctx.currentTime; // orologio audio: se il suono s'inceppa non sembra un salto
     if (!d.playing) { d._pF = null; return; }
     const p = d.pos, bl = d.a ? d.a.beatLen : 0.5;
-    if (!f || Math.abs(p - (f.p + (now - f.t) / 1000 * d.rate)) > bl * 0.6) d._pF = { from: !d.loop && s.pos <= p && p - s.pos < 2 ? s.pos : p, t: now, p }; else { f.t = now; f.p = p; }
+    if (!f || Math.abs(p - (f.p + (now - f.t) * d.rate)) > bl * 0.6) d._pF = { from: !d.loop && s.pos <= p && p - s.pos < 2 ? s.pos : p, t: now, p }; else { f.t = now; f.p = p; }
   },
   // i due brani nello stesso istante, in beat. In loop non si misura: resta l'ultima volta buona
   measure(c) {
@@ -92,11 +92,11 @@ const Pairs = {
     return { a: O.track.key, b: I.track.key, ta: O.track.title, tb: I.track.title, pa: r(pa), pb: r(pb), ia: r(Math.max(pa, ia)), beats: Math.max(0, Math.round(beats)), sync, k: +(O.rate / I.rate).toFixed(5), n: 1, at: Date.now() };
   },
   // rifatto uguale: si conta e basta. Nuovo, o fatto in un altro punto: si chiede
-  offer(m) {
+  offer(m, O, I) {
     const o = this.list.find((x) => Votes.id(x.a) === Votes.id(m.a) && Votes.id(x.b) === Votes.id(m.b)); if (this.run) this.run = null;
     if (o && this.same(o, m)) { o.n++; o.at = m.at; this.save(); return; }
     if (o) { m.n = o.n + 1; m.old = 1; }
-    this.last = m; this.until = performance.now() + this.SHOW; this.box();
+    this.last = m; this.dir = [O, I]; this.until = performance.now() + this.SHOW; this.box();
   },
   yes(m) { const again = m.old; delete m.old; this.keep(m); this.until = 0; toast(again ? 'Aggiornato: vale il punto di adesso' : `Ricordato: quando suoni "${m.ta}" te lo ripropongo`, 3200); },
 
@@ -162,13 +162,13 @@ const Pairs = {
       else {
         const q = this.now(), x = q && this.at(q.m, q.O, q.I), key = q && q.O.loadToken + ':' + q.I.loadToken;
         if (x && this.no !== key) s = { k: 'ready', key, m: q.m, O: q.O, I: q.I, name: 'Il tuo mix', ph: x.late ? 'dalla prossima battuta' : left(q.O, x.a), go: 'Rifallo' };
-        else if (this.last && now < this.until) { const m = this.last; s = { k: 'ask', m, name: m.old ? 'Stesso mix, altro punto' : 'Ti è riuscito?', ph: '', go: m.old ? 'Aggiorna' : 'Ricorda' }; }
+        else if (this.last && now < this.until) { const m = this.last; s = { k: 'ask', m, O: this.dir[0], I: this.dir[1], name: m.old ? 'Stesso mix, altro punto' : 'Ti è riuscito?', ph: '', go: m.old ? 'Aggiorna' : 'Ricorda' }; }
       }
     }
     this.s = s; if (!s) { if (!el.hidden) el.hidden = true; return; }
     const q = this.q, T = (e, v) => { if (e._v !== v) { e._v = v; e.textContent = v; } }, kind = s.k + (s.O ? s.O.id : '') + (s.key || '');
     if (el._k !== kind || el.hidden) {
-      const I = s.I || (this.air() || decks.B), O = s.O || I.other; el._k = kind; el.hidden = true; void el.offsetWidth; el.hidden = false; el.className = 'mixhud pairhud ' + s.k;
+      const { O, I } = s; el._k = kind; el.hidden = true; void el.offsetWidth; el.hidden = false; el.className = 'mixhud pairhud ' + s.k;
       el.style.setProperty('--from', deckVar(O.id)); el.style.setProperty('--to', deckVar(I.id)); T(q.dir, `${O.id} → ${I.id}`); q.go.hidden = !s.go; q.bar.parentNode.hidden = !(s.k === 'arm' || s.k === 'run');
       const no = { ask: 'Non ricordarlo', ready: 'Non adesso', arm: 'Annulla la partenza', run: 'Nascondi' }[s.k]; q.no.title = no; q.no.setAttribute('aria-label', no);
     }
