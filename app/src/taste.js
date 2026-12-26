@@ -26,7 +26,10 @@ const Taste = {
   },
   // quanto pesa un tipo: 1 = come sempre, sopra piace, sotto no. Un voto solo sposta poco, tanti d'accordo spostano molto, mai fino a zero
   w(st, diff, g) {
-    if (Styles.cur) return Styles.w(st, diff, g); // acceso l'Automix di un altro DJ
+    if (Styles.cur) return Styles.w(st, diff, g, Styles.trial ? 1 : this.own(st, diff, g)); // accesa la Soul di un altro DJ: guida lei, e si fonde con chi suona
+    return this.own(st, diff, g);
+  },
+  own(st, diff, g) {
     if (!this.on || !Votes.from.size) return 1;
     const bk = SetMemory.bucket(diff), fam = Automix.family(g); let up = 0, dn = 0;
     for (const x of this.list()) if (x.st === st) { const q = (x.b === bk ? 1 : x.b ? 0.35 : 0.5) * (x.g && Automix.family(this.genre(x)) === fam ? 1 : 0.7); if (x.v > 0) up += q; else dn += q; }

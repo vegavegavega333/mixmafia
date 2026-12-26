@@ -9,7 +9,7 @@ const Soul = {
   // zone sulla corteccia (davanti è a sinistra): fronte, tempia, sommità, nuca alta, nuca; la sesta è il cervelletto
   ZONE: [[-0.85, -0.1, 0.3], [-0.2, 0.42, 0.6], [-0.25, -0.7, 0.3], [0.38, -0.6, 0.35], [0.85, 0, 0.3], [0.64, 0.5, 0.2]],
   // dove si posano le etichette: sul lato che si vede; e i punti lungo la spina (genere, BPM, durata, volumi, in onda)
-  SPOT: [[-0.8, -0.12, 0.4], [-0.16, 0.38, 0.62], [-0.3, -0.62, 0.36], [0.34, -0.56, 0.4], [0.86, -0.04, 0.3], [0.7, 0.5, 0.36]], NODE: [0.2, 0.39, 0.58, 0.77, 0.95],
+  SPOT: [[-0.8, -0.12, 0.4], [-0.16, 0.38, 0.62], [-0.3, -0.62, 0.36], [0.34, -0.56, 0.4], [0.86, -0.04, 0.3], [0.7, 0.5, 0.36]], NODE: [0.17, 0.33, 0.49, 0.65, 0.81, 0.96],
   // numeri della scheda → corpo. il cervello con un pezzetto di spina; big = più fitto, per la chat; open = la base di quello aperto (soul3d.js)
   from(c, rays, { big = false, open = false } = {}) {
     let h = 2166136261; for (const ch of c && c.id ? c.id : 'mixmafia') h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;

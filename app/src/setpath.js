@@ -114,7 +114,7 @@ const SetPath = {
         for (const e of row(b.st.f)) {
           const f = e.f; if (used.some((t) => Same.song(t, f.t))) continue; // stesso pezzo da un altro file o in un'altra versione: no
           const k = this.kind(b.st, e);
-          out.push({ e, k, b, sc: b.sc + e.s + 0.55 * this.tempo(b.st, e, mode) + this.shape(b.st, e, k, mode) - (f.art && art.indexOf(f.art) > 0 ? 0.06 : 0) });
+          out.push({ e, k, b, sc: b.sc + e.s + 0.55 * this.tempo(b.st, e, mode) + this.shape(b.st, e, k, mode) + Learn.pull(b.st.f, f, b.st.cyc, b.st.peak, d) - (f.art && art.indexOf(f.art) > 0 ? 0.06 : 0) });
         }
         yield;
       }

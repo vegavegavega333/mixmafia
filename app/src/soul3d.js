@@ -17,16 +17,18 @@ const Soul3 = {
     for (let i = 0; i < P.n; i++) { const o = i * F; if (A[o + 7] !== -1) continue; const p = [A[o], A[o + 1], A[o + 2]], c = [A[o + 3], A[o + 4], A[o + 5]], z = A[o + 10], a = A[o + 6]; dot(p, c, a * 0.8, 1.5 + rnd() * 1.1, z, 0, A[o + 9]); if (i % 2 === 0) { const e = 0.8 + rnd() * 0.12; wire([p[0] * e, p[1] * e, p[2] * e], p, c, 0.16 + 0.2 * R[z], z, 0, 2, 0.3); } }
     // il nucleo alla base, dove tutto si incontra prima di scendere nella spina
     const core = [0.33, 0.36, 0], tint = P.tint; for (let i = 0; i < 420; i++) { const d = ball(), r = 0.13 * rnd() ** 0.6; dot([core[0] + d[0] * r, core[1] + d[1] * r * 1.35, core[2] + d[2] * r], rnd() < 0.25 ? WH : tint, 0.7, 1.4 + rnd() * 1.4, -1); } dot(core, tint, 0.55, 90, -2, 0);
+    const nest = (h, o, c, k0, z) => h.kids.forEach((s, j) => {
+        // i tipi di switch stanno attorno alla zona, sparsi in ogni direzione
+        const y = 1 - 2 * (j + 0.5) / h.kids.length, f = j * 2.4 + h.z, q = Math.sqrt(1 - y * y), p = (s.p = off(o, [q * Math.cos(f), y * 0.8, q * Math.sin(f)], 0.25)), k = k0 + 1 + j, e = (s.c = RGB[k % 6]); for (let i = 0; i < 12; i++) wire(o, p, c, 0.4, z, 1, 8, 0.14, rnd(), 0, e);
+        for (let i = 0, n = Math.round(40 + s.n * 170); i < n; i++) wire(p, off(p, ball(), 0.05 + rnd() * 0.15), e, 0.3, z, 1, 4, 0.12, rnd(), 2, rnd() < 0.25 ? RGB[(k + 1) % 6] : e); dot(p, e, 0.8, 24 + 20 * s.n, z, 1); dot(p, WH, 0.9, 8, z, 1);
+        s.kids.forEach((t, m) => { const y = 1 - 2 * (m + 0.5) / s.kids.length, f = m * 2.4 + j, q = Math.sqrt(1 - y * y), x = (t.p = off(p, [q * Math.cos(f), y * 0.8, q * Math.sin(f)], 0.1)), g = (t.c = RGB[(k + 2 + m) % 6]); for (let i = 0; i < 9; i++) wire(p, x, e, 0.4, z, 2, 6, 0.16, rnd(), 0, g); for (let i = 0, n = Math.round(24 + t.n * 70); i < n; i++) wire(x, off(x, ball(), 0.016 + rnd() * 0.05), g, 0.38, z, 2, 3, 0.14, rnd(), 1.8); dot(x, g, 0.8, 15, z, 2); dot(x, WH, 0.9, 6, z, 2); });
+      });
     for (const h of hubs) {
+      if (h.z > 5) { const w = Soul.NODE[h.z - 6], c = (h.c = RGB[h.z % 6]); nest(h, (h.p = this.spine(w)), c, h.z, 10 + w); continue; } // una vertebra: una parte dell'anima
       const Z = Soul.SPOT[h.z], o = (h.p = [Z[0] * 0.72, Z[1] * 0.78, Z[2] * 0.8]), k0 = P.at[h.z], c = (h.c = RGB[k0]), near = skin.filter((q) => Math.hypot(q[0] - o[0], q[1] - o[1], q[2] - o[2]) < 0.62 + h.n * 0.5);
       for (let i = 0, n = near.length ? Math.round(60 + h.n * 520) : 0; i < n; i++) { const q = near[(rnd() * near.length) | 0]; wire(o, q, c, 0.1 + 0.07 * h.n, h.z, 0, 8, 0.16, rnd(), 2.2, rnd() < 0.3 ? RGB[(k0 + 1) % 6] : c); }
       for (let i = 0; i < 26 + h.n * 40; i++) wire(core, o, tint, 0.13, h.z, 0, 9, 0.2, rnd(), 0, c); for (let i = 0; i < 60 + 200 * h.n; i++) dot(off(o, ball(), 0.1 * rnd()), mix(c, WH, rnd() * 0.5), 0.7, 1.6, h.z); dot(o, c, 0.75, 46 + 54 * h.n, h.z); dot(o, WH, 0.9, 15 + 9 * h.n, h.z);
-      h.kids.forEach((s, j) => {
-        // i tipi di switch stanno attorno alla zona, sparsi in ogni direzione
-        const y = 1 - 2 * (j + 0.5) / h.kids.length, f = j * 2.4 + h.z, q = Math.sqrt(1 - y * y), p = (s.p = off(o, [q * Math.cos(f), y * 0.8, q * Math.sin(f)], 0.25)), k = k0 + 1 + j, e = (s.c = RGB[k % 6]); for (let i = 0; i < 12; i++) wire(o, p, c, 0.4, h.z, 1, 8, 0.14, rnd(), 0, e);
-        for (let i = 0, n = Math.round(40 + s.n * 170); i < n; i++) wire(p, off(p, ball(), 0.05 + rnd() * 0.15), e, 0.3, h.z, 1, 4, 0.12, rnd(), 2, rnd() < 0.25 ? RGB[(k + 1) % 6] : e); dot(p, e, 0.8, 24 + 20 * s.n, h.z, 1); dot(p, WH, 0.9, 8, h.z, 1);
-        s.kids.forEach((t, m) => { const y = 1 - 2 * (m + 0.5) / s.kids.length, f = m * 2.4 + j, q = Math.sqrt(1 - y * y), x = (t.p = off(p, [q * Math.cos(f), y * 0.8, q * Math.sin(f)], 0.1)), g = (t.c = RGB[(k + 2 + m) % 6]); for (let i = 0; i < 9; i++) wire(p, x, e, 0.4, h.z, 2, 6, 0.16, rnd(), 0, g); for (let i = 0, n = Math.round(24 + t.n * 70); i < n; i++) wire(x, off(x, ball(), 0.016 + rnd() * 0.05), g, 0.38, h.z, 2, 3, 0.14, rnd(), 1.8); dot(x, g, 0.8, 15, h.z, 2); dot(x, WH, 0.9, 6, h.z, 2); });
-      });
+      nest(h, o, c, k0, h.z);
     }
     // pensieri: archi da un punto all'altro della corteccia
     for (let i = 0; i < 240; i++) { const a = skin[(rnd() * skin.length) | 0], b = skin[(rnd() * skin.length) | 0], c = RGB[P.at[a[3]]]; if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1.3) wire(a, b, c, 0.09, a[3], 0, 12, 0.3, rnd(), 2.4, RGB[P.at[b[3]]]); }
