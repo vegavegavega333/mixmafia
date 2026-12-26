@@ -854,7 +854,7 @@ async function restoreLibrary() {
   const dirs = new Map(), when = new Map();
   const files = rows.map(r => { const f = r.file; if (!f) return null; const x = f.name ? f : new File([f], r.name || 'brano', { type: f.type }); dirs.set(x, r.dirs || []); when.set(x, r.added); return x; });
   const added = await addFiles(files, { restore: true, dirs, added: when });
-  if (added.length) toast(added.length + ' brani ripristinati dalla tua libreria');
+  if (added.length) toast(added.length === 1 ? '1 brano ripristinato dalla tua libreria' : added.length + ' brani ripristinati dalla tua libreria');
 }
 function removeTrack(t) {
   if (decks.A.track === t || decks.B.track === t) { toast('Il brano è su un deck: scaricalo prima'); return; }
@@ -1182,7 +1182,7 @@ const Playlists = {
       else if (a === 'bpm') { sortLib('bpm'); this.wakeView(p); }
       else if (a === 'play' && this.free(p)) this.playFree();
       else if (a === 'play') this.whenOrdered(() => this.play({ name: p.name + (lib.order === 'compat' ? ' (per compatibilità)' : lib.sort.k === 'bpm' ? ` (per BPM ${lib.sort.dir > 0 ? 'crescente' : 'decrescente'})` : ''), all: p.all, fixed: this.shown(p).filter(t => !p.all || !t.lazy) }, true));
-      else if (a === 'queue') this.whenOrdered(() => { const tr = this.shown(p); wake(tr); Automix.addMany(tr); toast(tr.length + ' brani in coda Automix'); });
+      else if (a === 'queue') this.whenOrdered(() => { const tr = this.shown(p); wake(tr); Automix.addMany(tr); toast(brani(tr.length) + ' in coda Automix'); });
       else if (a === 'copy') { const n = this.copyToOwn(p); this.reveal(n); setLibView(this.viewOf(n)); this.renderSide(); toast(p.smart ? 'Copia fissa creata: questa non cambia da sola' : 'Copiata tra le tue playlist: ora puoi modificarla'); }
       else if (a === 'del') { if (b.dataset.sure) this.remove(p); else { b.dataset.sure = 1; b.textContent = 'Conferma'; } }
     });
@@ -1718,9 +1718,10 @@ function updateAnaStatus() {
     if (!pend) { Analyzer._tot = 0; Analyzer._done = 0; }
   }
 }
-function updateCounts() { $('#libcount').textContent = Usb.pool().length + ' brani'; $('#emptyLib').hidden = lib.tracks.length > 0; updateAnaStatus(); }
+function updateCounts() { $('#libcount').textContent = brani(Usb.pool().length); $('#emptyLib').hidden = lib.tracks.length > 0; updateAnaStatus(); }
 
 // ricerca: tutte le parole, in qualunque ordine e senza badare agli accenti ("eminem lose", "perche")
+const brani = (n) => (n === 1 ? '1 brano' : n + ' brani');
 const fold = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘`]/g, "'");
 const foldOf = (t) => { const r = t.title + ' ' + (t.artist || '') + ' ' + (t.name || ''); if (t._fr !== r) { t._fr = r; t._f = fold(r); } return t._f; };
 // una parola può essere anche i BPM (con 1,5 di tolleranza) o la tonalità ("8a", "la min")
@@ -2196,7 +2197,7 @@ const Automix = {
   // percorso nuovo da capo (i brani messi dal DJ restano)
   async fill() {
     await SetPath.sync(true, true); const n = SetPath.ids.size;
-    toast(n ? `Percorso nuovo: ${n} brani` : this.queue.length >= SetPath.SIZE ? 'La coda è già piena' : 'Nessun altro brano analizzato in libreria');
+    toast(n ? `Percorso nuovo: ${brani(n)}` : this.queue.length >= SetPath.SIZE ? 'La coda è già piena' : 'Nessun altro brano analizzato in libreria');
   },
   renderQueue() { AutomixUI.queue(this); },
   ui(on, label) { this._lbl = label; this.label(); $('#amToggle').classList.toggle('on', on); },
@@ -2260,6 +2261,8 @@ const Automix = {
     }
     if (nextTrack) next = nextTrack;
     if (!lead.a) Analyzer.bump(lead.track); // non ancora analizzato: la musica parte lo stesso, il prossimo si prepara appena finisce l'analisi
+    // la libreria è già passata tutta (il set di prima): senza ricominciare da capo suonerebbe un brano solo e poi silenzio
+    if (!next && !this.queue.length && this.played.size > 1 && !this.pickFresh(lead.track)) { const o = lead.other.track || this.lastOut; this.played.clear(); if (o) this.played.add(o.id); }
     this.on = true; this.oneShot = false; this.firstMix = true; this.broken.clear(); this.ui(true);
     for (const id of ['A', 'B']) { mixerSet(id, 'low', 0); mixerSet(id, 'filter', 0); mixerSet(id, 'fader', 0.85); }
     setXfader(0.5);
@@ -4231,7 +4234,7 @@ const Usb = {
       if (crates.length) { try { msgs.push(DJImport.serato(crates, fs.name).msg); } catch (e) { msgs.push('Serato: crate non leggibili'); console.warn(e); } }
       if (fs.gone) return this.forget(fs.name);
       Playlists.save(); const n = this.count(fs.name);
-      toast(`Chiavetta "${fs.name}": ${n} brani${msgs.length ? ' · ' + msgs.join(' · ') : (want ? '' : ' (nessun database Engine o rekordbox: aggiunti i brani delle cartelle)')}`, 8000);
+      toast(`Chiavetta "${fs.name}": ${brani(n)}${msgs.length ? ' · ' + msgs.join(' · ') : (want ? '' : ' (nessun database Engine o rekordbox: aggiunti i brani delle cartelle)')}`, 8000);
       renderLibrary();
     } catch (e) { console.warn(e); if (fs.gone) return this.forget(fs.name); toast(`Non riesco a leggere la chiavetta "${fs.name}"`); }
     // prima volta con questa chiavetta: si apre la prima sorgente, le altre restano chiuse
@@ -4382,7 +4385,7 @@ const SetHistory = {
   },
   text(s, withRec) {
     const rt = withRec ? this.recTimes(s) : null;
-    const head = `Set del ${this.day(s.start)} · ${s.items.length} brani\n\n`;
+    const head = `Set del ${this.day(s.start)} · ${brani(s.items.length)}\n\n`;
     if (rt) return head + (rt.recs.length ? rt.recs : [rt]).map((c, i, l) => (l.length > 1 ? `Registrazione ${i + 1}, dalle ${this.hm(c.r.start)}\n` : '') + c.list.map(x => `${this.ts(x.sec)} ${this.line(x.it)}`).join('\n')).join('\n\n') + '\n\nMixato con MixMafia';
     return head + s.items.map((it, i) => `${i + 1}. ${this.line(it)}`).join('\n') + '\n\nMixato con MixMafia';
   },
@@ -4421,12 +4424,12 @@ const SetHistory = {
   render() {
     const ov = $('#history'), nav = ov.querySelector('.hs-list'), body = ov.querySelector('.st-body');
     const list = this.data.slice().reverse(); if (list[0] && !this.data.some(x => x.id === this.sel)) this.sel = list[0].id;
-    nav.innerHTML = list.length ? list.map(s => `<button data-hs="${s.id}" class="${s.id === this.sel ? 'on' : ''}"><b>${new Date(s.start).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}</b><span>${this.hm(s.start)} · ${s.items.length} brani${s.rec.length ? ' · Rec' : ''}</span></button>`).join('') : '';
+    nav.innerHTML = list.length ? list.map(s => `<button data-hs="${s.id}" class="${s.id === this.sel ? 'on' : ''}"><b>${new Date(s.start).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}</b><span>${this.hm(s.start)} · ${brani(s.items.length)}${s.rec.length ? ' · Rec' : ''}</span></button>`).join('') : '';
     const s = this.data.find(x => x.id === this.sel);
     if (!s) { body.innerHTML = `<h3>La scaletta si scrive mentre suoni</h3><div class="hs-empty"><p>Un brano entra in elenco dopo 20 secondi in onda, con l'ora. Se registri il set trovi anche i minuti, pronti per Mixcloud o YouTube.</p></div>`; return; }
     const dur = Math.max(0, (s.end - s.start) / 1000), rt = this.recTimes(s), rmap = new Map(rt ? rt.list.map(x => [x.it, this.ts(x.sec)]) : []);
     body.innerHTML = `<h3>${escapeHtml(this.day(s.start))}</h3>
-      <div class="hs-sub">${this.hm(s.start)}–${this.hm(s.end)} · ${this.ts(dur)} · ${s.items.length} brani${rt ? ` · ${rt.recs.length > 1 ? rt.recs.length + ' registrazioni, ' + this.ts(rt.dur) : `registrazione ${this.ts(rt.r.dur || 0)}`}${rt.r.name && rt.recs.length < 2 ? ' (' + escapeHtml(rt.r.name) + ')' : ''}` : ''}</div>
+      <div class="hs-sub">${this.hm(s.start)}–${this.hm(s.end)} · ${this.ts(dur)} · ${brani(s.items.length)}${rt ? ` · ${rt.recs.length > 1 ? rt.recs.length + ' registrazioni, ' + this.ts(rt.dur) : `registrazione ${this.ts(rt.r.dur || 0)}`}${rt.r.name && rt.recs.length < 2 ? ' (' + escapeHtml(rt.r.name) + ')' : ''}` : ''}</div>
       <div class="hs-acts"><button data-ha="copy" class="primary">Copia scaletta</button>${rt ? '<button data-ha="copyrec" title="Scaletta con i minuti della registrazione (Mixcloud, YouTube, SoundCloud)">Con i minuti del Rec</button>' : ''}<button data-ha="txt">Testo</button><button data-ha="m3u">M3U</button><button data-ha="csv">CSV</button><button data-ha="pl" title="Crea una playlist con questi brani">Playlist</button><div class="spacer"></div><button data-ha="del" class="ghost ib" title="Elimina questo set dallo storico" aria-label="Elimina"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></div>
       <ol class="hs-items">${s.items.map((it, i) => `<li style="--i:${Math.min(i, 20)}"><span class="hs-t">${rmap.has(it) ? `<em>${rmap.get(it)}</em>` : ''}${this.hm(it.at)}</span><span class="hs-n">${i + 1}</span><span class="hs-tt"><b>${escapeHtml(it.title)}</b>${it.artist ? `<small>${escapeHtml(it.artist)}</small>` : ''}</span><span class="hs-m">${it.bpm || ''}${it.tone ? ' · ' + escapeHtml(it.tone) : ''}</span><span class="dotc" style="background:var(--${it.deck === 'A' ? 'a' : 'b'})" title="Deck ${it.deck}${it.auto ? ' · Automix' : ''}"></span>${this.voteHtml(s, i)}</li>`).join('') || '<li class="hint">Nessun brano ancora</li>'}</ol>`;
   },

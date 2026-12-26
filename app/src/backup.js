@@ -7,7 +7,7 @@
 // Chi aggiunge un'impostazione in localStorage la metta in LS; quello che sta in IndexedDB "meta" entra da solo.
 const Backup = {
   V: 1, EXT: '.mixmafia', UNDO: 7 * 864e5, MAX_LINE: 64 * 1024 * 1024, // MAX_LINE: per riga, non in tutto (le analisi si leggono una alla volta, con migliaia di brani passano i 100 MB)
-  LS: ['mmSettings', 'mmHands', 'mmFxSong', 'mmTree', 'mmQuantize', 'mmBpmRange', 'mmLearn', 'mmCoach', 'mmPhones', 'mmKeylock', 'mmZoom', 'mmAmMore'],
+  LS: ['mmSettings', 'mmHands', 'mmFxSong', 'mmTree', 'mmQuantize', 'mmBpmRange', 'mmLearn', 'mmCoach', 'mmPhones', 'mmKeylock', 'mmZoom', 'mmAmMore', 'mmFolds', 'mmUsbFuse'],
   SKIP: new Set(['__usbHandle', '__before', '__moved', '__bgimg']), // legati a questo computer, oppure scritti a parte (__bgimg)
   FREE: new Set(['name', 'title', 'artist', 'key', 'keys', 'a', 'b', 'dev']), // nomi scritti da persone o file: la pagina li protegge già
   TYPES: { Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array },

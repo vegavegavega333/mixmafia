@@ -59,11 +59,11 @@ const FileCheck = {
 
   // ---------- controllo, un file alla volta e solo a finestra aperta ----------
   async run(w) {
-    const L = this.pool().filter((t) => !this.data[t.key]); w.tot = L.length; w.n = 0; let sv = 0;
+    const L = this.pool().filter((t) => !this.data[t.key] || this.data[t.key].no); w.tot = L.length; w.n = 0; let sv = 0;
     for (const t of L) {
       if (this.win !== w) break;
       while (this.win === w && Automix.trans) await new Promise((r) => setTimeout(r, 400)); // durante uno switch il computer serve allo switch
-      try { const b = await this.piece(t); await breathe(); this.data[t.key] = { c: this.cutoff(b) }; } catch (e) { this.data[t.key] = { c: 0, no: 1 }; }
+      try { const b = await this.piece(t); await breathe(); this.data[t.key] = { c: this.cutoff(b) }; } catch (e) { if (e && e.name === 'EncodingError') this.data[t.key] = { c: 0, no: 1 }; } // chiavetta staccata a metà: non si segna, si riprova la prossima volta
       w.n++; if (++sv % 25 === 0) this.save(); if (this.win === w) this.paint(w); await breathe();
     }
     if (sv) this.save(); if (this.win === w) { w.done = true; this.paint(w); }

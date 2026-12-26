@@ -98,5 +98,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
   ok('salvataggio annullato: la registrazione resta e viene riproposta', r.saved === false && r.ask && r.after === true, r);
 
+  // 13. Automix riacceso dopo che la libreria è già passata tutta: si ricomincia, non un brano solo e poi silenzio
+  r = await p.evaluate(async () => {
+    const D = __dj, M = D.Automix; for (const d of [D.decks.A, D.decks.B]) d.pause(); M.queue = []; M.played = new Set(D.lib.tracks.map((t) => t.id)); await M.start();
+    for (let i = 0; i < 60 && !M.plan; i++) await new Promise((r) => setTimeout(r, 100)); const q = { plan: !!M.plan, altro: !!M.to.track && M.to.track !== M.lead.track }; M.stop(); return q;
+  });
+  ok('Automix riacceso con tutto già suonato: ricomincia', r.plan && r.altro, r);
+
+  // 14. Controlla i file: una chiavetta staccata a metà non vale come "file a posto"
+  r = await p.evaluate(async () => { const F = __dj.FileCheck, t = __dj.lib.tracks.find((x) => x.a), o = F.piece; F.data = {}; F.piece = async () => { throw new DOMException('via', 'NotReadableError'); }; F.win = {}; F.paint = () => { }; await F.run(F.win); F.win = null; F.piece = o; delete F.data.v; return Object.keys(F.data).length; });
+  ok('Controlla i file: se il file non si legge non lo segna', r === 0, r);
+
   console.log('ERRS', JSON.stringify(errs)); if (errs.length) bad++; await b.close(); console.log('bad', bad); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
