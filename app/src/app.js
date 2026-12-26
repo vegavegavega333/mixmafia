@@ -2591,6 +2591,12 @@ const Automix = {
       minStart = Math.max(minStart, Math.min(floor, cap));
     }
     let m, where, last = Infinity, kept = false;
+    // Scambio voce e Incastro vivono di un pezzo preciso del vecchio: la sua voce nella seconda metà oppure, se a cantare sarà il nuovo, i suoi bassi.
+    // duo(k) = quanto ne manca entrando al beat k (0 = c'è tutto)
+    const sings = style === 'weave' && Stems.ready(I) && Stems.voiceIn(I, I.posOfBeat(inBeat), I.posOfBeat(inBeat + (loopIn ? loopIn.len : L))) >= 0.3;
+    const dry = (x, y) => { let e = 0, n = 0; for (let k = Math.round(x); k < y; k++) { e += (a.lowBeats && a.lowBeats[k] < 120) ? 1 : 0; n++; } return n ? e / n : 0; };
+    const duo = far || !Stems.ready(O) || !['vocalswap', 'weave'].includes(style) ? null : sings ? (k) => 1.5 * dry(k, k + room)
+      : (k) => 1.5 * (1 - Stems.voiceIn(O, O.posOfBeat(k + room / 2), O.posOfBeat(k + room - 2))) + 0.3 * Math.min(...[-1, 0].map((d) => Stems.voiceIn(O, O.posOfBeat(k + room + d), O.posOfBeat(k + room + d + 1)) || 0)) + 0.4 * dry(k, k + room / 2);
     if (mode === 'now') {
       m = a.barOffset + Math.ceil((curBeat + R + 1.5 - a.barOffset) / 4) * 4; where = 'subito';
       // "Mixa ora": se entro 4 battute c'è un punto migliore (cambio di parte, fine frase, chi canta che si ferma) si aspetta quello
@@ -2599,7 +2605,7 @@ const Automix = {
         // il drop di chi è in onda è appena passato: finché non ha suonato 32 beat, entro le stesse 4 battute conviene lasciarlo respirare.
         // I due "Mixa ora" partiti subito dopo il drop hanno preso un pollice giù, quelli arrivati più tardi un cuore
         const from = O._amFrom || 0, dr = this.dropOf(a), born = dr >= from ? dr : from, young = (k) => clamp(1 - (k - born) / 32, 0, 1);
-        const good = (k) => ((a.sec || []).some(x => x.beat === k) ? 0.6 : 0) + ((((k - a.phraseOffset) % 16) + 16) % 16 === 0 ? 0.4 : (((k - a.phraseOffset) % 8) + 8) % 8 === 0 ? 0.2 : 0) - 0.4 * Math.min(sung(k - 1, k), sung(k, k + 1)) - (k - m0) / 40 - young(k);
+        const good = (k) => ((a.sec || []).some(x => x.beat === k) ? 0.6 : 0) + ((((k - a.phraseOffset) % 16) + 16) % 16 === 0 ? 0.4 : (((k - a.phraseOffset) % 8) + 8) % 8 === 0 ? 0.2 : 0) - 0.4 * Math.min(sung(k - 1, k), sung(k, k + 1)) - (k - m0) / 40 - young(k) - (duo ? duo(k) : 0);
         for (let k = m0 + 4; k <= m0 + 16 && k + room <= endBeat; k += 4) if (good(k) > good(m) + 0.05) m = k;
         if (m > m0) where = 'tra poche battute, sul punto giusto';
       }
@@ -2650,13 +2656,18 @@ const Automix = {
         if (m > capB && ceil16(minStart) <= capB) { const p = this.partExit(a, minStart, capB); m = p ? p.m : Math.max(ceil16(minStart), Math.min(nextPhrase, floor16(capB))); where = (p ? p.where : 'fine frase') + ' · set veloce'; }
       }
     }
-    // con le voci già separate si aspetta (o si anticipa) una frase di 8 beat se così non si taglia chi canta: conta che la voce
-    // finisca dove entra il nuovo e che nel passaggio si canti poco
-    if (mode !== 'now' && !kept && Stems.ready(O)) {
-      const onPart = (a.sec || []).some(x => x.beat === m);
-      const sung = (x, y) => Stems.voiceIn(O, O.posOfBeat(x), O.posOfBeat(y)) || 0, cost = (k) => Math.min(sung(k - 1, k), sung(k, k + 1)) * 0.6 + sung(k, k + room) - 0.15 * sung(k - 8, k) + Math.abs(k - m) / 80 + (onPart && k !== m && !a.sec.some(x => x.beat === k) ? 0.2 : 0);
-      let best = m, bc = cost(m) - 0.05; for (const dk of [-16, -8, 8, 16, 24, 32]) { const k = m + dk; if (k < minStart || k > Math.max(m, last) || k + room > endBeat || k < curBeat + R + 4) continue; const c = cost(k); if (c < bc) { bc = c; best = k; } }
-      if (best !== m) { m = best; where = 'fine della strofa cantata'; }
+    // si aspetta (o si anticipa) una frase di 8 beat se così non si taglia chi canta (con le voci già separate conta che la voce finisca dove
+    // entra il nuovo e che nel passaggio si canti poco) e se così non resta un vuoto: il vecchio già nel suo break e il nuovo ancora a intro bassa
+    if (mode !== 'now' && !kept) {
+      const voc = Stems.ready(O), empty = this.hollow(O, I, { L, rO, inBeat, loopIn, far, hook });
+      if (voc || empty) {
+        const onPart = (a.sec || []).some(x => x.beat === m), sung = (x, y) => Stems.voiceIn(O, O.posOfBeat(x), O.posOfBeat(y)) || 0;
+        // per Scambio voce e Incastro vale il contrario: serve un punto dove il vecchio canta, non dove tace
+        const words = (k) => voc && duo ? duo(k) : voc ? Math.min(sung(k - 1, k), sung(k, k + 1)) * 0.6 + sung(k, k + room) - 0.15 * sung(k - 8, k) : 0, gap = (k) => empty ? 1.2 * empty(k) : 0;
+        const cost = (k) => words(k) + gap(k) + Math.abs(k - m) / 80 + (onPart && k !== m && !a.sec.some(x => x.beat === k) ? 0.2 : 0);
+        let best = m, bc = cost(m) - 0.05; for (const dk of voc && duo ? [-32, -24, -16, -8, 8, 16, 24, 32, 40, 48] : [-16, -8, 8, 16, 24, 32]) { const k = m + dk; if (k < minStart || k > Math.max(m, last) || k + room > endBeat || k < curBeat + R + 4) continue; const c = cost(k); if (c < bc) { bc = c; best = k; } }
+        if (best !== m) { where = words(m) - words(best) >= gap(m) - gap(best) ? (voc && duo ? 'nel punto giusto per lo scambio' : 'fine della strofa cantata') : 'prima che il brano si svuoti'; if (best > m && where[0] === 'p') where = 'quando il brano è di nuovo pieno'; m = best; }
+      }
     }
     // BPM lontani e il vecchio sta cantando: niente loop di due battute, che taglia la frase a metà. Continua a cantare sopra l'intro del nuovo
     const cont = far && inBeat != null ? this.carryOn(O, { m, room, L, D: drop - first, rO, style, sel, ent, again, H, no: vote.no, oBeats, minStart, last, endBeat, free: Lsel === 'auto', now: mode === 'now' }) : null;
@@ -2757,7 +2768,9 @@ const Automix = {
     if (p.loopIn) { const q = p.loopIn; I.loop = I.loopAt(I.posOfBeat(q.from), q.len); loopExit = tB(q.wraps * q.len) + 0.03; }
     { const pos = I.posOfBeat(p.inBeat); I.play(tS + Math.max(0, -pos), Math.max(0, pos)); }
     const hand = p.far ? null : p.hand !== undefined ? p.hand : SetMemory.hand(); // tempi imparati dai mix a mano di Vega
-    const up = hand && hand.inn != null ? clamp(L * hand.inn * 1.6, 4, L * 0.6) : clamp(L / 4, 4, 8);
+    // il vecchio si è appena svuotato (comincia il suo break): il nuovo non ha niente da coprire e sale subito, sennò resta un vuoto
+    const bare = p.flow && !p.far && L >= 12 && !O.remote && !I.remote && O.buffer && this.heard(O, p.m, p.m + 4) < 0.35 * this.heard(O, p.m - 16, p.m);
+    const up = bare ? 1.5 : hand && hand.inn != null ? clamp(L * hand.inn * 1.6, 4, L * 0.6) : clamp(L / 4, 4, 8);
     // le intro sono spesso molto più basse del brano in onda: durante il passaggio si alzano (al massimo +6 dB) perché il nuovo si senta
     const guard = p.style === 'vocalswap' || weave ? null : this.voiceClash(O, I, p, tB, L);
     const swapOk = (p.style === 'vocalswap' || weave === 'old') && !p.far && Stems.ready(O) && Stems.ready(I);
@@ -2789,6 +2802,18 @@ const Automix = {
     this.trans = { O, I, pact: p.pact, far: !!p.far, shared: base.shared, flow: base.flow, hook: base.hook, tPrep, tStart: tS, tEnd: tD + 0.03, L, ib: !!p.ib, bd: u, style: p.style, kind: p.kind, oBpm: p.oBpm, iBpm: p.iBpm, tail: base.tail, mult: p.mult, loopExit, lockEnd, lock: !p.far && !!(O.a.beatTimes || I.a.beatTimes) };
     this.trans.sw = I._sw = { a: { key: O.track.key, title: O.track.title, id: O.track.id, deck: O.id }, b: { key: I.track.key, title: I.track.title, id: I.track.id, deck: I.id }, how: Votes.how(O, I, p) };
     this.plan = null;
+  },
+  // Quanto resta vuoto il passaggio se il nuovo entra al beat k del vecchio: 0 = mai, 1 = sempre. Si guarda una battuta alla volta la somma dei
+  // due (senza bassi) rispetto a com'era prima; l'ultima battuta non conta, lì un respiro prima del drop ci sta. A BPM lontani
+  // del vecchio girano le ultime due battute; con la parola in loop la seconda metà è piena di suo. null = non si può sapere
+  hollow(O, I, q) {
+    if (q.L < 12 || O.remote || I.remote || !O.buffer || !I.buffer) return null;
+    const per = I.a.beatLen * q.rO / O.a.beatLen, n = Math.floor((q.hook ? q.L - this.hookLen(q.L) : q.L - 4) / 4), seen = new Map(), old = (b) => { b = Math.round(b); if (!seen.has(b)) seen.set(b, this.heard(O, b, b + 4)); return seen.get(b); };
+    const inn = []; for (let j = 0; j < n; j++) { const b = q.inBeat + (q.loopIn ? j * 4 % q.loopIn.len : j * 4); inn.push(this.heard(I, b, b + 4)); }
+    const mean = inn.reduce((x, v) => x + v, 0) / n; let full = 0; for (let b = 32; b < O.a.nBeats - 4; b += 32) full = Math.max(full, old(b));
+    if (!(full > 0)) return null;
+    const lift = clamp(0.85 * full / (mean || 1), 1, 2); // come introLift: le intro basse si alzano fino al doppio
+    return (k) => { let e = 0; for (let j = 0; j < n; j++) { const v = Math.hypot(old(q.far ? k - 8 + j * 4 % 8 : k + j * 4 * per), inn[j] * lift * Math.min(1, (j + 0.5) / 2)); e += clamp((-5 - 20 * Math.log10(v / full + 1e-6)) / 4, 0, 1); } return e / n; };
   },
   // quanto si sentono medi e alti di un brano tra due beat (bassi esclusi, come durante il passaggio); noVoice = senza la voce, 'only' = solo la voce
   heard(d, b0, b1, noVoice, low) {
@@ -2957,7 +2982,10 @@ const Automix = {
     // chi non ha la fascia si ritira quanto basta per stare sotto chi ce l'ha; se ci sta già non si tocca. Il nuovo, che deve farsi sentire
     // da subito, si ritira meno (7 dB sotto) del vecchio che se ne va (13). Del vecchio conta il tratto più forte: è quello che può finire in loop
     const lev = (e, b, from, to, top) => { const q = e.filter((_, j) => j * s >= from && j * s < to).map((x) => x[b] ** 2 + 1e-12); return 10 * Math.log10(top ? Math.max(...q) : q.reduce((x, y) => x + y, 0) / q.length); };
-    const gI = k.map((z, b) => -clamp(7 * stona + lev(eI, b, 0, z) - lev(eO, b, 0, z), 0, [10, 9, 12][b])), gO = k.map((z, b) => -clamp(13 + lev(eO, b, Math.min(z, L / 2 - s), L, true) - lev(eI, b, z, L), 0, [12, 11, 14][b]));
+    // Ma nessuno si ritira davanti a chi in quella fascia non c'è: se il vecchio è già nel suo break, o il nuovo lì è ancora vuoto, resterebbe un buco
+    const was = this.fine(O, O.posOfBeat(p.m - 16), O.posOfBeat(p.m)).map((e) => 20 * Math.log10(e + 1e-6)), there = (l, b) => clamp((l - was[b] + 16) / 8, 0, 1);
+    const gI = k.map((z, b) => { const o = lev(eO, b, 0, z); return -there(o, b) * clamp(7 * stona + lev(eI, b, 0, z) - o, 0, [10, 9, 12][b]); });
+    const gO = k.map((z, b) => { const i = lev(eI, b, z, L); return -clamp(13 - 8 * (1 - there(i + 4, b)) + lev(eO, b, Math.min(z, L / 2 - s), L, true) - i, 0, [12, 11, 14][b]); });
     k.forEach((z, b) => {
       const o = co.shares[b], i = ci.shares[b]; o.setValueAtTime(0, now); i.setValueAtTime(gI[b], now);
       lin(i, gI[b], tB(z - w), z < L / 2 ? 2 : 0, tB(z + w)); lin(o, 0, tB(z - w), gO[b], tB(z + w));
@@ -3005,9 +3033,17 @@ const Automix = {
     ci.autoLow.gain.cancelScheduledValues(x.now); ci.autoLow.gain.setValueAtTime(-40, x.now); lin(ci.autoLow.gain, -40, tB(h) - 0.012, 0, tB(h) + 0.015);
     co.autoLow.gain.cancelScheduledValues(x.now); co.autoLow.gain.setValueAtTime(0, x.now); x.p.swapK = h;
     exp(co.autoHP.frequency, 10, tB(h), 140, tB(h + 1));
-    co.echoDelay.delayTime.setValueAtTime(clamp(u * 0.75, 0.05, 3.9), x.now); lin(co.echoSend.gain, 0, tB(L - 4), 0.6, tB(L - 1)); lin(co.echoSend.gain, 0.6, tB(L - 0.5), 0, tB(L - 0.1));
+    co.echoDelay.delayTime.setValueAtTime(clamp(u * 0.75, 0.05, 3.9), x.now); this.lastWord(x, h);
     out(L - 3, L - 0.5); x.tail = 3; this._stemsRestore = [co, ci];
     return true;
+  },
+  // l'ultima parola del vecchio si scioglie nell'eco: l'eco si apre dove la voce finisce davvero, che spesso è prima della fine del passaggio
+  // (aperta dopo non avrebbe più niente da ripetere, e la voce sparirebbe di colpo)
+  lastWord(x, h) {
+    const { O, p, tB, L, co, lin } = x; let z = L;
+    if (p.flow) for (z = L; z > h + 4; z--) if ((Stems.voiceIn(O, O.posAt(tB(z - 1)) + 0.01, O.posAt(tB(z)) - 0.01) || 0) > 0.5) break;
+    if (z <= h + 4) z = L; // non si sa: come sempre
+    lin(co.echoSend.gain, 0, tB(z - 4), 0.6, tB(z - 1)); lin(co.echoSend.gain, 0.6, tB(z - 0.5), 0, tB(z - 0.1)); x.word = z;
   },
   // Incastro: chi canta e chi tiene il basso? 'new' = canta il nuovo sulla base del vecchio, 'old' = canta il vecchio sul basso del nuovo.
   // null se nessuno canta abbastanza o le voci non sono separate: non c'è niente da incastrare
@@ -3045,7 +3081,7 @@ const Automix = {
       ci.setStems(0, 1); ci.setStems(1, 1, tB(L) - 0.03); lin(ci.autoMid.gain, 0, tB(h - 1), -9, tB(h)); lin(ci.autoMid.gain, -9, tB(z - 1), 0, tB(z));
       for (let k = 0; k <= 4; k++) co.setStems(1, 0.7 * (1 - k / 4), tB(h + (z - h) * k / 4) - 0.02);
       exp(co.autoHP.frequency, 10, tB(h), 140, tB(h + 1));
-      lin(co.echoSend.gain, 0, tB(L - 4), 0.6, tB(L - 1.5)); lin(co.echoSend.gain, 0.6, tB(L - 0.7), 0, tB(L - 0.2)); out(L - 3, L - 0.5); x.tail = 3;
+      this.lastWord(x, h); out(L - 3, L - 0.5); x.tail = 3;
     }
   },
   // Parola in loop: il vecchio suona intero, poi la sua frase più forte (presa anche da un altro punto del brano) torna a tempo
