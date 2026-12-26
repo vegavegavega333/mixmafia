@@ -1,0 +1,22 @@
+/* i tuoi mix: riquadro sulle onde, elenco nella scheda Brano, segno in libreria */
+.pairhud{padding:5px 5px 5px 12px;font-size:13px;pointer-events:auto;max-width:calc(100% - 90px)}
+.pairhud .mh-dir{flex:none;font-size:13px}.pairhud .mh-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}
+.pairhud .mh-phase{flex:none;white-space:nowrap}.pairhud .mh-phase:empty,.pairhud .mh-bar[hidden],.pairhud button[hidden]{display:none}
+.pairhud button{flex:none;height:28px;border:0;border-radius:99px;font-size:13px;font-weight:700}
+.pairhud .pr-go{padding:0 13px;background:#fff;color:#0b0b0f}.pairhud .pr-go:hover{background:#e6e8ee}
+.pairhud .pr-no{width:28px;padding:0;margin-left:-4px;display:grid;place-items:center;background:none;color:var(--dim)}.pairhud .pr-no:hover{color:#fff;background:rgba(255,255,255,.1)}.pr-no svg{width:15px;height:15px;pointer-events:none}
+.pairhud .pr-go:active,.pairhud .pr-no:active{transform:scale(.94)}
+.pairhud button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#pairBox{display:flex;flex-direction:column;gap:1px;margin-bottom:8px}#pairBox:empty{display:none}
+.pr-h{display:flex;align-items:center;justify-content:space-between;min-height:30px}.pr-h>b{font-size:14.5px;font-weight:700}
+.sidepanel .pr-h button{height:28px;padding:0 9px;margin-right:-9px;border:0;border-radius:8px;background:none;color:var(--dim);font-size:13px;font-weight:600}.sidepanel .pr-h button:hover{color:#fff;background:rgba(255,255,255,.07)}.pr-h button:empty{display:none}
+.pr-last{display:flex;align-items:center;gap:10px;padding:4px 0 8px;color:var(--dim);font-size:13px}.pr-last>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pr-last b{color:var(--text);font-weight:600}
+.sidepanel .pr-last button{flex:none;height:30px;padding:0 13px;border:0;border-radius:99px;background:rgba(255,255,255,.1);color:#fff;font-size:13px;font-weight:650}.sidepanel .pr-last button:hover{background:rgba(255,255,255,.18)}
+.pr-r.miss .t,.pr-r.miss .cov{opacity:.45}.pr-r .qb:disabled{display:none}
+.pr-r .qb[data-sure]{width:auto;padding:0 10px!important;font-size:13px;font-weight:650;color:#fff;background:rgba(255,45,77,.22)}
+#pairBox .hint{margin:2px 0 6px}
+.tabs [data-tab=mashup]{position:relative}.tabs [data-tab=mashup].dot:not(.on)::after{content:"";position:absolute;top:7px;left:calc(50% + 9px);width:6px;height:6px;border-radius:50%;background:#fff}
+/* brano con cui hai già fatto un mix dopo quello in onda: i due cerchi che si toccano */
+#libBody tr.mate td:nth-child(2)::after{content:"";display:inline-block;width:19px;height:12px;margin-left:8px;vertical-align:-1px;background:radial-gradient(circle at 6px 6px,var(--a) 5.5px,transparent 6px) no-repeat,radial-gradient(circle at 13px 6px,var(--b) 5.5px,transparent 6px) no-repeat}
+.phone:not([data-ph=mix]) .pairhud{display:none}
+.phone .pairhud{padding:3px 3px 3px 10px}.phone .pairhud button{height:36px}.phone .pairhud .pr-no{width:36px}.phone .sidepanel .pr-h button,.phone .sidepanel .pr-last button{height:40px}
