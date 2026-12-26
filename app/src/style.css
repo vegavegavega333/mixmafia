@@ -292,6 +292,7 @@ td.act button{padding:2px 8px;font-size:11px;border-radius:6px}
 /* abbina */
 .sug{display:flex;gap:10px;align-items:center;padding:9px;border-radius:12px;background:var(--glass2);border:1px solid transparent;transition:border-color .2s,background .2s}
 .sug:hover{border-color:var(--line2)}
+.sug[draggable=true]{cursor:grab}
 .sug .t{flex:1;min-width:0}
 .sug .t>div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sug .why{font-size:11px;color:var(--faint);white-space:normal!important}

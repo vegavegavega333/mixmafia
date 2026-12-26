@@ -66,6 +66,9 @@ const tab = async () => {
   // 6. scheda Brano
   r = await p.evaluate(async () => { document.querySelector('[data-tab="mashup"]').click(); document.querySelector('#libBody tr[data-id="' + T('house1').id + '"]').click(); await new Promise((r) => setTimeout(r, 200)); const a = document.querySelector('#pairBox').innerText; document.querySelector('[data-pr=yes]').click(); return { a, n: P.list.length, rows: document.querySelectorAll('.pr-r').length, t: document.querySelector('#pairBox').innerText }; });
   ok(/L'ultimo/.test(r.a) && r.n === 2 && r.rows === 2 && /battute/.test(r.t) && /taglio/.test(r.t), 'elenco nella scheda, e l\'ultimo si ricorda anche da lì', r); await shot('elenco');
+  // le righe di "I tuoi mix" si trascinano come quelle della libreria: portano con sé il brano di arrivo
+  r = await p.evaluate(() => { const s = document.querySelector('.pr-r:not(.miss)'), dt = new DataTransfer(); s.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true })); return [s.draggable, dt.getData('text/x-track'), s.dataset.cov, s.querySelector('.t b').textContent]; });
+  ok('si trascina su un deck', r[0] && r[1] && r[1] === r[2], r);
   r = await p.evaluate(async () => { __dj.setLibView('B'); __dj.setLibView('A'); await new Promise((r) => setTimeout(r, 200)); return [...document.querySelectorAll('#libBody tr.trk')].map((x) => __dj.lib.tracks.find((t) => t.id === +x.dataset.id).name); }); ok(r.length === 2, 'vista Abbinati ad A', r);
   // resta dopo la chiusura; a musica ferma "Rifallo" prova il passaggio da poco prima; dimentica in due tocchi
   await p.evaluate(() => { D.A.stop(); D.B.stop(); }); await sleep(400); await p.reload(); await p.waitForFunction(() => window.__dj && __dj.lib.tracks.length === 3 && __dj.Pairs.list.length === 2, { timeout: 30000 }); await sleep(1500);
