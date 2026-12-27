@@ -2128,7 +2128,7 @@ const Automix = {
   autoLen(o) {
     const short = o.bl && o.bl * 16 < 8.5 ? 24 : 16; // sopra i 113 BPM 16 beat passano in un attimo: 24, circa 10 secondi
     if (o.diff > 0.1) return short;
-    const mine = SetMemory.len(); // 64 beat insieme solo in house e techno: con rap e reggaeton diventa confusione
+    const mine = SetMemory.len(false, o.genre); // 64 beat insieme solo in house e techno: con rap e reggaeton diventa confusione
     let K = mine ? Math.min(mine, o.pace === 'club' || (Styles.cur && o.genre === 'club') ? 64 : 32) : o.pace === 'club' && o.keyS >= 0.8 ? 64 : 32;
     if (o.keyS < 0.4) K = Math.min(K, short);
     // intro corta: da 8 beat in su si ripete in loop fino ad arrivare a 32, più corta di così ci si ferma a 16
@@ -2198,7 +2198,7 @@ const Automix = {
     const want = mode === 'up' ? 1 : mode === 'down' ? -1 : mode === 'wave' ? ((step % 6) < 3 ? 1 : -1) : 0;
     const eFit = 1 - Math.min(1, Math.abs(de - want) / 3);
     // nel set di riferimento conta prima il tempo, poi la tonalità (uguale o vicina, ma non obbligatoria)
-    return 0.3 * c.key.s + 0.45 * this.tempoFit(cur, t, mode) + 0.1 * eFit + 0.15 * this.moodFit(cur.a, t.a) + this.voted(cur, t);
+    return 0.3 * c.key.s + 0.45 * this.tempoFit(cur, t, mode) + 0.1 * eFit + 0.15 * this.moodFit(cur.a, t.a) + this.voted(cur, t) + Learn.pull(SetPath.feat(cur), SetPath.feat(t));
   },
   // come una coda di Spotify: uno a caso tra i 5 più adatti (BPM simile prima di tutto)
   pickNext(cur, exclude, pool) {
@@ -2315,7 +2315,7 @@ const Automix = {
       const t = Jam.first() || this.queue.shift() || this.pickFresh(null) || this.pickNext(null, new Set());
       if (!t) { toast('Carica dei brani nella libreria prima di avviare l\'Automix'); return; }
       this.renderQueue();
-      await A_.load(t, { force: true }); lead = A_;
+      A_._auto = t; await A_.load(t, { force: true }); lead = A_;
     }
     if (nextTrack) next = nextTrack;
     if (!lead.a) Analyzer.bump(lead.track); // non ancora analizzato: la musica parte lo stesso, il prossimo si prepara appena finisce l'analisi
@@ -2441,7 +2441,7 @@ const Automix = {
       if (alt) { this.queue.unshift(t); this.renderQueue(); t = alt; }
     }
     if (!t.a) { this.status('Il prossimo brano è ancora in analisi…'); Analyzer.bump(t); this._wait = true; this.queue.unshift(t); setTimeout(() => this.on && gen === this._gen && !this.plan && !this.trans && this.prepareNext(), 1500); return; }
-    if (!(I.track === t && I.buffer)) { this._loading = true; let ok = false; I.autoT = t; try { ok = await I.load(t, { force: true }); } finally { if (gen === this._gen) this._loading = false; }
+    if (!(I.track === t && I.buffer)) { this._loading = true; let ok = false; I.autoT = I._auto = t; try { ok = await I.load(t, { force: true }); } finally { if (gen === this._gen) this._loading = false; }
       if (gen !== this._gen || !this.on) return; // nel frattempo è cambiato il prossimo brano, o l'Automix è stato spento
       // il DJ sta caricando lui un altro brano su quel deck: vale il suo, appena è pronto
       if (!ok && I.failed !== t) return;
@@ -3474,7 +3474,7 @@ const Automix = {
     if (!I.buffer || !I.a || Same.copy(I.track, O.track)) {
       this.dropDoubles(O.track); const nx = this.queue.shift() || this.pickFresh(O.track) || this.pickNext(O.track, new Set([O.track.id]));
       if (!nx) { toast('Carica un brano sull\'altro deck'); return; }
-      this.renderQueue(); await I.load(nx, { force: true });
+      this.renderQueue(); I._auto = nx; await I.load(nx, { force: true });
     }
     if (I.playing) I.stop();
     I.rateNow = 1; I.setRate(1);
@@ -3528,7 +3528,7 @@ function deckHtmlBind(d) {
   el.querySelectorAll('.bj').forEach(b => b.onclick = () => d.beatJump(+b.dataset.j));
   el.querySelectorAll('.hot button').forEach((b, i) => b.onclick = (e) => { d.hotCue(i, e.shiftKey); b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); });
   el.querySelector('.x2').onclick = () => setMult(d, 2);
-  el.querySelector('.echo').onclick = () => { if (!ctx) audio(); const on = !d.ch.manualEcho; if (on) SetMemory.note(d.id, 'echo'); d.ch.setEcho(on, d.a ? d.a.beatLen / d.rate : 0.5); el.querySelector('.echo').classList.toggle('on', on); };
+  el.querySelector('.echo').onclick = () => { if (!ctx) audio(); const on = !d.ch.manualEcho; if (on) { SetMemory.note(d.id, 'echo'); Learn.gest(d, 'echo'); } d.ch.setEcho(on, d.a ? d.a.beatLen / d.rate : 0.5); el.querySelector('.echo').classList.toggle('on', on); };
   // i comandi dell'altro deck funzionano subito senza rubare la priorità a quello in onda; per spostarla: clic sul deck, non sui tasti
   el.addEventListener('pointerdown', (e) => { if (e.target.closest('button,input,select,canvas')) focusSoft(d); else setFocusDeck(d); });
   el.querySelectorAll('.stem').forEach(b => b.onclick = async () => {
@@ -3536,7 +3536,7 @@ function deckHtmlBind(d) {
     if (!d.buffer) return;
     if (!Stems.ready(d)) { toast('Separo la voce, qualche secondo…'); const ok = await Stems.prepare(d); if (!ok) { toast(d.a ? 'Separazione voce non riuscita su questo brano' : 'Il brano è ancora in analisi, riprova tra poco'); return; } }
     const k = b.dataset.stem; const off = !b.classList.contains('off');
-    b.classList.toggle('off', off);
+    b.classList.toggle('off', off); if (off) Learn.gest(d, 'stem');
     const v = el.querySelector('.stem[data-stem="v"]').classList.contains('off') ? 0 : 1, i = el.querySelector('.stem[data-stem="i"]').classList.contains('off') ? 0 : 1;
     d.ch.setStems(v, i);
     toast(v && i ? 'Stems: tutto acceso' : !v && i ? 'Solo strumentale (voce spenta)' : v && !i ? 'Solo voce (acapella)' : 'Voce e base spente');
@@ -3633,12 +3633,12 @@ const SetMemory = {
   data: { n: 0, near: {}, mid: {}, far: {}, beats: [], log: [] }, cur: null, t: 0,
   async load() { try { const d = await DB.get('meta', '__setmem'); if (d) this.data = Object.assign(this.data, d); } catch (e) { } this.render(); },
   save() { DB.put('meta', '__setmem', this.data); this.render(); },
-  reset() { this.data = { n: 0, near: {}, mid: {}, far: {}, beats: [], log: [] }; this.save(); toast('Stile dimenticato'); },
+  reset() { this.data = { n: 0, near: {}, mid: {}, far: {}, beats: [], log: [] }; this._hand = null; this.save(); Learn.reset(); toast('Dimenticato come mixi. I voti agli switch restano', 3500); },
   // lunghezza tipica dei tuoi mix, in beat (16, 32 o 64), da usare negli switch dell'Automix. I mix sotto gli 8 beat
   // sono tagli o prove dei pulsanti effetto e non contano. Servono almeno 3 mix.
   // mine: i miei, anche con lo stile spento o con quello di un altro acceso (style.js)
-  len(mine) {
-    if (!mine && Styles.cur) return Styles.cur.len;
+  len(mine, g) {
+    const c = !mine && Styles.cur, h = c && c.soul && c.soul.h; if (c && ((h && h.len[Learn.GI.indexOf(Automix.family(g))]) || c.len || Styles.trial)) return (h && h.len[Learn.GI.indexOf(Automix.family(g))]) || c.len; // quello che la Soul ricevuta non sa lo mette chi suona
     if (!mine && !this.on) return 0;
     const b = (this.data.beats || []).filter(x => x >= 8).sort((x, y) => x - y); if (b.length < 3) return 0;
     const m = b[b.length >> 1]; return m >= 48 ? 64 : m >= 20 ? 32 : 16;
@@ -3646,7 +3646,7 @@ const SetMemory = {
   // la "mano" di Vega, ricavata dai suoi mix registrati nei dettagli: in che punto del passaggio (0-1) il nuovo si sente a metà
   // volume, quando i bassi cambiano di mano e quando il vecchio comincia a uscire. Mediana sugli ultimi mix lunghi; null se pochi.
   hand(mine) {
-    if (!mine && Styles.cur) return Styles.cur.hand;
+    if (!mine && Styles.cur) { const c = Styles.cur.hand, o = Styles.trial || !this.on ? null : this.hand(true); return c && o ? { inn: c.inn ?? o.inn, out: c.out ?? o.out, bass: c.bass ?? o.bass, n: c.n } : c || o; }
     if (!mine && !this.on) return null;
     const L = (this.data.log || []).filter(m => m.beats >= 12 && m.ev && m.ev.length >= 3); if (L.length < 3) return null;
     if (this._hand && this._handN === this.data.n) return this._hand;
@@ -3663,11 +3663,6 @@ const SetMemory = {
     const r = (x) => Math.round(x * 100) / 100, side = (d) => { const m = mixerState[d.id] || {}; return [r(m.low || 0), r(m.mid || 0), r(m.hi || 0), r(m.filter || 0), r(m.fader == null ? 1 : m.fader), d.loop ? d.loop.beats : 0, d.ch.manualEcho ? 1 : 0]; };
     const x = +($('#xfader') || { value: 0.5 }).value;
     return { x: r(c.out.id === 'A' ? x : 1 - x), out: side(c.out), in: side(c.out.other) };
-  },
-  exportLog() {
-    if (!(this.data.log || []).length) { toast('Ancora nessun mix a mano registrato nei dettagli: fanne qualcuno e riprova'); return; }
-    const doc = { app: 'MixMafia', campi: 'per ogni mix: b = beat dall\'inizio, x = crossfader (0 vecchio, 1 nuovo), out/in = [bassi, medi, alti, filtro, volume, loop, echo]', beats: this.data.beats, mix: this.data.log };
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' })); a.download = 'mixmafia-i-miei-mix.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   },
   bucket(diff) { return diff <= 0.08 ? 'near' : diff <= 0.2 ? 'mid' : 'far'; },
   audible(d) {
@@ -3724,13 +3719,13 @@ const SetMemory = {
     let r = Math.random() * tot; for (const [k, n] of ent) { r -= n; if (r <= 0) return k; }
     return null;
   },
-  sum() { const m = this.data.n, v = Taste.n; return [m && m + ' mix', v && (v === 1 ? '1 voto' : v + ' voti')].filter(Boolean).join(' · '); },
+  sum() { const m = Math.max(this.data.n, Learn.n), v = Taste.n; return [m && m + ' mix', v && (v === 1 ? '1 voto' : v + ' voti')].filter(Boolean).join(' · '); },
   render() {
     Styles.paint(); const el = $('#amLearnInfo'); if (!el) return;
     const all = {}; for (const bk of ['near', 'mid', 'far']) for (const [k, n] of Object.entries(this.data[bk] || {})) all[k] = (all[k] || 0) + n;
     const top = Object.entries(all).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([k]) => STYLE_NAMES[k]).join(', ');
-    const liked = Taste.top(); el.textContent = this.sum() ? [this.sum(), liked.length ? liked.join(', ') : top].filter(Boolean).join(' · ') : 'Vota o mixa a mano: imparo da te';
-    el.title = this.data.n ? 'Clic per dimenticare lo stile imparato' : '';
+    const liked = Taste.top(); el.textContent = !this.on ? 'Spenta' : this.sum() ? [this.sum(), liked.length ? liked.join(', ') : top].filter(Boolean).join(' · ') : 'Suona: imparo da te';
+    el.title = this.data.n || Learn.n ? 'Clic per dimenticare lo stile imparato' : '';
   }
 };
 
@@ -3932,7 +3927,7 @@ const Settings = {
       h += `<div class="st-sub">Scritta al centro</div><div class="st-words">${WORDMARKS.map(w => `<button class="st-word ${s.word === w.id ? 'on' : ''}" data-word="${w.id}"><span class="brandname-demo wm-${w.id}">${w.text}</span><small>${w.name}</small></button>`).join('')}</div>`;
     } else if (this.sec === 'fx') {
       h += `<h3>Switch</h3>`;
-      h += this.row('Il tuo stile', `<label class="toggle"><input type="checkbox" id="stLearn" ${SetMemory.on ? 'checked' : ''}><span class="sw"></span><span style="white-space:nowrap">${SetMemory.sum() || 'Ancora niente'}</span></label><button id="stLearnExp" title="Salva un file con i dettagli dei tuoi mix a mano">Esporta</button>`, 'L\'Automix impara dai cuori, dai pollici giù e dai tuoi mix a mano' + (Taste.top().length ? '. Ti piacciono: ' + Taste.top().join(', ') : ''));
+      h += this.row('La tua Soul', `<label class="toggle"><input type="checkbox" id="stLearn" ${SetMemory.on ? 'checked' : ''}><span class="sw"></span><span style="white-space:nowrap">${SetMemory.sum() || 'Ancora niente'}</span></label><button id="stForget" title="Cancella da questo computer quello che ha imparato da come mixi">Dimentica</button>`, 'Impara da sola mentre suoni: brani che scegli, momento, mani, effetti. Tutto resta qui; a un amico mandi solo le regole, mai i titoli. Da spenta non impara e l\'Automix usa lo stile di MixMafia' + (Taste.top().length ? '. Ti piacciono: ' + Taste.top().join(', ') : ''));
       h += `<div class="st-sub">Quali usare</div><div class="st-hint">Quelli spenti spariscono dalla scheda Switch e l'Automix non li sceglie.</div>
         <div class="st-actions"><button data-fxall="1">Tutti</button><button data-fxall="blend">Solo fusi</button><button data-fxall="fx">Solo a effetto</button></div>` +
         [['blend', 'Fusi'], ['fx', 'A effetto']].map(([k, t]) => `<div class="st-sub">${t}</div><div class="st-fx">${FX.filter(f => f.kind === k).map(f => `<label class="st-fxi toggle" title="${f.desc}">${AutomixUI.fxGlyph(f.id)}<b>${f.name}</b><input type="checkbox" data-fxon="${f.id}" ${s.fxOff.includes(f.id) ? '' : 'checked'}><span class="sw"></span></label>`).join('')}</div>`).join('');
@@ -4004,7 +3999,7 @@ const Settings = {
       if (t.id === 'stCutEcho') { this.s.cutEcho = t.checked; return this.save(); }
       if (t.id === 'stCoach') { if (Coach.on !== t.checked) Coach.toggle(); }
       if (t.id === 'stVoteOn') { const v = t.checked; t.disabled = true; VoteSync.set(v).then((ok) => { t.disabled = false; if (!ok) toast('Server non raggiungibile, riprova'); VoteSync.paint(); }); return; }
-      if (t.id === 'stLearn') { SetMemory.on = t.checked; localStorage.setItem('mmLearn', t.checked ? '1' : '0'); const a = $('#amLearn'); if (a) a.checked = t.checked; }
+      if (t.id === 'stLearn') Styles.power(t.checked);
     });
     ov.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.id === 'pfForm') this.profSave(); });
     ov.addEventListener('input', (e) => { const t = e.target; if (t.id === 'pfName') { this.prof = { ...this.prof, name: t.value }; return this.profPaint(); } if (t.dataset.col) { this.s[t.dataset.col] = t.value; this.save(); } });
@@ -4809,13 +4804,13 @@ function init() {
   $('#lvMatch').onclick = () => setLibView(decks.B.playing && !decks.A.playing ? 'B' : 'A');
   $('#rec').onclick = () => Rec.toggle(); Rec.init();
   $('#helpBtn').onclick = () => Settings.open('help');
-  Votes.load().then(() => SetMemory.render()); SetMemory.load(); $('#amLearn').checked = SetMemory.on; $('#amLearn').onchange = (e) => { SetMemory.on = e.target.checked; localStorage.setItem('mmLearn', SetMemory.on ? '1' : '0'); };
-  document.addEventListener('click', (e) => { if (e.target.id === 'stLearnExp') SetMemory.exportLog(); });
-  $('#amLearnInfo').onclick = (e) => { e.preventDefault(); if (!SetMemory.data.n) return; const n = Date.now(); if (n - (SetMemory._rc || 0) < 3000) { SetMemory._rc = 0; SetMemory.reset(); } else { SetMemory._rc = n; toast('Clicca di nuovo per dimenticare lo stile imparato'); } };
+  Votes.load().then(() => SetMemory.render()); SetMemory.load(); $('#amLearn').checked = SetMemory.on; $('#amLearn').onchange = (e) => Styles.power(e.target.checked);
+  document.addEventListener('click', (e) => { const b = e.target; if (b.id !== 'stForget') return; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Sicuro?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Dimentica'; } }, 3000); return; } SetMemory.reset(); Settings.render(); });
+  $('#amLearnInfo').onclick = (e) => { e.preventDefault(); if (!SetMemory.data.n && !Learn.n) return; const n = Date.now(); if (n - (SetMemory._rc || 0) < 3000) { SetMemory._rc = 0; SetMemory.reset(); } else { SetMemory._rc = n; toast('Clicca di nuovo per dimenticare lo stile imparato'); } };
   Settings.init(); SetHistory.bind(); Usb.init(); Phones.init();
   { const q = $('#quantize'), setQ = (on) => { q.checked = on; q.classList.toggle('on', on); q.setAttribute('aria-pressed', on); localStorage.setItem('mmQuantize', on ? '1' : '0'); }; setQ(localStorage.getItem('mmQuantize') !== '0'); q.onclick = () => setQ(!q.checked); }
   $('#coachBtn').classList.toggle('on', Coach.on); $('#coachBtn').onclick = () => Coach.toggle();
-  OnTime.init(); Replay.init(); Pairs.init(); Styles.init();
+  OnTime.init(); Replay.init(); Pairs.init(); Learn.init(); Styles.init();
   Tidy.init(); setTimeout(() => Phone.init()); // dopo Tidy.tabs
   document.addEventListener('keydown', (e) => {
     if (e.target.matches('input[type=search],input[type=text],input:not([type]),select,textarea')) return;
@@ -4879,7 +4874,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { Soul, Soul3, Styles, Pairs, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Learn, Soul, Soul3, Styles, Pairs, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; const s = Jam.deck(d.id); for (const x of Object.values(decks)) x.el.classList.toggle('focus', x === s); }
