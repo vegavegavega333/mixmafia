@@ -357,7 +357,7 @@ await test('Collegamento diretto: nessuno può scrivere a nome di un altro, e un
   const vm = await import('node:vm'), got = [], noop = () => {};
   class RTC { constructor() { RTC.last = this; } close() {} }
   class WS { constructor() { this.readyState = 0; } send() {} close() {} }
-  const w = { addEventListener: noop, document: { addEventListener: noop }, localStorage: { getItem: () => null }, performance, crypto: globalThis.crypto, RTCPeerConnection: RTC, WebSocket: WS, setTimeout: noop, clearTimeout: noop, setInterval: noop, clearInterval: noop };
+  const w = { addEventListener: noop, document: { addEventListener: noop }, localStorage: { getItem: () => null }, performance, EventTarget, Event, crypto: globalThis.crypto, RTCPeerConnection: RTC, WebSocket: WS, setTimeout: noop, clearTimeout: noop, setInterval: noop, clearInterval: noop };
   w.window = w; vm.runInNewContext(fs.readFileSync(path.join(appDir, 'src', 'link.js'), 'utf8'), w);
   const C = w.MMLink.join({ topic: 'x', role: 'host', onMsg: (ev, p, from) => got.push([ev, from, typeof p]) });
   C._pc('estraneo', false); const dc = { readyState: 'open', send: noop, close: noop }; RTC.last.ondatachannel({ channel: dc });

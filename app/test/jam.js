@@ -70,7 +70,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DIR = process.argv[
   lag.sort((a, b) => a - b); ok(lag[3] < 200, `Play sul deck del socio: risposta in ${lag[3].toFixed(0)} ms`);
 
   // brani del socio presi in anticipo: messo in coda, arriva da solo; se l'invio si blocca a metà riprende da lì
-  await G.evaluate(() => { const ch = __dj.B2B.core.bulk, s = ch.send.bind(ch); let n = 0; window.__heads = []; ch.send = (d) => { if (typeof d === 'string') { const h = JSON.parse(d); if (h.kind === 'file') { __heads.push(h); if (h.from) ch.send = s; } } else if (++n > 40) return; s(d); }; });
+  await G.evaluate(() => { const ch = __dj.B2B.core.bulk, s = ch.send.bind(ch); let n = 0; window.__heads = []; ch.send = (d) => { if (typeof d === 'string') { const h = JSON.parse(d); if (h.kind === 'file') { __heads.push(h); if (h.from) ch.send = s; } } else if (++n > 80) return; s(d); }; });
   const pre = await H.evaluate(() => { const t = __dj.Jam.shelf.list.find((x) => !x.file); __dj.B2B.addTrack(t); return t.key; });
   ok(await wf(H, () => /Arriva da Marco · \d+%/.test((document.querySelector('#bbJam .bb-get') || {}).textContent || ''), 5000), 'in coda si vede quanto manca al brano del socio');
   ok(await wf(H, (k) => { const t = __dj.Jam.byKey(k); return t.file && t.a && t.a.wave; }, 15000, pre), 'il brano in coda arriva prima che serva');

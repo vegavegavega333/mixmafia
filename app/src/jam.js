@@ -362,17 +362,17 @@ const Jam = (() => {
 
   // ---------- file: dalla libreria di uno al deck dell'altro, sul canale diretto ----------
   const shelf = { m: new Map(), list: [], n: 0, devs: [], at: new Map() }, inn = new Map(), asks = new Map(), enc = new TextEncoder(), dec = new TextDecoder(); let libSig = '', libN = -1, libT = 0, libAna = 0, xid = 0; const out = new Map(); // brani che sto mandando
-  const MAXF = 400e6, PIECE = 32768, WIN = 196608;
+  const MAXF = 400e6, PIECE = 16384, WIN = 196608;
   // from = da dove riprendere; job = un brano: quelli chiesti in anticipo (bg) si fermano finché passa quello che serve a un deck
   async function ship(kind, meta, u, from = 0, job = null) {
     const ch = core().bulk; if (!ch) return false; const id = ++xid; ch.bufferedAmountLowThreshold = 65536; let told = 0;
     ch.send(JSON.stringify(Object.assign({ x: 'head', id, kind, size: u.length, from }, meta)));
     for (let o = from; o < u.length; o += PIECE) {
       while (job && job.bg && !job.dead && [...out.values()].some((j) => !j.bg && !j.prep)) { const t = performance.now(); if (t - told > 2000) { told = t; send('soon', { k: meta.k }); } await new Promise((r) => setTimeout(r, 80)); }
-      // mai più di 192 KB in viaggio: chi riceve conferma man mano. Spinto a raffica il canale perde pacchetti e si ferma per secondi
-      while (job && job.w && !job.dead && o - job.ak > WIN && ch.readyState === 'open') await new Promise((r) => { const t = setTimeout(r, 500); job.wake = () => { clearTimeout(t); r(); }; });
+      // mai più di 192 KB in viaggio (512 su quattro strade, vedi Fan in link.js): chi riceve conferma man mano. Spinto a raffica il canale perde pacchetti e si ferma per secondi
+      while (job && job.w && !job.dead && o - job.ak > (ch.win || WIN) && ch.readyState === 'open') await new Promise((r) => { const t = setTimeout(r, 500); job.wake = () => { clearTimeout(t); r(); }; });
       if (job && job.dead) return false;
-      if (ch.bufferedAmount > 131072) await new Promise((r) => { const f = () => { ch.removeEventListener('bufferedamountlow', f); ch.removeEventListener('close', f); r(); }; ch.addEventListener('bufferedamountlow', f); ch.addEventListener('close', f); });
+      if (ch.bufferedAmount > (ch.win ? 262144 : 131072)) await new Promise((r) => { const f = () => { ch.removeEventListener('bufferedamountlow', f); ch.removeEventListener('close', f); r(); }; ch.addEventListener('bufferedamountlow', f); ch.addEventListener('close', f); });
       if (ch.readyState !== 'open') return false;
       const p = u.subarray(o, o + PIECE), b = new Uint8Array(p.length + 4); new DataView(b.buffer).setUint32(0, id); b.set(p, 4); ch.send(b);
     }
@@ -499,6 +499,9 @@ const Jam = (() => {
   // libreria del socio di lato: il suo PC e le sue chiavette, ognuna con le sue playlist
   const SHARED = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 15V5l11-2v10"/><circle cx="6.5" cy="15" r="2.5"/><circle cx="17.5" cy="13" r="2.5"/><path d="M4 21h16"/></svg>';
   const PC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5h14v10H5zM2.5 19h19"/></svg>';
+  // 25 s insieme senza un canale diretto: i router non lo lasciano aprire (il browser ci riprova da solo, più di rado)
+  let farAt = 0, apart = false;
+  function reach() { const now = performance.now(); if (!linked() || core().bulk) farAt = 0; else if (!farAt) farAt = now; const v = !!farAt && now - farAt > 25000; if (v !== apart) { apart = v; side(); } }
   function side() {
     let el = $('#jamLib'); if (!up) { if (el) el.hidden = true; return; }
     if (!el) {
@@ -507,7 +510,7 @@ const Jam = (() => {
       $('#jamShare').onclick = () => { set('share', !opt.share); side(); if (linked()) sendLib(); core().repaint(); toast(opt.share ? `${mate()} vede i tuoi brani e può suonarli` : `${mate()} non vede più i tuoi brani`); };
     }
     el.hidden = false; const b = el.querySelector('[data-lv=b2b]'), s = el.querySelector('[data-lv=shared]'), sg = lib.tracks.length + '|' + shelf.list.length, top = shelf.top || [], O = Playlists.open;
-    const no = !shelf.list.length, hd = no ? (core().bulk ? `${mate()} non condivide la sua libreria` : 'Le librerie si uniscono col collegamento diretto') : 'In jam con ' + mate(), h0 = el.querySelector('.jl-h'); if (h0.textContent !== hd) h0.textContent = hd;
+    const no = !shelf.list.length, hd = no ? (core().bulk ? `${mate()} non condivide la sua libreria` : apart ? 'Le vostre reti non si collegano tra loro: i comandi passano, i brani no. Riprovate da un\'altra rete' : 'Unisco le librerie…') : 'In jam con ' + mate(), h0 = el.querySelector('.jl-h'); if (h0.textContent !== hd) h0.textContent = hd;
     for (const x of [b, s]) x.parentNode.hidden = no; Usb.swSet($('#jamShare'), !!opt.share, `Condividi con ${mate()}`, opt.share ? `Vede i tuoi ${lib.tracks.length} brani` : 'Non vede i tuoi brani', opt.share ? `${mate()} vede i tuoi brani, chiavette comprese, e può suonarli. Clicca per tenerli solo per te` : `Fai vedere a ${mate()} i tuoi brani, chiavette comprese`);
     b.querySelector('.nm').textContent = mate(); b.querySelector('.cnt').textContent = shelf.list.length; b.title = `Libreria di ${mate()}: i brani arrivano quando li carichi`; b.classList.toggle('on', lib.view === 'b2b');
     if (s._sg !== sg) { s._sg = sg; s.querySelector('.cnt').textContent = lib.tracks.length + others().length; } s.title = `I tuoi brani e quelli di ${mate()} in un elenco solo, con dentro tutte le chiavette`; s.classList.toggle('on', joined());
@@ -722,7 +725,7 @@ const Jam = (() => {
       mirror(d); const t = d.track; if (!t || !d.a || d.loading) continue; const s = sentA[d.id] || (sentA[d.id] = {}), k = t.key;
       if (s.w !== d.a.wave && d.a.wave) { s.w = d.a.wave; s.a = null; sendWave(k, d.a.wave); sendCover(t, k); } if (s.a !== d.a) { s.a = d.a; send('ana', { k, a: pack(d.a) }); }
     }
-    sendLib(); clock(); watch();
+    sendLib(); reach(); clock(); watch();
   }
   function draw() { if (up) for (const id of IDS) decks[id].draw(); }
   const set = (k, v) => { opt[k] = v; localStorage.mmJam = JSON.stringify(opt); if (k === 'share') { libSig = ''; libT = 0; side(); } };
