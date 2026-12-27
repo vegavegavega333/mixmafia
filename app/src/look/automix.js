@@ -111,7 +111,7 @@ const AutomixUI = {
       const tr = mx, to = Math.max(0, Math.ceil((tr.tStart - now) / tr.bd));
       if (now < tr.tStart) txt = `${tr.kind === 'blend' ? 'entra' : 'drop'} tra ${to} beat`;
       else { const k = clamp((now - tr.tStart) / tr.bd, 0, Math.max(1, tr.L)); prog = tr.L ? k / tr.L : 1; txt = tr.ib ? `intro · drop tra ${Math.max(0, Math.ceil(tr.L - k))} beat` : tr.L ? (k < tr.L / 2 ? 'blend' : 'bassi scambiati') : 'drop'; }
-      if (tr.O.track && tr.I.track) { key = 'mix' + tr.O.track.id + '>' + tr.I.track.id; h += this.card(tr.O.id, tr.O.track, 'Esce', 'now') + this.bar(tr.O.id, tr.I.id) + this.card(tr.I.id, tr.I.track, 'Entra', 'next') + `<div class="am-chips"><span class="chip strong">${STYLE_NAMES[tr.style]}</span></div>`; }
+      if (tr.O.track && tr.I.track) { key = 'mix' + tr.O.track.id + '>' + tr.I.track.id; h += this.card(tr.O.id, tr.O.track, 'Esce', 'now') + this.bar(tr.O.id, tr.I.id) + this.card(tr.I.id, tr.I.track, 'Entra', 'next') + `<div class="am-chips"><span class="chip strong">${STYLE_NAMES[tr.style]}</span>${Sign.say ? `<span class="chip">Soul · ${Sign.say}</span>` : ''}</div>`; }
     } else if (O && O.track) {
       key = 'on' + O.track.id; h += this.card(O.id, O.track, O.playing ? 'In onda' : 'In pausa', 'now');
       const p = am.plan, nt = am.to.track;
@@ -120,7 +120,7 @@ const AutomixUI = {
         if (!this.wait || this.wait.k !== tk || left > this.wait.max) this.wait = { k: tk, max: left };
         prog = this.wait.max ? 1 - left / this.wait.max : 1; txt = fmtDur(left); key = 'on' + tk;
         h += this.bar(O.id, am.to.id) + this.card(am.to.id, nt, `${p.iBpm.toFixed(0)} BPM · ${p.keyLabel}`, 'next') +
-          `<div class="am-chips"><span class="chip strong">${STYLE_NAMES[p.style]}</span><span class="chip" title="${p.where}">${p.where.split(' (')[0].split(' · ')[0]}</span></div>` +
+          `<div class="am-chips">${Sign.say ? `<span class="chip strong">Soul · ${Sign.say}</span>` : ''}<span class="chip strong">${STYLE_NAMES[p.style]}</span><span class="chip" title="${p.where}">${p.where.split(' (')[0].split(' · ')[0]}</span></div>` +
           `<div class="am-entry"><span class="am-k">Ingresso</span><div class="seg mini am-seg">${Object.entries(ENTRY_NAMES).map(([k, v]) => `<button data-ent="${k}" class="${k === ent ? 'on' : ''}">${v}</button>`).join('')}</div></div>`;
       } else if (O.remote) h += Jam.waiting();
       else h += `<div class="am-msg">${am._re ? `Cambio al volo: preparo «${escapeHtml(am._re.t.title)}», intanto il deck ${O.id} continua.` : !O.a ? 'Sto analizzando questo brano, poi preparo il prossimo.' : $('#amAuto').checked ? 'Nessun altro brano: resta questo fino alla fine.' : 'Automix parziale: carica tu il prossimo brano.'}</div>`;

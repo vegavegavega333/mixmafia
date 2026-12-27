@@ -2562,7 +2562,7 @@ const Automix = {
     const no = (ctx2 && ctx2.no) || new Set(), yes = ctx2 && ctx2.yes;
     if (yes && Settings.fxEnabled(yes) && (!STEM_STYLES.includes(yes) || Stems.ok)) return yes;
     const fast = ctx2 && ctx2.pace === 'fast', clash = ctx2 && ctx2.keyS < 0.4 && diff <= 0.08;
-    const suit = (x) => this.fresh(x) * this.fit(x, ctx2 && ctx2.tr), usable = (x) => (!STEM_STYLES.includes(x) || (Stems.ok && diff <= 0.1)) && Settings.fxEnabled(x) && (!clash || CUT_STYLES.includes(x)), genre = ctx2 && ctx2.genre;
+    const suit = (x) => this.fresh(x) * this.fit(x, ctx2 && ctx2.tr) * Sign.lean(x), usable = (x) => (!STEM_STYLES.includes(x) || (Stems.ok && diff <= 0.1)) && Settings.fxEnabled(x) && (!clash || CUT_STYLES.includes(x)), genre = ctx2 && ctx2.genre;
     if (Styles.cur) { const x = Styles.choose(diff, genre, fast, (s) => s !== this.lastStyle && !no.has(s) && usable(s), suit); if (x) return x; }
     if (sel === 'auto') {
       const rule = diff <= 0.08 && !clash ? (fast ? (oBreak ? 'bassswap' : 'looproll') : oBreak ? 'breakdown' : iFull ? 'xfilter' : 'bassswap') : fast ? (diff <= 0.2 ? 'echo' : 'silence') : diff <= 0.2 ? 'looproll' : 'brake';
@@ -2832,7 +2832,8 @@ const Automix = {
       where += ` · ${L} beat insieme` + (genre === 'club' ? ' · house/techno' : genre === 'trap' ? ' · trap' : genre === 'reggaeton' ? ' · reggaeton' : genre === 'rap' ? ' · rap' : '');
       if (ent === 'intro') where += ' · intro fusa';
     }
-    return this.noRepeat(I, { m, L, R, E: 0, genre, hook, inBeat, land, loopIn, far, cont: !!cont,
+    const sg = again ? again.sg || null : Sign.pass(O, I, { style, far, cont, sel, L, genre });
+    return this.noRepeat(I, { ...(sg ? { sg } : {}), m, L, R, E: 0, genre, hook, inBeat, land, loopIn, far, cont: !!cont,
       rO, mult: t.mult, oBpm, iBpm: b.bpm, diff, style, kind: f.kind, where, keyLabel: kr.label, mode, sel, keyS: kr.s, share: !again || !!again.share, flow: !again || !!again.flow, liked: !!again, wait: !!wait, ib: ent === 'intro' && !loopIn, pace, drop });
   },
   // il brano in onda sta per finire e non basta per tutto il passaggio: la rincorsa si accorcia e, se serve, anche lo switch, così il vecchio
@@ -2855,7 +2856,7 @@ const Automix = {
   },
   mixNow() {
     if (!this.on) { toast('Avvia prima l\'Automix'); return; }
-    if (!this.lead || this.trans || !this.plan) return;
+    if (!this.lead || this.trans || !this.plan) return; Sign.stop();
     // premuto due volte: parte alla prossima battuta senza aspettare
     this.plan = Jam.plan(this.lead, this.to, 'now', this.plan.style, this.plan.mode !== 'now');
     this.status();
@@ -2890,7 +2891,7 @@ const Automix = {
     }
     if (!this.plan) { this.status(); return; }
     const p = this.plan;
-    if (O.loop) O.exitLoop();
+    if (O.loop && !(O._roll && Sign.run && Sign.run.d === O)) O.exitLoop();
     const tPrep = O.timeAtPos(O.posOfBeat(this.prepBeat(p)));
     // se il momento è passato (es. scheda in background, timer rallentati) mixa alla prossima battuta invece di rimandare a fine brano
     if (tPrep < now + 0.05) { this.plan = Jam.plan(O, this.to, 'now', p.sel === 'random' ? p.style : p.sel); return; }
@@ -2902,7 +2903,7 @@ const Automix = {
       if (now - this._vsWait < 20 && O.a.lastSoundBeat - O.beatOf(O.pos) > p.L + p.R + 16) { this.plan = Object.assign({}, p, { m: p.m + 4 }); this.status('Separo le voci dei due brani, poi parte lo scambio…'); return; }
     }
     this._vsWait = 0;
-    if (tPrep - now < look) this.commit(O, O.other, p, tPrep);
+    if (tPrep - now < look) this.commit(O, O.other, p, tPrep); else Sign.solo(O, p);
     this.status();
   },
   // rampa di tempo del brano in uscita fino al BPM del nuovo; ritorna l'istante in cui arriva al beat "toBeat"
@@ -2915,7 +2916,7 @@ const Automix = {
   // voce e base di nuovo accese su entrambi i deck (a fine switch, o se l'Automix si ferma a metà)
   restoreStems() { if (!this._stemsRestore) return; for (const c of this._stemsRestore) c.setStems(1, 1); this._stemsRestore = null; },
   commit(O, I, p, tPrep) {
-    if (Jam.on && !I.remote) Jam.open(I);
+    Sign.stop(); if (Jam.on && !I.remote) Jam.open(I);
     const now = ctx.currentTime, ci = I.ch, co = O.ch, L = p.L, u = I.a.beatLen; // u = durata di un beat del nuovo (al suo BPM originale)
     co.resetAuto(); ci.resetAuto(); ci.autoGain.gain.setValueAtTime(0, now); ci.autoLow.gain.setValueAtTime(-40, now);
     I.rateNow = 1; I.setRate(1); I.syncOn = I._mixed = false; O.syncOn = false; O._mixed = true;
@@ -2964,10 +2965,12 @@ const Automix = {
     if (p.far) { if (!p.cont && p.flow && guard && guard.c1) this.voiceGuard(base, { c1: true }); this.farExit(base, style); } // il loop canta: la voce del nuovo entra quando lui se ne va
     else if (style !== 'vocalswap' && style !== 'hook' && !weave) { this.voiceGuard(base, guard); this.exitWith(base, style); }
     if (p.share && !weave) this.share(base, p.style);
+    if (p.far && !p.cont && p.sg && p.sg.hand) Sign.clear(base);
     this.lastStyle = p.style; this.recent = this.recent.slice(-5).concat(p.style); I._amFrom = p.land;
     // brani dal vivo: il vecchio segue il tempo del nuovo, ma non mentre frena
     const lockEnd = ['brake', 'tapestop'].includes(style) ? tB(L - 4) - 0.1 : tD;
     this.trans = { O, I, x: base, bits: this.bits, sel: p.sel === 'random' ? undefined : p.sel, rO: p.rO, pact: p.pact, far: !!p.far, shared: base.shared, flow: base.flow, hook: base.hook, tPrep, tStart: tS, tEnd: tD + 0.03, L, ib: !!p.ib, bd: u, style: p.style, kind: p.kind, oBpm: p.oBpm, iBpm: p.iBpm, tail: base.tail, mult: p.mult, loopExit, lockEnd, lock: !p.far && !!(O.a.beatTimes || I.a.beatTimes) };
+    if (p.sg && p.sg.fx) Sign.over(base);
     this.trans.sw = I._sw = { a: { key: O.track.key, title: O.track.title, id: O.track.id, deck: O.id }, b: { key: I.track.key, title: I.track.title, id: I.track.id, deck: I.id }, how: Votes.how(O, I, p) };
     this.plan = null;
   },
@@ -3437,11 +3440,11 @@ const Automix = {
   // escono con l'effetto scelto. L'intonazione viene corretta nel worker, così il vecchio non diventa più acuto o più grave.
   farExit(x, style) {
     if (x.p.cont) return this.carryExit(x, style);
-    const { O, p, tB, tS, tD, L, u, co, lin, exp, out, lowOut, now } = x, per = u * p.rO, n8 = Math.min(8, L), bw = O.a.beatLen / 2;
+    const { O, p, tB, tS, tD, L, u, co, lin, exp, out, lowOut, now } = x, per = u * p.rO, n8 = Math.min(8, L), bw = O.a.beatLen / 2, sg = p.sg && p.sg.hand ? Sign.FROM(p) : L; // sg = da dove il loop lascia il posto al gesto della Soul
     const cut = this.loopCut(O, O.posAt(tS), n8 * per), end = cut.end, from = Math.max(0, end - n8 * per), sr = O.buffer.sampleRate;
     const seq = style === 'looproll' || style === 'roll' ? (L >= 16 ? [[8, Math.max(1, Math.floor(L / 8) - 1)], [4, 1], [2, 1], [1, 2]] : [[4, 1], [2, 1], [1, 2]]) : L >= 16 ? [[8, L / 8]] : [[4, L / 4]];
     lin(co.gate.gain, 1, tS - 0.012, 0, tS - 0.004);
-    const play = (buf, off) => { let k = 0; for (const [len, n] of seq) for (let i = 0; i < n; i++) { this.piece(co, buf, tB(k), off + (n8 - seq[0][0]) * per, p.rO, tB(k + len), 1, true); k += len; } };
+    const play = (buf, off) => { let k = 0; for (const [len, n] of seq) for (let i = 0; i < n; i++) { if (k < sg) this.piece(co, buf, tB(k), off + (n8 - seq[0][0]) * per, p.rO, tB(Math.min(sg, k + len)), 1, true); k += len; } if (sg < L) Sign.far(x, buf, off, per); };
     let done = false; const plain = () => { if (!done && !x.dead) { done = true; play(O.buffer, from); } };
     const wait = (tS - ctx.currentTime - 0.12) * 1000;
     if (Stems.ok && wait > 60) {
@@ -3453,11 +3456,12 @@ const Automix = {
       }).catch(() => { clearTimeout(timer); plain(); });
     } else plain();
     // prima metà: il vecchio resta pieno (il nuovo è ancora senza bassi), poi si svuota
-    lowOut(L / 2); exp(co.autoHP.frequency, 10, tB(L / 2), 1100, tD);
+    lowOut(L / 2); exp(co.autoHP.frequency, 10, tB(L / 2), sg < L ? 250 : 1100, tD); // un gesto si deve riconoscere: meno assottigliato
     const wet = style === 'echo' || style === 'scratch' || style === 'looproll' || style === 'roll' ? co.echoSend.gain : co.revSend.gain; co.echoDelay.delayTime.setValueAtTime(clamp(u * 0.75, 0.05, 3.9), now);
-    const top = style === 'looproll' || style === 'roll' ? 0.3 : 0.7, off = top < 0.5 ? L - 2 : L - 1; // giri corti: l'eco si somma in fretta
-    lin(wet, 0, tB(L * 0.4), top, tB(L * 0.8)); lin(wet, top, tB(off), 0, tB(off + 0.5));
+    const top = style === 'looproll' || style === 'roll' ? 0.3 : 0.7, off = sg < L ? sg : top < 0.5 ? L - 2 : L - 1; // giri corti: l'eco si somma in fretta
+    lin(wet, 0, tB(L * 0.4), top, tB(Math.min(L * 0.8, off - 1))); lin(wet, top, tB(off), 0, tB(off + 0.5));
     if (style === 'silence') { out(L * 0.6, L - 1); const gi = x.ci.autoGain.gain; gi.cancelScheduledValues(tB(L - 1) - 0.04); gi.setValueAtTime(x.lift, tB(L - 1) - 0.03); gi.linearRampToValueAtTime(0, tB(L - 1)); gi.setValueAtTime(0, tD - 0.012); gi.linearRampToValueAtTime(1, tD - 0.002); }
+    else if (sg < L) { lin(x.g, 1, tB(L / 2), 0.8, tB(sg)); lin(x.g, 0.8, tD - 0.03, 0, tD - 0.01); }
     else out(L * 0.6, L - 0.25);
     x.tail = 3;
   },
@@ -3673,7 +3677,7 @@ const SetMemory = {
   },
   // chiamata dai comandi: knob, loop, echo, switch con effetto
   note(id, what, v) {
-    const c = this.cur; if (!c) return;
+    const c = this.cur; if (!c || Sign.me) return;
     if (what === 'low' && v < -0.5) c.tags.add((id === c.out.id ? 'lowOut' : 'lowIn'));
     else if (what === 'filter' && Math.abs(v) > 0.35) c.tags.add(id === c.out.id ? 'filtOut' : 'filtIn');
     else if (what === 'echo' && id === c.out.id) c.tags.add('echo');
@@ -4874,7 +4878,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { Learn, Soul, Soul3, Styles, Pairs, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Sign, Learn, Soul, Soul3, Styles, Pairs, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; const s = Jam.deck(d.id); for (const x of Object.values(decks)) x.el.classList.toggle('focus', x === s); }
