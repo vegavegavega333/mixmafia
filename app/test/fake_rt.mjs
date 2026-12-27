@@ -76,5 +76,5 @@ function leave(ws, t) {
   const me = room.get(ws); room.delete(ws);
   if (me.meta) for (const [w] of room) out(w, { topic: t, event: 'presence_diff', payload: { joins: {}, leaves: { [me.key]: { metas: [Object.assign({ phx_ref: me.ref }, me.meta)] } } } });
 }
-srv.listen(PORT, '127.0.0.1', () => console.log('fake rt on', PORT));
+srv.listen(PORT, process.env.HOST || '127.0.0.1', () => console.log('fake rt on', PORT));
 process.on('SIGTERM', () => { console.log('msgs', stats.msgs); process.exit(0); });

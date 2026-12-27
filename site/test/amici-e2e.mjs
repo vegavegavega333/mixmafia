@@ -1,55 +1,9 @@
 // Sezione Amici: due MixMafia vere (e una terza) con le funzioni "api" e "friends" vere, database e Realtime finti.
 // Richieste, chat, foto trascinate, "Manda a", brano da PC a PC, invito a suonare, amicizia dal back to back, telefono.
 // uso: node app/build.js --api=https://prova.invalid/api --site=https://prova.invalid && node site/test/amici-e2e.mjs [app/dist/index.html] [cartella schermate]
-import { createRequire, registerHooks } from 'node:module';
-import { spawn } from 'node:child_process';
-import http from 'node:http';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
-import { chromium, porta } from './browser.mjs';
-import { newKeys } from './license.mjs';
-import { fakeDb } from './fake-db.mjs';
-
-const ID = (n) => '00000000-0000-4000-8000-00000000000' + n, { db, T, down } = fakeDb(), keys = await newKeys(), SHOT = process.argv[3], RT = 21000 + (process.pid % 9000);
-T.mm_settings.push(...Object.entries({ license_private_key: keys.pem, stripe_mode: 'test', stripe_price_id: 'p', stripe_portal_config: 'b', stripe_webhook_id: 'w' }).map(([key, value]) => ({ key, value })));
-const sha = async (s) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))).toString('hex');
-const { MMAvatars } = await (async () => { const g = {}; new Function('window', fs.readFileSync(new URL('../../app/src/avatars.js', import.meta.url), 'utf8') + ';window.MMAvatars=MMAvatars')(g); return g; })(), pic = (i) => MMAvatars.list[i % MMAvatars.list.length].src;
-const seed = async (n, name, no) => { T.mm_profiles.push({ id: ID(n), dj_name: name, friend_no: no, inbox: 'inbox' + n, avatar: pic(n), avatar_h: 'h' + n, comp_active: true }); T.mm_devices.push({ user_id: ID(n), token_hash: await sha('mmd_' + n), name: 'x', kind: 'desktop' }); };
-await seed(1, 'Vega', 4821); await seed(2, 'Marco Ferri', 1377); await seed(3, 'Lia', 9042);
-db.auth = { getUser: async () => ({ data: null, error: {} }), admin: { getUserById: async (id) => ({ data: { user: { id, email: 'x@test.it' } } }) } };
-globalThis.__finti = { Stripe: class { static createFetchHttpClient() {} static createSubtleCryptoProvider() {} }, createClient: () => db };
-registerHooks({
-  resolve: (s, c, n) => (s.startsWith('npm:') ? { url: 'finto:' + s, shortCircuit: true } : n(s, c)),
-  load: (u, c, n) => (u.startsWith('finto:') ? { format: 'module', shortCircuit: true, source: /stripe/.test(u) ? 'export default globalThis.__finti.Stripe' : 'export const createClient = globalThis.__finti.createClient' } : n(u, c)),
-});
-let serve; globalThis.Deno = { env: { get: (k) => ({ SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'k', STRIPE_SECRET_KEY: 'sk_test_x' })[k] }, serve: (f) => { serve = f; } };
-await import('../supabase/functions/api/index.ts'); const api = serve; await import('../supabase/functions/friends/index.ts'); const friends = serve;
-const net = globalThis.fetch; globalThis.fetch = (u, o) => (String(u).startsWith('https://db.test/realtime/') ? net(`http://127.0.0.1:${RT}/broadcast`, { method: 'POST', body: o.body }) : net(u, o));   // gli avvisi veri del server arrivano al Realtime finto
-
-const rt = spawn(process.execPath, [new URL('../../app/test/fake_rt.mjs', import.meta.url).pathname, String(RT)], { stdio: ['ignore', 'pipe', 'inherit'] }); await new Promise((r) => rt.stdout.once('data', r)); process.on('exit', () => rt.kill());
-let html, off = false; const asked = [];
-const srv = http.createServer(async (q, r) => {
-  const u = q.url.split('?')[0]; if (u.endsWith('.js')) { r.writeHead(404); return r.end(); } if (!/^\/(api\/|friends)/.test(u)) { r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return r.end(html); }
-  if (off) return q.destroy(); const c = []; for await (const x of q) c.push(x); const body = Buffer.concat(c); if (u === '/friends') asked.push(body.toString());
-  const a = await (u === '/friends' ? friends : api)(new Request('https://db.test/functions/v1' + q.url, { method: q.method, headers: q.headers, ...(q.method === 'POST' ? { body } : {}) })); r.writeHead(a.status, Object.fromEntries(a.headers)); r.end(Buffer.from(await a.arrayBuffer()));
-});
-const { protect } = createRequire(import.meta.url)('../../app/csp.js'), BASE = await porta(srv), src = fs.readFileSync(path.resolve(process.argv[2] || new URL('../../app/dist/index.html', import.meta.url).pathname), 'utf8');
-const app = src.replace(/const API = "[^"]*";/, () => `const API = "${BASE}/api";`).replace(/const PUB = \{[\s\S]*?\};/, () => `const PUB = ${JSON.stringify(keys.jwk)};`);
-if (!app.includes(keys.jwk.x)) { console.error('Serve l\'app compilata con --api (vedi sopra)'); process.exit(2); } html = protect(app, 'app', [BASE, 'ws://127.0.0.1:' + RT]);
-
-let fails = 0; const errs = [], ok = (n, c, x) => { if (!c) fails++; console.log((c ? 'PASS ' : 'FAIL ') + n, c || x === undefined ? '' : JSON.stringify(x)); }, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (f, ms = 9000) => { for (const t = Date.now(); Date.now() - t < ms;) { if (await f()) return true; await sleep(60); } return false; };
-const b = await chromium.launch({ args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
-const pc = async (n, o = {}) => {
-  const c = await b.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: SHOT ? 2 : 1, permissions: ['clipboard-read', 'clipboard-write'], ...o }), p = await c.newPage(); p.on('pageerror', (e) => errs.push(n + ': ' + e.message)); p.on('dialog', (d) => d.accept());
-  await p.addInitScript(([t, rt]) => { if (t && !localStorage.mm_device) localStorage.mm_device = t; localStorage.mm_rt = rt; }, [n && 'mmd_' + n, `ws://127.0.0.1:${RT}/socket`]); await p.goto(BASE + '/' + (o.hasTouch ? '?telefono' : '')); await p.waitForFunction(() => window.__dj && __dj.Friends); return p;
-};
-const shot = (p, n) => SHOT && sleep(700).then(() => p.screenshot({ path: `${SHOT}/${n}.png` })), F = (p, f, a) => p.evaluate(`(${f})(__dj.Friends, ${JSON.stringify(a ?? null)})`), txt = (p, s) => p.$eval(s, (e) => e.textContent).catch(() => '');
-const amici = (p) => p.click('#viewSeg [data-view=friends]'), news = (p) => p.$eval('#viewSeg [data-view=friends]', (e) => e.classList.contains('news'));
-// un brano vero: 10 secondi stereo, 1,7 MB
-const wav = (hz) => { const n = 441000, x = Buffer.alloc(44 + n * 4); x.write('RIFF', 0); x.writeUInt32LE(36 + n * 4, 4); x.write('WAVEfmt ', 8); x.writeUInt32LE(16, 16); x.writeUInt16LE(1, 20); x.writeUInt16LE(2, 22); x.writeUInt32LE(44100, 24); x.writeUInt32LE(176400, 28); x.writeUInt16LE(4, 32); x.writeUInt16LE(16, 34); x.write('data', 36); x.writeUInt32LE(n * 4, 40); for (let i = 0; i < n; i++) { const k = i % 22050, v = Math.round(14000 * Math.exp(-k / 2500) * Math.sin(k * 0.008) + 3000 * Math.sin(i * hz * 0.000142)); x.writeInt16LE(v, 44 + i * 4); x.writeInt16LE(v, 46 + i * 4); } return x; };
-const put = (p, list) => p.setInputFiles('#fileInput', list.map(([name, hz]) => ({ name, mimeType: 'audio/wav', buffer: wav(hz) })));
+import { ID, T, down, SHOT, rt, asked, S, srv, errs, ok, sleep, until, b, pc, shot, F, txt, amici, news, put, pic } from './amici-banco.mjs';
 
 // ---------- senza account ----------
 const z = await pc(0); await amici(z); ok('senza account: invita ad accedere, e il server non viene cercato', /Accedi/.test(await txt(z, '.fr-void')) && !asked.length); await shot(z, '01-senza-account'); await z.context().close();
@@ -70,7 +24,7 @@ ok('il messaggio arriva subito', await until(async () => /stasera suoniamo/.test
 ok('testo e basta, solo gli indirizzi diventano link', await until(() => v.$('.fr-m.you p a')) && await v.$eval('.fr-m.you p', (e) => e.textContent.includes('<b>Alle 10</b>') && e.querySelector('a').href === 'https://mixmafia.vercel.app/' && !e.querySelector('b')));
 await v.click('#viewSeg [data-view=mix]'); const said = await txt(v, '#toast'); await m.fill('.fr-say textarea', 'Portati la chiavetta'); await m.keyboard.press('Enter'); ok('in Mix si accende solo il pallino', await until(() => news(v)) && await txt(v, '#toast') === said);   // può esserci ancora "Copiato" di prima: conta che non ne arrivino altri
 await amici(v); ok('aprendo la chat si spegne', await until(async () => !(await news(v)) && T.mm_friends[0].read_a >= T.mm_friends[0].last_id && /chiavetta/.test(await txt(v, '.fr-m.you:last-child p'))));
-off = true; await v.fill('.fr-say textarea', 'senza rete'); await v.keyboard.press('Enter'); ok('senza rete lo dice e si riprova', await until(() => v.$('.fr-re'))); off = false; await v.click('.fr-re'); ok('poi parte, una volta sola', await until(() => T.mm_friend_msgs.filter((x) => x.body.text === 'senza rete').length === 1) && await until(async () => /senza rete/.test(await txt(m, '.fr-m.you:last-child p'))));
+S.off = true; await v.fill('.fr-say textarea', 'senza rete'); await v.keyboard.press('Enter'); ok('senza rete lo dice e si riprova', await until(() => v.$('.fr-re'))); S.off = false; await v.click('.fr-re'); ok('poi parte, una volta sola', await until(() => T.mm_friend_msgs.filter((x) => x.body.text === 'senza rete').length === 1) && await until(async () => /senza rete/.test(await txt(m, '.fr-m.you:last-child p'))));
 await v.hover('.fr-m.me:last-child'); await v.click('.fr-m.me:last-child .fr-un'); await v.click('.fr-m.me:last-child .fr-un'); ok('un messaggio si toglie per tutti e due', await until(() => !T.mm_friend_msgs.some((x) => x.body.text === 'senza rete')) && await until(async () => !/senza rete/.test(await txt(m, '.fr-msgs'))));
 
 // ---------- trascinare un brano sulla foto ----------
@@ -132,4 +86,4 @@ await amici(l); await l.click('.fr-out'); await sleep(100); ok('togliere un amic
 const t = await pc(1, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 }); await t.evaluate(() => { const s = document.querySelector('.ph-start'); if (s) s.remove(); __dj.Phone.go('friends'); }); await until(async () => (await t.$$('.fr-r')).length === 15); await shot(t, '16-telefono'); await t.tap('.fr-r[data-no="1377"]'); ok('sul telefono: elenco e chat', await until(async () => (await t.$$('.fr-m')).length > 3)); await shot(t, '17-telefono-chat');
 await t.evaluate(() => { __dj.Phone.go('mix', true); __dj.Phone.open(true); }); await shot(t, '18-telefono-menu');
 down.add('mm_friends'); await F(m, (f) => f.sync()); ok('database giù: l\'elenco resta', await F(m, (f) => f.list.length === 1)); down.clear();
-ok('nessun errore JS', !errs.length, errs); await b.close(); srv.close(); rt.kill(); console.log(fails ? fails + ' FAIL' : 'tutto a posto'); process.exit(fails ? 1 : 0);
+ok('nessun errore JS', !errs.length, errs); await b.close(); srv.close(); rt.kill(); console.log(S.fails ? S.fails + ' FAIL' : 'tutto a posto'); process.exit(S.fails ? 1 : 0);

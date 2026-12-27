@@ -72,6 +72,33 @@
   addEventListener('pageshow', (e) => { if (e.persisted) check(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
 
+  // ---------- file su più strade ----------
+  // Un collegamento solo rallenta a ogni pacchetto perso: su 4G o Wi-Fi debole un brano ci mette minuti. I file viaggiano quindi su quattro
+  // collegamenti insieme: ogni pezzo parte da quello più libero con davanti il suo numero, e chi riceve li rimette in fila.
+  // Da fuori si usa come un canale solo; se una strada si rompe a metà si rifà tutto, e chi spediva riprende da dove era arrivato.
+  const LEGS = 4;
+  class Fan extends EventTarget {
+    constructor(main, got) { super(); this.legs = []; this.got = got; this.out = 0; this.next = 0; this.early = new Map(); this.low = 0; this.win = 524288; this.add(main); }   // win: quanto se ne può tenere in viaggio, tutto insieme
+    add(dc) {
+      this.legs.push(dc); dc.binaryType = 'arraybuffer'; dc.bufferedAmountLowThreshold = this.low / LEGS;
+      dc.addEventListener('bufferedamountlow', () => { if (this.bufferedAmount <= this.low) this.dispatchEvent(new Event('bufferedamountlow')); });
+      dc.addEventListener('close', () => this.dispatchEvent(new Event('close')));
+      dc.onmessage = (e) => {
+        const d = e.data; let n, v; if (typeof d === 'string') { const i = d.indexOf('|'); n = +d.slice(0, i); v = d.slice(i + 1); } else { if (d.byteLength < 4) return; n = new DataView(d).getUint32(0); v = d.slice(4); }
+        if (!(n >= this.next) || this.early.size > 4096) return; this.early.set(n, v);
+        while (this.early.has(this.next)) { const w = this.early.get(this.next); this.early.delete(this.next++); this.got(w); }
+      };
+    }
+    get readyState() { return this.legs.every((l) => l.readyState === 'open' || l.readyState === 'connecting') ? this.legs[0].readyState : 'closed'; }
+    get bufferedAmount() { return this.legs.reduce((s, l) => s + l.bufferedAmount, 0); }
+    set bufferedAmountLowThreshold(n) { this.low = n; for (const l of this.legs) l.bufferedAmountLowThreshold = n / LEGS; }
+    send(d) {
+      const L = this.legs.filter((l) => l.readyState === 'open'), to = L.reduce((a, b) => (b.bufferedAmount < a.bufferedAmount || b.bufferedAmount === a.bufferedAmount && (b._at || 0) < (a._at || 0) ? b : a)), n = this.out++; to._at = n + 1;
+      if (typeof d === 'string') return to.send(n + '|' + d);
+      const u = d instanceof ArrayBuffer ? new Uint8Array(d) : d, x = new Uint8Array(u.length + 4); new DataView(x.buffer).setUint32(0, n); x.set(u, 4); to.send(x);
+    }
+  }
+
   // ---------- stanza ----------
   // opts: { topic, role: 'host'|'guest'|'phone', meta, onMsg(ev, data, fromId), onPeers(list), onLink(state), p2p,
   //         bulk(data) = arrivi dal secondo canale diretto, quello dei file (B2B: C.bulk(id) lo dà per spedire),
@@ -103,7 +130,7 @@
         if (m.event === 'broadcast' && p.event === 'm') this._env(p.payload, 'relay');
         if (m.event === 'phx_error' || m.event === 'phx_close') { this.joined = false; this._set(); setTimeout(() => wsOpen && chans.has(this) && this._join(), 1500); }
       },
-      _track() { raw({ topic: this.topic, event: 'presence', ref: String(ref++), join_ref: this.jref, payload: { type: 'presence', event: 'track', payload: Object.assign({ id: me, role: opts.role }, this.meta) } }); },
+      _track() { raw({ topic: this.topic, event: 'presence', ref: String(ref++), join_ref: this.jref, payload: { type: 'presence', event: 'track', payload: Object.assign({ id: me, role: opts.role }, opts.bulk ? { legs: 1 } : {}, this.meta) } }); },
       meta: Object.assign({}, opts.meta || {}),
       setMeta(m) { Object.assign(this.meta, m); if (this.joined) this._track(); },
       _pres(joins, leaves) {
@@ -132,6 +159,17 @@
       // mute = il canale diretto risulta aperto ma dall'altra parte non risponde nessuno: finché non si fa sentire si passa dal server
       direct(id) { return this._open(id) && !this.pcs.get(id).mute; },
       bulk(id) { const x = this.pcs.get(id); return x && x.fc && x.fc.readyState === 'open' ? x.fc : null; },
+      // chi chiama apre le altre strade appena la prima è aperta, se anche dall'altra parte c'è una versione che le conosce
+      _legs(k, x) { if (this.pcs.get(k) !== x || x.legs.length || !(x.fc instanceof Fan)) return; for (let i = 1; i < LEGS; i++) this._leg(k, x, i, true); },
+      _leg(k, x, i, offer) {
+        const pc = new RTCPeerConnection({ iceServers: ICE }), l = { pc, was: false }; x.legs[i] = l;
+        const sig = (p) => this.send('__sig', Object.assign({ leg: i }, p), k), on = (dc) => { dc.binaryType = 'arraybuffer'; const go = () => { if (this.pcs.get(k) === x && !l.was) { l.was = true; x.fc.add(dc); } }; if (dc.readyState === 'open') go(); else dc.onopen = go; };
+        pc.onicecandidate = (e) => { if (e.candidate) sig({ c: e.candidate.toJSON() }); };
+        pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') { if (l.was) this._lost(k, x); else pc.close(); } };
+        if (offer) { on(pc.createDataChannel('mmx')); pc.createOffer().then((o) => pc.setLocalDescription(o)).then(() => sig({ sdp: pc.localDescription.toJSON() })).catch(() => { }); } else pc.ondatachannel = (e) => on(e.channel);
+        return l;
+      },
+      _lost(k, x) { if (this.pcs.get(k) !== x) return; this._closePc(k); this._set(); if (this.peers.has(k) && this._offerer(this.peers.get(k))) this._pc(k, true); },
       _gone(k) { if (opts.hold && !this.refs.has(k) && this.joined && this.peers.delete(k)) opts.onPeers && opts.onPeers(this.list()); },
       // la pagina è tornata davanti: prova il canale diretto e, se non risponde, lo rifà da capo
       wake() {
@@ -184,8 +222,8 @@
       _pc(k, offer) {
         if (typeof RTCPeerConnection === 'undefined') return null;
         this._closePc(k);
-        const pc = new RTCPeerConnection({ iceServers: ICE }), x = { pc, dc: null, rtt: [], off: 0, at: Date.now() };
-        if (offer && opts.bulk && !this.keep) this.keep = setInterval(() => this._keep(), 1000);
+        const pc = new RTCPeerConnection({ iceServers: ICE }), x = { pc, dc: null, rtt: [], off: 0, at: Date.now(), legs: [] };
+        if (opts.bulk && !this.keep) this.keep = setInterval(() => this._keep(), 1000);
         this.pcs.set(k, x);
         const sig = (p) => this.send('__sig', p, k);
         pc.onicecandidate = (e) => { if (e.candidate) sig({ c: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate }); };
@@ -195,7 +233,8 @@
           dc.onclose = () => { this._set(); opts.onPeers && opts.onPeers(this.list()); if (this.pcs.get(k) === x) this._gone(k); };
           dc.onmessage = (e) => { let env; try { env = JSON.parse(e.data); } catch (z) { return; } if (env) env.from = k; this._env(env, 'direct'); };   // dal canale diretto può scrivere solo chi c'è dall'altra parte: il mittente dichiarato non conta
         };
-        const heavy = (dc) => { x.fc = dc; dc.binaryType = 'arraybuffer'; dc.onmessage = (e) => { try { opts.bulk(e.data); } catch (z) { console.warn('File dal socio', z); } }; };
+        const many = (this.peers.get(k) || {}).legs;   // versione di prima dall'altra parte: un canale solo, com'era
+        const heavy = (dc) => { const got = (d) => { try { opts.bulk(d); } catch (z) { console.warn('File dal socio', z); } }; if (many) { x.fc = new Fan(dc, got); if (offer) dc.addEventListener('open', () => this._legs(k, x)); return; } x.fc = dc; dc.binaryType = 'arraybuffer'; dc.onmessage = (e) => got(e.data); };
         pc.ondatachannel = (e) => { if (e.channel.label !== 'mmf') bind(e.channel); else if (opts.bulk) heavy(e.channel); };
         pc.onconnectionstatechange = () => {
           // la rete diretta traballa: si passa subito dal server, e si torna diretti appena l'altro risponde
@@ -211,29 +250,38 @@
       async _sig(from, p) {
         let x = this.pcs.get(from);
         try {
+          if (p.leg) { if (!x || !(p.leg > 0 && p.leg < LEGS)) return; x = p.sdp && p.sdp.type === 'offer' ? this._leg(from, x, p.leg, false) : x.legs[p.leg]; if (!x) return; }
           if (p.sdp) {
-            if (p.sdp.type === 'offer') { x = this._pc(from, false); if (!x) return; }
+            if (p.sdp.type === 'offer' && !p.leg) { x = this._pc(from, false); if (!x) return; }
             if (!x) return;
             await x.pc.setRemoteDescription(p.sdp);
             for (const c of x.pend || []) await x.pc.addIceCandidate(c).catch(() => { }); x.pend = null;
-            if (p.sdp.type === 'offer') { await x.pc.setLocalDescription(await x.pc.createAnswer()); this.send('__sig', { sdp: x.pc.localDescription.toJSON ? x.pc.localDescription.toJSON() : x.pc.localDescription }, from); }
+            if (p.sdp.type === 'offer') { await x.pc.setLocalDescription(await x.pc.createAnswer()); this.send('__sig', Object.assign(p.leg ? { leg: p.leg } : {}, { sdp: x.pc.localDescription.toJSON ? x.pc.localDescription.toJSON() : x.pc.localDescription }), from); }
           } else if (p.c && x) {
             if (!x.pc.remoteDescription) (x.pend = x.pend || []).push(p.c); else await x.pc.addIceCandidate(p.c).catch(() => { });
           }
         } catch (e) { }
       },
       // B2B: tra due PC i file passano solo dal canale diretto. Se cade e nessuno lo rifà (rete cambiata, risposta persa) si riprova, sempre più di rado
+      // Se il diretto tace ma il server risponde, la strada tra i due è morta (indirizzo nuovo, router ripartito): si rifà subito,
+      // senza aspettare i 25-30 secondi che il browser ci mette a dichiararla persa. Se tace anche il server, si cambia prima quello
+      _dead(x) {
+        const t = Date.now(); if (!x || !x.was || ![x, ...x.legs].some((l) => l && l.was && l.pc.connectionState === 'disconnected')) { if (x) x.dis = 0; return false; }
+        if (!x.dis) { x.dis = t; if (heard >= asked) beat(); }
+        return t - x.dis > 4000 && heard > x.dis;
+      },
       _keep() {
+        const dead = new Set(); for (const [k, x] of this.pcs) if (this._dead(x)) dead.add(k);
         if (!this.joined) return;
         for (const [k, p] of this.peers) {
-          if (!this._offerer(p) || this._open(k)) continue;
+          if (!this._offerer(p)) continue; if (dead.has(k)) { this.triedAt = Date.now(); this._pc(k, true); this._set(); continue; } if (this._open(k)) continue;
           const x = this.pcs.get(k), wait = Math.min(60000, (x && !x.was ? 12000 : 3000) * Math.pow(2, this.tries || 0));
           if (x && x.was && !x.lost) { x.lost = x.at = Date.now(); continue; }
           if (Date.now() - Math.max(x ? x.at : 0, this.triedAt || 0) < wait) continue;
           this.tries = (this.tries || 0) + 1; this.triedAt = Date.now(); this._pc(k, true);
         }
       },
-      _closePc(k) { const x = this.pcs.get(k); if (!x) return; this.pcs.delete(k); try { x.dc && x.dc.close(); } catch (e) { } try { x.pc.close(); } catch (e) { } },
+      _closePc(k) { const x = this.pcs.get(k); if (!x) return; this.pcs.delete(k); for (const l of x.legs) if (l) try { l.pc.close(); } catch (e) { } try { x.dc && x.dc.close(); } catch (e) { } try { x.pc.close(); } catch (e) { } },
       // ---------- orologio comune (per andare a tempo tra due PC) ----------
       clk: new Map(),
       ping(k) { this.send('__ping', { t0: now() }, k); },
