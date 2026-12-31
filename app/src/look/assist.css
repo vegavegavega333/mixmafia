@@ -1,0 +1,5 @@
+/* ausilio al set: riquadro sulle onde, solo da leggere */
+.asshud{font-size:13px;pointer-events:none;max-width:calc(100% - 90px)}
+.asshud .mh-dir,.asshud .mh-phase{flex:none;white-space:nowrap}.asshud span:empty{display:none}
+.asshud .mh-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.phone:not([data-ph=mix]) .asshud{display:none}
