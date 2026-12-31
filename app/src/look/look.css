@@ -263,7 +263,7 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
 .crumbs .wait{color:var(--text)}.crumbs .wait[hidden]{display:none}
 .panel .bar input[type=search]{text-overflow:ellipsis}
 @container (max-width:1000px){.lg{display:none}}
-@container (max-width:800px){.rowact{right:300px;gap:2px}#lib th:nth-child(3){width:28%!important}#lib th:nth-child(6){width:82px!important}}
+@container (max-width:800px){.rowact{right:calc(300px + var(--qw));gap:2px}#lib th:nth-child(3){width:28%!important}#lib th:nth-child(6){width:82px!important}}
 /* la tabella ha colonne fisse: niente scorrimento di lato, durata sempre intera, e i tasti della riga compaiono al passaggio sopra l'artista, mai sopra BPM e tonalità */
 #lib table{table-layout:fixed}
 #lib td{max-width:none}
@@ -271,7 +271,7 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
 #lib td.num:nth-child(7){padding-right:14px}
 #libBody td.act{position:sticky;right:0;width:0;padding:0;overflow:visible}
 #libBody tr.trk td.act{display:table-cell}
-.rowact{position:absolute;right:322px;top:0;bottom:0;display:flex;align-items:center;gap:4px;padding:0 10px 0 34px;background:linear-gradient(90deg,transparent,#191b20 30px);opacity:0;pointer-events:none;transition:opacity .16s}
+.rowact{position:absolute;right:calc(322px + var(--qw));top:0;bottom:0;display:flex;align-items:center;gap:4px;padding:0 10px 0 34px;background:linear-gradient(90deg,transparent,#191b20 30px);opacity:0;pointer-events:none;transition:opacity .16s}
 #libBody tr.trk:hover .rowact,.rowact:focus-within{opacity:1;pointer-events:auto}
 #libBody tr.trk .rowact button{opacity:1;height:24px;min-width:26px;padding:0 7px;display:grid;place-items:center;font-size:12.5px}.rowact svg{width:16px;height:16px;pointer-events:none}
 @media (hover:none){#libBody tr.trk.sel .rowact{opacity:1;pointer-events:auto}}
@@ -372,7 +372,7 @@ header #quantize{padding:0;width:38px;justify-content:center}header #quantize sp
   body:not(.browse) .mixer{padding-left:10px;padding-right:10px}.ch{gap:6px}.ch .knobs{column-gap:3px}
   .bottom{grid-template-columns:180px minmax(0,1fr) 290px}
   #lib th:nth-child(6),#libBody tr.trk td:nth-child(6){display:none}
-  .rowact{right:212px}
+  .rowact{right:calc(212px + var(--qw))}
 }
 .deck .rollcar .hsel,.deck .loopcar .hsel{align-items:baseline;line-height:28px}
 
