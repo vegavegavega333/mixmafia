@@ -17,7 +17,7 @@ const Styles = {
   async read() {
     try { const d = await DB.get('meta', '__styles'), c = this.stored(d); if (c.id) this.id = c.id; this.look = c.look; this.mix = c.mix; this.list = this.merge(c.list, this.list); } catch (e) { }
     // l'aspetto si decide una volta sola. Chi ha già una Soul cresciuta tiene quello che conosce (0), gli altri ne ricevono uno a sorte
-    if (this.look == null) { await Votes.ready; this.look = Taste.n >= 30 ? 0 : 1 + Math.floor(Math.random() * Look.N); DB.put('meta', '__styles', this.data()); }
+    if (this.look == null) { await Votes.ready; const was = Look.ok(+(localStorage.getItem('mmLook') || -1)); this.look = was ?? (Taste.n >= 30 ? 0 : 1 + Math.floor(Math.random() * Look.N)); try { localStorage.setItem('mmLook', this.look); } catch (e) { } } // nel database ci va col primo salvataggio
     const k = localStorage.getItem(this.K); if (k) this[SetMemory.on ? 'cur' : 'held'] = this.list.find((x) => this.key(x) === k) || null;
     this.shrink(); this.changed();
   },
