@@ -4,7 +4,8 @@
 // e le costole lunghe come un'onda audio. La camera la muove solo chi guarda: trascina = gira, rotella, pad o due dita = entra dove punta, tasto destro = sposta.
 // Punti e linee li disegna la scheda video (WebGL); dove manca si disegna lo stesso corpo, più rado, su un canvas normale.
 const Soul3 = {
-  WAVE: 2600, FOV: 3.17, MIN: 0.3, N: 12, // FOV = 1/tan(17,5°); N: numeri per vertice (x y z, r g b, u = posto lungo il filamento, fase, zona, forza, livello, misura)
+  WAVE: [4300, 3700], // quanto dura spegnersi, accendersi
+  FOV: 3.17, MIN: 0.3, N: 12, // FOV = 1/tan(17,5°); N: numeri per vertice (x y z, r g b, u = posto lungo il filamento, fase, zona, forza, livello, misura)
   spine: (w) => [0.36 + 0.15 * Math.sin(w * 4.4) - 0.06 * w, 0.5 + 2.35 * w, 0],
   // il corpo: linee L e punti D, più i nodi con la loro posizione p. hubs: [{ z: zona, n: 0…1, kids: [{ n, kids: [{ n }] }] }]
   body(P, hubs) {
@@ -48,17 +49,24 @@ const Soul3 = {
     Soul.NODE.forEach((w) => { const s = S(w); dot(s, tint, 0.6, 38, 10 + w); dot(s, WH, 0.9, 11, 10 + w); });
     return { L: new Float32Array(L), D: new Float32Array(D), core };
   },
-  VS: `attribute vec3 p,c;attribute vec4 a;attribute vec2 b;uniform vec4 r,q;uniform vec3 t;uniform vec4 s;uniform vec3 f;uniform float m;uniform vec3 v;uniform vec2 j;varying vec4 k;
+  // g = 0: il corpo. g = 1: l'anima, lo stesso corpo disegnato una seconda volta solo durante l'onda: spegnendo si stacca, si allunga, gira e se ne va verso
+  // l'alto; accendendo arriva da fuori, si chiude sul corpo e poi si lancia oltre, mentre i filamenti rimbalzano e si assestano
+  VS: `attribute vec3 p,c;attribute vec4 a;attribute vec2 b;uniform vec4 r,q;uniform vec3 t;uniform vec4 s;uniform vec3 f;uniform float m;uniform vec3 v;uniform vec2 j;uniform float g;uniform vec4 u;varying vec4 k;
 float lit(float o){return o<-1.?1.:o<9.?(abs(a.z-o)<.5?1.35:.2):(a.z>=10.?.22+1.5*exp(-pow((a.z-o)/.07,2.)):.2);}
 void main(){vec3 o=p;
-float P=a.z>=10.?clamp((3.35-p.y)/2.9,0.,1.)*.5:.5+.5*clamp(length(p-vec3(.33,.36,0.))*.5+a.x*.1,0.,1.),h=P-v.x,L=mix(v.y,v.z,smoothstep(-.025,.025,h)),C=v.x>1.5?0.:exp(-h*h/.0011),A=1.;
+float P=a.z>=10.?clamp((3.35-p.y)/2.9,0.,1.)*.5:.5+.5*clamp(length(p-vec3(.33,.36,0.))*.5+a.x*.1,0.,1.),h=P-v.x,L=mix(v.y,v.z,smoothstep(-.025,.025,h)),wv=step(v.x,1.94),on=step(.5,v.y),C=wv*exp(-h*h/mix(.0016,.003,on)),A=1.;
 if(a.z>10.98)o.x+=sin(s.x*1.3+a.y*3.+a.x*6.)*.03*a.x*L;o.xz*=1.+C*.05;o.y-=C*.03;
 if(m>.5&&b.y<4.&&fract(a.y*7.)>.55){if(v.y<v.z||v.y<.5){float R=clamp(-h*3.2,0.,1.);o.y-=R*R*1.1;o.x+=sin(a.y*40.+R*5.)*.16*R;A=1.-R;L=max(L,.8*(1.-R));}else{float R=clamp(1.-(-h*4.),0.,1.);o.y+=R*.45;o.x+=sin(a.y*40.+R*5.)*.12*R;A=1.-R;}}
-o-=t;float x=o.x*r.x+o.z*r.y,z=o.z*r.x-o.x*r.y,y=o.y*r.z-z*r.w;z=z*r.z+o.y*r.w;float d=q.x-z;gl_Position=vec4(x*q.y/q.z,-y*q.y,0.,d);
+if(wv>.5){float T=max(-h,0.),H=max(h,0.),w=(p.y-.5)/2.35,br=1.-step(10.,a.z);vec3 q=br>.5?p:vec3(p.x-.36-.15*sin(w*4.4)+.06*w,0.,p.z);float I=br*g*a.x*3.5,R=length(q),tp=br>.5?.35+.65*a.x:smoothstep(.05,.45,R);vec3 N=q/max(R,.001),W=vec3(sin(p.y*4.+s.x*2.6+a.y*5.+I),sin(p.x*4.5-s.x*2.+a.y*7.-I),sin(p.z*4.5+s.x*2.3+a.y*9.+I));
+if(g<.5){float E=smoothstep(0.,.05,T)*exp(-T*5.5)*tp;if(on>.5)o+=N*.3*E*cos(T*17.)+W*.06*E;else{o+=N*.12*E+W*.08*E;o.y-=.16*E;}}
+else{float K=on>.5?H:T,F=fract(a.y*13.),Z=smoothstep(.6,1.,F)*(br>.5?1.:smoothstep(.3,.5,R)),J=1.-smoothstep(1.4,1.85,v.x),O=br>.5&&m<.5?a.x*a.x:1.;if(on<.5){o+=N*K*(.25+.95*tp*F+3.3*Z*O)+W*K*(.42+1.3*Z*O);o.y-=K*K*(1.3+1.4*F)*(1.-.75*Z);A=smoothstep(0.,.035,T)*exp(-T*mix(3.6,2.,Z))*J;}
+else if(h>0.){o+=N*K*(1.5*(.4+F)+3.6*Z*O)+W*K*(.6+Z);o.y+=K*.9;A=1.-smoothstep(0.,.4+.2*Z,H);A*=A*.6;}else{K=1.-exp(-T*mix(4.5,2.6,Z));o+=N*K*((.15+.6*F)*tp+2.2*Z*O)+W*K*(.16+.5*Z);A=exp(-T*mix(6.,2.8,Z))*J;}
+float Y=K*(on>.5?-1.4:1.9)*(1.-.6*step(0.,-h)*on)*(1.+Z*O),cx=br>.5?0.:p.x-q.x,X=o.x-cx;o.x=cx+X*cos(Y)-o.z*sin(Y);o.z=X*sin(Y)+o.z*cos(Y);}}
+o-=t;float x=o.x*r.x+o.z*r.y,z=o.z*r.x-o.x*r.y,y=o.y*r.z-z*r.w;z=z*r.z+o.y*r.w;float d=q.x-z;gl_Position=vec4(x*q.y/q.z*u.x+u.z*d,-y*q.y*u.y+u.w*d,0.,d);
 float l=1.;if(b.x<.5)l=mix(.3,1.,smoothstep(.45,1.7,q.x))*(m<.5?mix(1.,a.z<9.?.78:1.7,smoothstep(1.8,5.5,q.x)):b.y>4.?mix(1.,.8,smoothstep(1.8,5.5,q.x)):mix(1.,1.7,smoothstep(1.8,5.5,q.x)));else if(b.x<1.5)l=1.35*mix(.12,1.,1.-smoothstep(1.5,2.9,q.x))*mix(.45,1.,smoothstep(.35,.8,q.x));else l=1.6*(1.-smoothstep(.75,1.35,q.x));
 float e=(a.x-(fract(s.x*.1+a.y)*3.6-.4))/.1;e=exp(-e*e)*L;float n=m<.5?a.w*(1.+e*3.4):a.w*(.62+.38*L*sin(s.x*(1.+a.y)+a.y*40.)+e*.8);if(a.z>=0.&&a.z<9.&&m>.5&&b.y<4.)n*=.6+.6*L*pow(sin(s.x*(1.1+a.z*.23)-p.x*4.2+p.y*2.6+a.z*1.7),2.);
 n*=mix(lit(j.x),lit(s.y),j.y);
-n*=smoothstep(.04,.3,d/q.x)*mix(1.,.38,clamp((d-q.x)/1.7,0.,1.))*l*(1.+s.z*.4*L)*s.w;n*=A*(mix(b.y>4.?.22:m<.5&&a.z<9.?.2:.55,1.,L)+C*3.);vec3 G=vec3(dot(c,vec3(.3,.45,.25)))*.4+vec3(.2,.21,.25);k=vec4(mix(mix(G,mix(c,vec3(1.),e*.5),L),vec3(.82,.95,1.),C*.75),n);float w=b.y*q.w;gl_PointSize=clamp(b.y>4.?w*(b.x<.5?mix(.55,1.,clamp(q.x/f.x,0.,1.))*f.y:1.):w*clamp(q.x/d,.6,2.4),1.,220.);}`,
+n*=smoothstep(.04,.3,d/q.x)*mix(1.,.38,clamp((d-q.x)/1.7,0.,1.))*l*(1.+s.z*.4*L)*s.w;if(g>.5)n*=A*(b.y>4.?.35:1.3+(m<.5&&a.z<9.?.5:1.6)*smoothstep(.6,1.,fract(a.y*13.)));else n*=A*(mix(b.y>4.?.22:m<.5&&a.z<9.?.2:.55,1.,L)+C*3.);if(g>.5)L=1.;vec3 G=vec3(dot(c,vec3(.3,.45,.25)))*.4+vec3(.2,.21,.25);k=vec4(mix(mix(G,mix(c,vec3(1.),e*.5),L),vec3(.82,.95,1.),C*.75),n);float w=b.y*q.w;gl_PointSize=clamp(b.y>4.?w*(b.x<.5?mix(.55,1.,clamp(q.x/f.x,0.,1.))*f.y:1.):w*clamp(q.x/d,.6,2.4),1.,220.);}`,
   FS: `precision mediump float;varying vec4 k;uniform highp float m;void main(){float a=k.a;if(m>.5){float d=length(gl_PointCoord-.5)*2.;a*=(1.-smoothstep(0.,1.,d))*(1.-.6*min(d,1.));}a=clamp(a,0.,1.);gl_FragColor=vec4(k.rgb*a,a);}`,
 
   // vita di una vista: open(canvas, scheda, …) torna i comandi per la camera; each(vista) a ogni fotogramma, per le etichette
@@ -66,13 +74,15 @@ n*=smoothstep(.04,.3,d/q.x)*mix(1.,.38,clamp((d-q.x)/1.7,0.,1.))*l*(1.+s.z*.4*L)
     const P = Soul.from(c, rays, { open: true }), B = this.body(P, hubs), me = this, still = Soul.still, W = { P, hubs, core: B.core, focus: -2, D0: 6, home: [0.12, 1, 0], alive: true, turned: false, k: life ? 1 : 0, v: life ? [2, 1, 0] : [2, 0, 1], wv: 0 };
     // l'onda: parte dai filamenti in fondo alla spina, sale vertebra per vertebra e finisce nel cervello. Da spenta il corpo resta grigio e fermo.
     // v = dov'è l'onda, vita sotto, vita sopra; k = quanta vita c'è adesso, 0…1
-    W.wave = (on) => { W.v = on ? [2, 1, 0] : [2, 0, 1]; if (still) W.k = on ? 1 : 0; else { W.wv = performance.now(); W.v[0] = -0.06; } go(); };
-    const wave = (now) => { if (!W.wv) return; const x = clamp((now - W.wv) / me.WAVE, 0, 1), on = W.v[1] === 1; W.v[0] = x < 1 ? -0.06 + x * 1.42 : 2; W.k = on ? x : 1 - x; if (x === 1) W.wv = 0; };
+    W.wave = (on) => { W.v = on ? [2, 1, 0] : [2, 0, 1]; if (still) W.k = on ? 1 : 0; else { W.wv = performance.now(); W.v[0] = -0.06; wide(true); } go(); };
+    // durante l'onda la tela è grande quanto la finestra: l'anima esce dal riquadro e passa sopra tutta l'app. U.u = dove sta il riquadro nella finestra
+    let full = [1, 1, 0, 0], room = [0, 0, 1, 1]; const wide = (on) => { if (!gl) return; const r = on && cv.parentNode.getBoundingClientRect(), a = on ? innerWidth : w, b = on ? innerHeight : h; cv.classList.toggle('wide', !!on); full = on ? [w / a, h / b, (r.left + w / 2) / a * 2 - 1, 1 - (r.top + h / 2) / b * 2] : [1, 1, 0, 0]; k = Math.min(1.5, devicePixelRatio || 1); cv.width = Math.round(a * k); cv.height = Math.round(b * k); if (on) room = [r.left, b - r.top - h, w, h].map((x) => Math.round(x * k)); };
+    const wave = (now) => { if (!W.wv) return; const on = W.v[1] === 1, x = clamp((now - W.wv) / me.WAVE[+on], 0, 1); W.v[0] = x < 1 ? -0.06 + 2 * x ** (on ? 1.3 : 1.15) : 2; const q = clamp(W.v[0], 0, 1); W.k = on ? q : 1 - q; W.out = x < 1 ? Math.sin(Math.PI * x ** 0.8) ** 1.5 : 0; if (x === 1) { W.wv = 0; wide(false); } };
     const cam = (W.cam = { yaw: 0.42, pitch: 0.1, D: 6, t: [0.12, 1, 0] }), to = (W.to = { yaw: 0.42, pitch: 0.1, D: 6, t: [0.12, 1, 0] }); let raf = 0, last = 0, prev = 0, spin = [0, 0], fade = [-2, -2, 1], w = 1, h = 1, k = 1, gl = null, G = null, prog = null, U = null, VB = null;
     const init = () => {
       gl = cv.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'low-power' }); if (!gl) return false;
       const sh = (ty, s) => { const x = gl.createShader(ty); gl.shaderSource(x, s); gl.compileShader(x); return x; }; prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, me.VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, me.FS)); ['p', 'c', 'a', 'b'].forEach((n, i) => gl.bindAttribLocation(prog, i, n)); gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn('soul', gl.getProgramInfoLog(prog)); return false; }
-      gl.useProgram(prog); U = {}; for (const n of 'rqtsfmvj') U[n] = gl.getUniformLocation(prog, n); VB = [B.L, B.D].map((x) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, x, gl.STATIC_DRAW); return b; }); for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
+      gl.useProgram(prog); U = {}; for (const n of 'rqtsfmvjgu') U[n] = gl.getUniformLocation(prog, n); VB = [B.L, B.D].map((x) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, x, gl.STATIC_DRAW); return b; }); for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR); gl.clearColor(0, 0, 0, 0); return true; // le luci si sommano senza bruciare in bianco
     };
     if (!init()) { gl = null; G = cv.getContext('2d'); if (!G) { const n = cv.cloneNode(); cv.replaceWith(n); cv = n; G = cv.getContext('2d'); } } W.gpu = !!gl; W.cv = cv;
@@ -97,8 +107,8 @@ n*=smoothstep(.04,.3,d/q.x)*mix(1.,.38,clamp((d-q.x)/1.7,0.,1.))*l*(1.+s.z*.4*L)
     };
     const paint = (now) => {
       const T = still ? 3 : now / 1000 * P.slow, beat = still ? 0 : W.beat || 0; if (!gl) { if (G) paint2d(); return; }
-      gl.viewport(0, 0, cv.width, cv.height); gl.clear(gl.COLOR_BUFFER_BIT); gl.uniform4f(U.r, Math.cos(cam.yaw), Math.sin(cam.yaw), Math.cos(cam.pitch), Math.sin(cam.pitch)); gl.uniform4f(U.q, cam.D, me.FOV, w / h, k); gl.uniform3f(U.t, ...cam.t); gl.uniform4f(U.s, T, W.focus, beat, W.lum || 1); gl.uniform3f(U.f, W.D0, Math.min(1, h / 640), 0); gl.uniform3f(U.v, ...W.v); gl.uniform2f(U.j, fade[0], fade[2]);
-      for (const i of [0, 1]) { gl.bindBuffer(gl.ARRAY_BUFFER, VB[i]); const s = me.N * 4; gl.vertexAttribPointer(0, 3, gl.FLOAT, false, s, 0); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, s, 12); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, s, 24); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, s, 40); gl.uniform1f(U.m, i); gl.drawArrays(i ? gl.POINTS : gl.LINES, 0, (i ? B.D : B.L).length / me.N); }
+      gl.viewport(0, 0, cv.width, cv.height); gl.disable(gl.SCISSOR_TEST); gl.clear(gl.COLOR_BUFFER_BIT); gl.uniform4f(U.r, Math.cos(cam.yaw), Math.sin(cam.yaw), Math.cos(cam.pitch), Math.sin(cam.pitch)); gl.uniform4f(U.q, cam.D, me.FOV, w / h, k); gl.uniform3f(U.t, ...cam.t); gl.uniform4f(U.s, T, W.focus, beat, W.lum || 1); gl.uniform3f(U.f, W.D0, Math.min(1, h / 640), 0); gl.uniform3f(U.v, ...W.v); gl.uniform2f(U.j, fade[0], fade[2]); gl.uniform4f(U.u, ...full);
+      for (const g of W.wv ? [0, 1] : [0]) for (const i of [0, 1]) { gl.uniform1f(U.g, g); if (W.wv && !g) { gl.enable(gl.SCISSOR_TEST); gl.scissor(...room); } else gl.disable(gl.SCISSOR_TEST); gl.bindBuffer(gl.ARRAY_BUFFER, VB[i]); const s = me.N * 4; gl.vertexAttribPointer(0, 3, gl.FLOAT, false, s, 0); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, s, 12); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, s, 24); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, s, 40); gl.uniform1f(U.m, i); gl.drawArrays(i ? gl.POINTS : gl.LINES, 0, (i ? B.D : B.L).length / me.N); }
     };
     // un fotogramma: mentre la si muove a pieno ritmo, da ferma 30 al secondo (gli impulsi corrono, la camera no)
     const frame = (now) => {
@@ -106,9 +116,9 @@ n*=smoothstep(.04,.3,d/q.x)*mix(1.,.38,clamp((d-q.x)/1.7,0.,1.))*l*(1.+s.z*.4*L)
       // da un punto all'altro la luce passa morbida: fade = [da dove, verso dove, quanto manca all'arrivo 0…1]
       if (W.focus !== fade[1]) fade = [fade[2] < 0.5 && W.focus !== fade[0] ? fade[0] : fade[1], W.focus, W.focus === fade[0] ? 1 - fade[2] : 0]; const soft = fade[2] < 1; fade[2] = still ? 1 : Math.min(1, fade[2] + dt / 200); if (!W.hold && (spin[0] || spin[1])) { to.yaw += spin[0] * dt; to.pitch += spin[1] * dt; const f = Math.exp(-dt / 260); spin = spin.map((x) => (Math.abs(x * f) < 2e-5 ? 0 : x * f)); limit(); }
       const e = still ? 1 : 1 - Math.exp(-dt / 70); let mv = 0; for (const n of ['yaw', 'pitch', 'D']) { const d = (to[n] - cam[n]) * e; cam[n] += d; mv += Math.abs(d); } for (let i = 0; i < 3; i++) { const d = (to.t[i] - cam.t[i]) * e; cam.t[i] += d; mv += Math.abs(d); } W.moving = mv > 1e-4 || !!spin[0];
-      if (W.moving || soft || now - prev > (gl ? 31 : 90) || calm) { prev = now; if (!still) try { const b = Soul.pulse(now); W.beat = Soul.live ? (1 - b) ** 3 : 0; } catch (x) { W.beat = 0; } paint(now); if (each) each(W); } if (!calm || W.moving || fade[2] < 1) raf = requestAnimationFrame(frame);
+      if (W.moving || soft || W.wv || now - prev > (gl ? 31 : 90) || calm) { prev = now; if (!still) try { const b = Soul.pulse(now); W.beat = Soul.live ? (1 - b) ** 3 : 0; } catch (x) { W.beat = 0; } paint(now); if (each) each(W); } if (!calm || W.moving || fade[2] < 1) raf = requestAnimationFrame(frame);
     }, go = (W.go = () => { if (!raf && W.alive) { if (still) last = 0; raf = requestAnimationFrame(frame); } });
-    W.size = (a, b) => { const was = W.D0; w = a; h = b; k = Math.min(gl ? 1.5 : 1, devicePixelRatio || 1); cv.width = Math.round(a * k); cv.height = Math.round(b * k); const low = b < 480, half = low ? 1.24 : 2.12; W.home = low ? [0.05, 0.12, 0] : [0.12, 0.98, 0]; W.D0 = half * me.FOV * Math.max(1, 1.15 / (a / b) * (low ? 1 : 0.62)); if (!W.turned) W.reset(true); else to.D *= W.D0 / was; go(); };
+    W.size = (a, b) => { const was = W.D0; w = a; h = b; k = Math.min(gl ? 1.5 : 1, devicePixelRatio || 1); cv.width = Math.round(a * k); cv.height = Math.round(b * k); const low = b < 480, half = low ? 1.24 : 2.12; W.home = low ? [0.05, 0.12, 0] : [0.12, 0.98, 0]; W.D0 = half * me.FOV * Math.max(1, 1.15 / (a / b) * (low ? 1 : 0.62)); if (W.wv) wide(true); if (!W.turned) W.reset(true); else to.D *= W.D0 / was; go(); };
     W.reset = (now) => { spin = [0, 0]; W.turned = false; Object.assign(to, { yaw: 0.42, pitch: 0.1, D: W.D0, t: [...W.home] }); cam.yaw = Math.atan2(Math.sin(cam.yaw), Math.cos(cam.yaw)); if (now) Object.assign(cam, to, { t: [...to.t] }); go(); };
     W.turn = (dx, dy) => { W.turned = true; const s = 3.4 / Math.min(w, h); to.yaw += dx * s; to.pitch -= dy * s; W.hand = [dx * s, -dy * s]; limit(); go(); };
     W.fling = (ms) => { spin = ms < 60 && W.hand ? W.hand.map((x) => clamp(x / 16, -0.004, 0.004)) : [0, 0]; W.hand = null; go(); }; W.stop = () => { spin = [0, 0]; };
