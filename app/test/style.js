@@ -15,7 +15,7 @@ const { chromium } = require('playwright'), path = require('path'), fs = require
   });
   ok(await E(() => { vote(CUT); localStorage.setItem('mmProfile', JSON.stringify(Object.assign(JSON.parse(localStorage.mmProfile || '{}'), { name: '' }))); return S.mine() === null && S.need() === 'name'; }), 'senza nome da DJ non parte');
   const card = await E(async () => { localStorage.setItem('mmProfile', JSON.stringify(Object.assign(JSON.parse(localStorage.mmProfile), { name: 'Franz <b>' }))); document.dispatchEvent(new Event('mm:me')); await S.shrink(); await new Promise((r) => setTimeout(r, 200)); return S.mine(); });
-  const s = JSON.stringify(card); ok(card.name === 'Automix Soul by Franz <b>' && s.length < 12000 && card.photo.length > 500, 'nome, foto, sotto i 12 KB', s.length); ok(!/SEGRETO|NASCOSTO|\.mp3/.test(s) && Object.keys(card).join() === 'v,id,name,by,photo,at,n,w,len,hand,air,soul', 'nessun titolo e nessun file dentro la scheda');
+  const s = JSON.stringify(card); ok(card.name === 'Automix Soul by Franz <b>' && s.length < 12000 && card.photo.length > 500, 'nome, foto, sotto i 12 KB', s.length); ok(!/SEGRETO|NASCOSTO|\.mp3/.test(s) && Object.keys(card).join() === 'v,id,name,by,photo,at,look,n,w,len,hand,air,soul', 'nessun titolo e nessun file dentro la scheda');
 
   // --- roba che arriva da fuori ---
   const evil = await E((c) => { const V2 = (o) => S.valid(Object.assign({}, c, o)), x = V2({ photo: 'javascript:alert(1)', w: { slam: { 'near|trap': [1e9, -5], '__proto__': [1, 1], 'x"><img': [3, 3] }, brutto: { 'near|trap': [5, 0] } }, len: 7, air: 1e9, hand: { inn: 'a', out: NaN, bass: 4 }, extra: '<script>', by: '\u202e' + 'x'.repeat(200) });

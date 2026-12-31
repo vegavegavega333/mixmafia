@@ -126,7 +126,7 @@ const Backup = {
     const hs = put.get('__history'); if (hs) { for (const s of hs) for (const it of s.items) { if (it.key) it.key = to(it.key); if (it.sw && it.sw.a) it.sw.a = to(it.sw.a); } const m = new Map(hs.map((s) => [s.id, s])); for (const s of SetHistory.data) { const o = m.get(s.id); if (!o || o.items.length <= s.items.length) m.set(s.id, s); } put.set('__history', [...m.values()].sort((x, y) => x.start - y.start)); }
     const vo = put.get('__votes'); if (vo) { const m = new Map(vo.map((r) => [r[0] + '\n' + r[1], r])); for (const r of await DB.get('meta', '__votes') || []) { const k = r[0] + '\n' + r[1], o = m.get(k); if (!o || (o[2].at || 0) < (r[2].at || 0)) m.set(k, r); } put.set('__votes', [...m.values()]); }
     const pr = put.get('__pairs'); if (pr) put.set('__pairs', Pairs.merge(pr, Pairs.list)); // lo stesso per i mix ricordati
-    const sy = put.get('__styles'); if (sy) put.set('__styles', { id: sy.id || Styles.id, list: Styles.merge(sy.list, Styles.list) }); // e per gli Automix ricevuti
+    const sy = put.get('__styles'); if (sy) put.set('__styles', { id: sy.id || Styles.id, list: Styles.merge(sy.list, Styles.list), look: sy.look ?? Styles.look, mix: { ...Styles.mix, ...sy.mix } }); // e per gli Automix ricevuti
     const ln = put.get('__learn'); if (ln && Learn.data) put.set('__learn', Learn.merge(ln, Learn.data)); // e per quello che ha imparato la Soul
     if (c.img) put.set('__bgimg', c.img);
     if (c.ls.mmFxSong) { const o = JSON.parse(c.ls.mmFxSong) || {}, n = {}; for (const k in o) n[to(k)] = o[k]; c.ls.mmFxSong = JSON.stringify(n); }
