@@ -28,8 +28,8 @@ const MIDI_GUIDE = [
   ['trim', 'Gira il gain (trim) da un estremo all\'altro'], ['hi', 'Gira gli alti da un estremo all\'altro'], ['mid', 'Gira i medi da un estremo all\'altro'], ['low', 'Gira i bassi da un estremo all\'altro'], ['filter', 'Gira il filtro da un estremo all\'altro'],
   ['hot1', 'Premi il pad 1 (hot cue)'], ['hot2', 'Premi il pad 2'], ['hot3', 'Premi il pad 3'], ['hot4', 'Premi il pad 4'], ['loop', 'Premi il tasto del loop'], ['load', 'Premi il tasto che carica il brano'], ['pfl', 'Premi il tasto della cuffia, vicino al volume del canale']
 ];
-// pad a 8: cosa fanno dipende dal tasto sopra (HOT CUE, LOOP, ROLL). Il valore è il colore: due bit a testa per rosso, verde e blu
-const MIDI_PADS = { cue: 56, loop: 12, roll: 35 };
+// pad a 8: cosa fanno dipende dal tasto sopra (HOT CUE, LOOP, ROLL, SLICER = suoni di kit.js). Il valore è il colore: due bit a testa per rosso, verde e blu
+const MIDI_PADS = { cue: 56, loop: 12, roll: 35, snd: 51 };
 // Denon DJ Prime 2 in modalità computer. Numeri presi dalle assegnazioni della console (JC16) in Engine OS; le stesse tabelle
 // di Prime 4 e Prime GO coincidono con le mappature provate su quelle console. Da confermare sulla Prime 2 vera.
 // Quinto elemento: hi = numero del primo byte (qui il secondo non è +32), on/off = valori delle luci (1 = fioca).
@@ -42,7 +42,7 @@ const MIDI_PRIME2 = (() => {
       [n, 33, 'touch', d], [c, 0x4D, 'jog', d, { seq: 1000 }], [c, 0x1F, 'rate', d, { fine: true }], [c, 0x4B, 'rateLsb', d, { hi: 0x1F }],
       [xc, 3, 'trim', d], [xc, 4, 'hi', d], [xc, 6, 'mid', d], [xc, 8, 'low', d], [xc, 11, 'filter', d], [xc, 14, 'fader', d], [xn, 13, 'pfl', d, dim],
       [fn, 6, 'fxon', d, dim], [fc, 33, 'fxsel', d], [fn, 7, 'fxok', d], [fc, 34, 'fxbeat', d], [fc, 4, 'fxamt', d, { any: true }]);
-    ['cue', 'loop', 'roll'].forEach((k, j) => m.push([n, 11 + j, 'pads', d, { mode: k, on: MIDI_PADS[k], off: 21 }]));
+    ['cue', 'loop', 'roll', 'snd'].forEach((k, j) => m.push([n, 11 + j, 'pads', d, { mode: k, on: MIDI_PADS[k], off: 21 }]));
     for (let k = 0; k < 8; k++) m.push([n, 15 + k, 'pad', d, { i: k }]);
   });
   // livelli dei canali: CC 10 sui canali del mixer, undici gradini con le soglie in dB scritte nelle assegnazioni della console
@@ -148,7 +148,7 @@ const Midi = {
       case 'fxon': return Hands.S[d.id].fx.on;
       case 'load': return !!d.buffer;
       case 'pads': return this.pad[this.ph(d)] === m.mode;
-      case 'pad': { const rl = d.remote ? Hands.S[d.id].rl : !!d._roll, k = this.pad[this.ph(d)], i = m.i, on = k === 'cue' ? d.hot[i] != null : k === 'loop' ? !!(d.loop && !rl && HAND_LOOPS[i] && d.loop.beats === HAND_LOOPS[i][0]) : !!(rl && HAND_ROLLS[i] && d.loop && d.loop.beats === HAND_ROLLS[i][0]);
+      case 'pad': if (this.pad[this.ph(d)] === 'snd') return Kit.light(m.i); { const rl = d.remote ? Hands.S[d.id].rl : !!d._roll, k = this.pad[this.ph(d)], i = m.i, on = k === 'cue' ? d.hot[i] != null : k === 'loop' ? !!(d.loop && !rl && HAND_LOOPS[i] && d.loop.beats === HAND_LOOPS[i][0]) : !!(rl && HAND_ROLLS[i] && d.loop && d.loop.beats === HAND_ROLLS[i][0]);
         const there = k === 'cue' ? i < 4 : k === 'loop' ? HAND_LOOPS[i] : HAND_ROLLS[i]; return on ? (k === 'cue' ? MIDI_PADS.cue : 63) : !there ? 0 : k === 'cue' ? 21 : MIDI_PADS[k]; }
       case 'play': return d.playing && !Hold.on && !d._midiCueHeld;
       case 'cue': return !!d.buffer && (d._midiCueHeld || (!d.playing && Math.abs(d.pausedPos - d.cue) < 0.02));
@@ -229,6 +229,7 @@ const Midi = {
   },
   release(a, d, o) {
     if (a === 'shift') { this.shift[this.ph(d)] = false; return; }
+    if (a === 'pad' && o && o.mode === 'snd') return Kit.hit(o.i, false);
     if (d.remote) return a === 'touch' ? Jam.touch(d, false) : Jam.far(d, a, false, o);
     if (a === 'touch') Hands.scratchEnd(d); else if (a === 'roll') Hands.roll(d, false); else if (a === 'fxon') Hands.fxUp(d);
     else if (a === 'censor') Hands.censor(d, false); else if (a === 'bendm' || a === 'bendp') this.bend(d, 0); else if (a === 'pad') this.padOff(d);
@@ -256,7 +257,7 @@ const Midi = {
     s.n++; if (v < s.lo) s.lo = v; if (v > s.hi) s.hi = v; if (s.first.length < 12) s.first.push(v); s.m = m;
     this._l = [info.name, type, st, no, v, m]; if (typeof ConsoleUI !== 'undefined') ConsoleUI.heard(info, type, st, no, v, m);
   },
-  what(m) { if (!m) return 'non assegnato'; const a = m.a.replace(/Lsb$/, ''), h = [...MIDI_ACTIONS, ...MIDI_GLOBAL, ...MIDI_PHONES].find(x => x[0] === a); return (a === 'pad' ? 'Pad ' + (m.i + 1) : a === 'pads' ? 'Pad: ' + { cue: 'hot cue', loop: 'loop', roll: 'roll' }[m.mode] : a === 'pfl' ? 'Ascolta in cuffia' : h ? h[1] : a) + (m.d ? ', deck ' + m.d : ''); },
+  what(m) { if (!m) return 'non assegnato'; const a = m.a.replace(/Lsb$/, ''), h = [...MIDI_ACTIONS, ...MIDI_GLOBAL, ...MIDI_PHONES].find(x => x[0] === a); return (a === 'pad' ? 'Pad ' + (m.i + 1) : a === 'pads' ? 'Pad: ' + { cue: 'hot cue', loop: 'loop', roll: 'roll', snd: 'suoni' }[m.mode] : a === 'pfl' ? 'Ascolta in cuffia' : h ? h[1] : a) + (m.d ? ', deck ' + m.d : ''); },
   get last() { if (!this._l) return ''; const [name, type, st, no, v, m] = this._l; return `${name}: ${type === 0xB0 ? 'CC' : type === 0xE0 ? 'Pitch bend' : 'Nota'} ${no} (canale ${(st & 0x0F) + 1}) = ${v} → ${this.what(m)}`; },
   report() {
     const L = ['MixMafia, comandi sentiti dalla console']; for (const i of this.inputs.values()) L.push(`Porta: ${i.name} | luci: ${i.out ? i.out.name : 'no'} | mappa: ${i.preset ? i.preset.name : 'nessuna'}${i.busy ? ' | OCCUPATA' : ''}`);
@@ -289,6 +290,7 @@ const Midi = {
     if (a === 'shift') { this.shift[P] = on; return; }
     if (a === 'browse') { const k = type === 0xB0 ? this.rels.get(info.name + '|' + st + '|' + no).last : on ? 1 : 0; if (k) this.browse(k); return; }
     if (enc ? !o.k : !on && !MIDI_HOLD.has(a)) return; // rotella ferma, o rilascio di un tasto (anche di quelli che mandano CC)
+    if (a === 'pad' && o.mode === 'snd') return Kit.hit(o.i, on, o.sh); // i suoni sono di tutta la console, non di un deck: anche in B2B escono da qui
     if (MIDI_DECK.has(a)) {
       if (!d.remote) return this.key(d, a, enc || on, o);
       if (a === 'skipb' && Guard.on && d.air) return toast(`${Jam.label(d)} è in onda: mettilo in pausa per tornare all'inizio`);
@@ -298,7 +300,7 @@ const Midi = {
     switch (a) {
       case 'pfl': if (d.remote) toast(`In cuffia senti solo i tuoi deck: quelli di ${Jam.mate} suonano dal suo PC`); else Phones.toggle(d.id, null, null, true); break;
       case 'fxok': FxPop.confirm(d); break;
-      case 'pads': if (!d.remote) this.padOff(d); this.pad[P] = m.mode; break;
+      case 'pads': if (!d.remote) this.padOff(d); this.pad[P] = m.mode; Kit.pads8(this.pad.A === 'snd' || this.pad.B === 'snd'); break;
       case 'vinyl': this.vinyl[P] = !this.vinyl[P]; if (!this.vinyl[P] && !d.remote) Hands.scratchEnd(d); toast(this.vinyl[P] ? `Deck ${P}: il tocco del piatto fa lo scratch` : `Deck ${P}: il piatto spinge soltanto`); break;
       case 'loadfree': this.loadFree(); break;
       case 'listprev': this.list(-1); break;

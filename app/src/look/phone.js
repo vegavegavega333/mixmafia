@@ -53,7 +53,7 @@ const Phone = {
     // tre gruppi, dal più usato: dove vai, cosa accendi, il resto. Storico sta in Libreria; backup, account e aiuto in Impostazioni
     const G = [['go', [['mix', 'Suona', S('mix')], ['lib', 'Libreria', S('lib')], ['auto', 'Automix', S('auto')], ['friends', 'Amici', S('friends')]]],
       ['on', [['hp', 'Cuffia', Phones.ICON], ['quant', 'Quantize', own('#quantize svg')], ['rec', 'Registra', S('rec')]]],
-      ['etc', [['mashup', 'Brano', tab('mashup')], ['fx', 'Switch', tab('fx')], ['requests', 'Richieste', tab('requests')], ['connect', 'Collega', tab('connect')]]]];
+      ['etc', [['suoni', 'Suoni', tab('suoni')], ['mashup', 'Brano', tab('mashup')], ['fx', 'Switch', tab('fx')], ['requests', 'Richieste', tab('requests')], ['connect', 'Collega', tab('connect')]]]];
     const b = this.btn = document.createElement('button'); b.id = 'phMenu'; b.innerHTML = this.svg('menu') + '<i></i>'; b.setAttribute('aria-controls', 'phNav'); b.onclick = () => this.open(!this.shown);
     const n = this.nav = document.createElement('nav'); n.id = 'phNav'; n.setAttribute('aria-label', 'Menu'); n.inert = true;
     n.innerHTML = `<div class="ph-top"></div>${G.map(([g, l]) => `<div class="ph-g ${g}">${l.map(([k, t, i]) => `<button data-v="${k}" title="${t}"><i>${i}</i><span>${t}</span></button>`).join('')}</div>`).join('')}`;
