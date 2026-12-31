@@ -7,13 +7,13 @@ const Taste = {
   _t: null, _k: '', _id: null, _n: -1, LIKED: 2.5, // LIKED: almeno due cuori nella stessa situazione
   get on() { return SetMemory.on; },
   // di ogni voto resta la situazione: distanza di BPM e genere di chi usciva. I pollici giù dati prima di segnarla la prendono dallo storico
-  feat(how) { return how && typeof how.diff === 'number' ? { d: +how.diff.toFixed(3), g: how.g || null } : null; },
+  feat(how) { return how && typeof how.diff === 'number' ? { d: +how.diff.toFixed(3), g: how.g || (how.genre === 'trap' || how.genre === 'club' ? how.genre : null) } : null; }, // i primi voti non segnavano il genere: trap e house si leggono dal piano
   list() {
     const k = Votes.rev + '|' + SetHistory.data.length + '|' + VoteSync.user(); if (this._t && this._k === k) return this._t;
     const L = []; let H = null;
     for (const [a, m] of Votes.from) for (const [b, r] of m) if (VoteSync.mine(r)) for (const st of Object.keys(r.s)) {
       if (!fxById(st)) continue; // set vecchi, senza tipo
-      let f = r.f && r.f[st]; if (!f) { f = this.feat(r.how && r.how.style === st ? r.how : (H = H || VoteSync.past().H).get([a, b, st].join('\n'))); if (f) (r.f = r.f || {})[st] = f; }
+      let f = r.f && r.f[st]; if (!f) { f = this.feat(r.how && r.how.style === st ? r.how : (H = H || VoteSync.past().H).get([a, b, st].join('\n'))); if (f) (r.f = r.f || {})[st] = f; } else if (!f.g && r.how && r.how.style === st) f = r.f[st] = this.feat(r.how) || f;
       L.push({ st, v: r.s[st], b: f ? SetMemory.bucket(f.d) : null, g: f && f.g, a });
     }
     this._k = k; return (this._t = L);

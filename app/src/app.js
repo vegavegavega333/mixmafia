@@ -2525,13 +2525,27 @@ const Automix = {
       else if ((b >= 120 && b < 160) || (b >= 60 && b < 80)) a._genre = 'trap';
       else a._genre = 'open';
     }
-    return ((a._genre === 'rap' || a._genre === 'reggaeton') && t && this.tagGenre(t)) || a._genre;
+    return ((a._genre === 'rap' || a._genre === 'reggaeton') && t && (this.tagGenre(t) || this.artistGenre(t))) || a._genre;
   },
   // 'reggaeton', 'rap' o '' se il file non lo dice, o li dice tutti e due
   tagGenre(t) {
     if (!t.genre) return ''; const L = Smart.of(t).map((x) => x[0]);
     const r = L.some((x) => /reg+aeton|dembow|perreo|latin|urbano|dancehall|moombahton/.test(x)), h = L.some((x) => /rap|hiphop|trap|drill|grime|rnb|^rb$/.test(x) && !/latin|urbano/.test(x));
     return r === h ? '' : r ? 'reggaeton' : 'rap';
+  },
+  // il ritmo da solo prende per dembow tanta trap e tanto rap tra 80 e 110 BPM: prima si guarda chi lo canta. Contano gli altri suoi brani in libreria
+  // (genere scritto nel file, o tempo da trap) e i nomi più noti. '' = non si sa, decide il ritmo
+  RAP: 'sferaebbasta,gue,guepequeno,paky,artie5ive,shiva,rondodasosa,geolier,lazza,marracash,tedua,capoplaza,babygang,simbalarue,kidyugi,nerissimaserpe,papav,tonyboy,tonyeffe,sidebaby,darkpologang,drefgold,villabanks,anna,nikysavage,neimaezza,rkomi,ernia,fabrifibra,noyznarcos,salmo,nightskinny,luche,gallagher,traffik,sayf,thasupreme,vybes,madame,emiskilla,jakelafuria,clubdogo,izi,ghali,travisscott,future,gunna,youngthug,lilbaby,21savage,playboicarti,kencarson,destroylonely,nettspend,osamason,yeat,kendricklamar,migos,offset,quavo,metroboomin,latto,sexyyred,cardib,megantheestallion,glorilla,centralcee,dababy,popsmoke,50cent,eminem,asaprocky,asapferg,fettywap,chiefkeef,juicewrld,lildurk,kodakblack'.split(','),
+  REG: 'badbunny,daddyyankee,karolg,jbalvin,maluma,ozuna,anuelaa,anuel,rauwalejandro,feid,myketowers,nickyjam,wisin,yandel,wisinyandel,donomar,farruko,sech,beckyg,nattinatasha,arcangel,delaghetto,jhayco,jhaycortez,lunay,mora,quevedo,ryancastro,blessd,tokischa,elalfa,planb,zionlennox,tegocalderon,ivyqueen,omarcourtz,youngmiko,yanglvcas,ynglvcas,kaydycain,saiko,badgyal,niogarcia,caspermagico,manuelturizo,lennytavarez,justinquiles,dalex,crismj,floyymenor'.split(','),
+  names(t) { const f = /[([]?\b(?:feat|ft|featuring|with)\b\.?\s+([^)\]]+)/i.exec(t.title || ''), head = (t.artist || '') + (/\s[-–]\s/.test(t.title || '') ? ',' + t.title.replace(/[([].*$/, '').split(/\s[-–]\s/).join(',') : ''); return [...new Set((head + ',' + (f ? f[1] : '')).split(/\s*(?:[,/;&|]|\bfeat\b\.?|\bft\b\.?|\bx\b)\s*/i).map((x) => Smart.norm(x)).filter((x) => x.length > 1))]; },
+  artistGenre(t) {
+    const L = lib.tracks, now = performance.now(), A = this._ag; if (!A || (A.n !== L.length + '|' + (lib.named || 0) && now - A.at > 3000)) { // si rifà solo se la libreria è cambiata, e non a raffica
+      const M = new Map(), put = (k, i, w) => { const r = M.get(k) || M.set(k, [0, 0]).get(k); r[i] += w; }; for (const k of this.RAP) put(k, 0, 3); for (const k of this.REG) put(k, 1, 3);
+      for (const x of L) { const g = this.tagGenre(x), i = g ? +(g === 'reggaeton') : x.a && x.a._genre === 'trap' ? 0 : -1; if (i >= 0) for (const k of this.names(x)) put(k, i, g ? 1 : 0.6); }
+      this._ag = { n: L.length + '|' + (lib.named || 0), at: now, M }; t._agK = null;
+    }
+    const r = t.artist + '|' + t.title; if (t._agK !== r || t._agM !== this._ag) { let a = 0, b = 0; for (const k of this.names(t)) { const v = this._ag.M.get(k); if (v) { const n = Math.max(3, v[0] + v[1]); a += v[0] / n; b += v[1] / n; } } t._agK = r; t._agM = this._ag; t._agV = a > b + 0.15 ? 'rap' : b > a + 0.15 ? 'reggaeton' : ''; }
+    return t._agV;
   },
   freeBpm(g) { return g === 'reggaeton' || g === 'rap'; }, // brani al loro BPM, salti anche grandi
   family(g) { return g === 'rap' ? 'trap' : g; },
