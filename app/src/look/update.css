@@ -14,4 +14,5 @@
 @keyframes upIn{from{opacity:0;transform:translateY(-8px)}}
 @media (prefers-reduced-motion:reduce){.up-box{animation:none}.up-bar i{transition:none}}
 @media (max-width:1500px){.hp-open #updBtn{width:34px;padding:0;justify-content:center}.hp-open #updBtn span{display:none}}
-@media (max-width:1269px){header:has(#updBtn:not([hidden])) .brandname{opacity:0}.hp-open #updBtn{display:none}}
+@media (max-width:1399px){header:has(#updBtn:not([hidden])) .brandname{opacity:0}}
+@media (max-width:1269px){.hp-open #updBtn{display:none}}

@@ -34,7 +34,7 @@ const AppUpdate = {
       new: ['È uscita ' + v, `Hai la ${this.cur}.${s.size ? ` Sono al massimo ${this.mb(s.size)} MB` : ' Si scarica'} e puoi suonare mentre scarica.`, 'Aggiorna', 'Più tardi'],
       down: ['Scarico ' + v, '', '', ''],
       ready: [v + ' è pronta', 'Si chiude e si riapre da sola. Se rimandi, si installa quando chiudi l\'app.', 'Riavvia adesso', 'Più tardi'],
-      installing: ['Installo ' + v, 'MixMafia si chiude e si riapre da sola. Non aprirla tu.', '', ''],
+      installing: ['Installo ' + v, 'MixMafia si chiude e si riapre da sola in meno di un minuto. Non aprirla tu.', '', ''],
       error: ['Download interrotto', 'Controlla la rete e riprova. La versione che hai funziona come prima.', 'Riprova', 'Più tardi']
     }[s.state];
   },
