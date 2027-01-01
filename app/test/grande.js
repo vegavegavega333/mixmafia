@@ -18,9 +18,11 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log(c ? 'ok  ' : '
     const tree = new Map([['', [{ name: 'Engine Library', dir: true }]]]), by = new Map(); window.__ops = { list: 0, stat: 0, read: 0, mb: 0, db: 0 };
     window.__L = fetch('/brani.json').then((r) => r.json()).then((L) => { for (const x of L) { const [a, c] = x.dir.split('/'); if (!tree.has(a)) { tree.set(a, []); tree.get('').push({ name: a, dir: true }); } if (!tree.has(x.dir)) { tree.set(x.dir, []); tree.get(a).push({ name: c, dir: true }); } tree.get(x.dir).push({ name: x.name, dir: false, size: x.size, mtime: 1e12 }); by.set(x.dir + '/' + x.name, x); } return L; });
     const id3 = (x) => { const fr = (k, s) => { const b = te.encode(s), o = new Uint8Array(11 + b.length); o.set(te.encode(k)); o[6] = 0; o[7] = (b.length + 1) & 255; o[10] = 3; o.set(b, 11); return o; }, P = [fr('TIT2', x.title), fr('TPE1', x.artist)], n = P.reduce((s, q) => s + q.length, 0), o = new Uint8Array(8192); o.set([73, 68, 51, 3, 0, 0, 0, 0, n >> 7, n & 127]); let at = 10; for (const q of P) { o.set(q, at); at += q.length; } for (; at + 1045 < 8192; at += 1044) o.set([0xFF, 0xFB, 0xE0, 0x40], at); return o; };
+    // quanto database era stato chiesto quando le playlist sono arrivate: si segna alla richiesta dopo, non al giro dei 100 ms, che a volte contava già il primo blocco da 16 MB
+    window.__lists = () => !!window.__dj && __dj.Playlists.list.filter((x) => x.dev === 'GRANDE').length >= 60;
     window.mmUsb = { drives: async () => [], onChange: (cb) => { window.__usbCb = cb; }, async list(r, d) { await window.__L; __ops.list++; await io(4); if (!tree.has(d)) throw new Error('ENOENT'); return tree.get(d); },
       async stat(r, f) { __ops.stat++; await io(2); if (/m\.db$/.test(f)) return { size, mtime: 1 }; if (!by.has(f)) throw new Error('ENOENT'); return { size: by.get(f).size, mtime: 1e12 }; },
-      async read(r, f, s = 0, e = size) { __ops.read++; if (/m\.db$/.test(f)) { __ops.db += (e - s) / size; await io(2 + (e - s) / 25e3); return new Uint8Array(await (await fetch('/m.db?' + s + '-' + e)).arrayBuffer()); } if (!by.has(f)) throw new Error('ENOENT'); const n = Math.min(e, by.get(f).size) - s; __ops.mb += n / 1e6; await io(1 + n / 25e3); const o = new Uint8Array(n); if (s < 8192) o.set(id3(by.get(f)).subarray(s, Math.min(8192, e))); return o; } };
+      async read(r, f, s = 0, e = size) { __ops.read++; if (/m\.db$/.test(f)) { if (__ops.at == null && __lists()) __ops.at = __ops.db; __ops.db += (e - s) / size; await io(2 + (e - s) / 25e3); return new Uint8Array(await (await fetch('/m.db?' + s + '-' + e)).arrayBuffer()); } if (!by.has(f)) throw new Error('ENOENT'); const n = Math.min(e, by.get(f).size) - s; __ops.mb += n / 1e6; await io(1 + n / 25e3); const o = new Uint8Array(n); if (s < 8192) o.set(id3(by.get(f)).subarray(s, Math.min(8192, e))); return o; } };
   }, fs.statSync(D + '/m.db').size);
   await p.goto('http://localhost:' + srv.address().port + '/'); await p.waitForFunction(() => window.__dj && window.__usbCb); await p.evaluate(() => window.__L); await p.waitForTimeout(1000);
   const r = await p.evaluate(async (N) => {
@@ -29,7 +31,7 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log(c ? 'ok  ' : '
     __usbCb([{ root: 'G:\\', name: 'GRANDE', letter: 'G', engine: true }]);
     while (now() < 150000) {
       await new Promise((r) => setTimeout(r, 100));
-      if (!T.brani && lib.tracks.length >= N) T.brani = now(); if (!T.playlist && P.list.filter((x) => x.dev === 'GRANDE').length >= 60) { T.playlist = now(); T.letto = +__ops.db.toFixed(2); }
+      if (!T.brani && lib.tracks.length >= N) T.brani = now(); if (!T.playlist && __lists()) { T.playlist = now(); T.letto = +(__ops.at == null ? __ops.db : __ops.at).toFixed(2); }
       if (!T.generi && lib.tracks.length >= N && right() > 0.97) T.generi = now(); if (!T.finito && T.brani && !Usb.busy) T.finito = now(); if (T.generi && T.finito) break;
     }
     const err = {}; for (const t of lib.tracks) { const k = (t._gk && t._gk.r && t._gk.r.id) || '-', w = want.get(t.name); if (k !== w) { const e = w + ' > ' + k + ': ' + t.artist.replace(/\d+/g, '#') + ' | ' + t.title.replace(/\d+/g, '#'); err[e] = (err[e] || 0) + 1; } }
