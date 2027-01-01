@@ -5,7 +5,7 @@ const DIR = process.argv[2] || '/tmp/sim', HTML = path.resolve(process.argv[3] |
 let bad = 0; const ok = (n, c, x) => { console.log(c ? 'ok  ' : 'NO  ', n, JSON.stringify(x)); if (!c) bad++; };
 const open = async (act) => {
   const cx = await chromium.launchPersistentContext(prof), p = await cx.newPage();
-  await p.addInitScript(() => { window.__n = 0; const pm = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, t) { if (m && m.mono) __n++; return pm.call(this, m, t); }; });
+  await p.addInitScript(() => { window.__n = 0; const pm = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, t) { if (m && m.ch) __n++; return pm.call(this, m, t); }; });
   await p.goto('file://' + HTML); if (act) await act(p);
   await p.waitForFunction(() => __dj.lib.tracks.length === 2 && __dj.lib.tracks.every((t) => t.status === 'pronto'), null, { timeout: 60000 }); await p.waitForTimeout(500);
   const r = await p.evaluate(() => ({ analizzati: __n, intervallo: document.querySelector('#bpmRange').value })); await cx.close(); return r;
