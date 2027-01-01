@@ -24,7 +24,7 @@ const src = fs.readFileSync(path.join(__dirname, '../../src/drivers.js'), 'utf8'
   ok(/404/.test(await no(D.download(U, dir, net([''], {}, { ok: false, status: 404 })))), 'file sparito: errore');
   if (win) {
     const sys = path.join(process.env.SystemRoot, 'System32', 'notepad.exe'), z = path.join(dir, 'p'), { spawnSync } = require('child_process'); fs.mkdirSync(path.join(z, 'dentro'), { recursive: true }); fs.copyFileSync(process.execPath, path.join(z, 'dentro', 'Install X.exe'));
-    spawnSync('tar', ['-a', '-cf', path.join(dir, 'driver.zip'), '-C', z, 'dentro'], { stdio: 'inherit' }); const e = await D.installer(path.join(dir, 'driver.zip')); ok(/Install X\.exe$/.test(e), 'trova l\'installatore nello zip', e);
+    spawnSync(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '-cf', path.join(dir, 'driver.zip'), '-C', z, 'dentro'], { stdio: 'inherit' }); const e = await D.installer(path.join(dir, 'driver.zip')); ok(/Install X\.exe$/.test(e), 'trova l\'installatore nello zip', e);
     ok(await D.signature(e) === 'Valid' && /Valid|NotSigned/.test(await D.signature(sys)), 'legge la firma');
     const b = fs.readFileSync(e); b[5000] ^= 255; fs.writeFileSync(e, b); ok(await D.signature(e) === 'HashMismatch', 'file cambiato dopo la firma: riconosciuto', await D.signature(e));
   }
