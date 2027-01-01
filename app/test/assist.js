@@ -33,6 +33,9 @@ const DIR = process.argv[2] || '/tmp/sim', SHOT = process.argv[3]; let bad = 0; 
   // 3. hot cue a metà beat: si atterra a tempo
   r = await p.evaluate(async () => { D.B.hot[0] = D.B.posOfBeat(64); await wait(() => { const k = beat(D.A) % 1; return k > 0.4 && k < 0.5; }); D.B.hotCue(0); await zz(120); return { e: +ph().toFixed(3), at: +beat(D.B).toFixed(1) }; });
   ok(r.e < 0.03 && r.at > 63 && r.at < 66, 'hot cue fuori tempo: atterra a tempo', r); await shot('mix');
+  // il controllo dell'ausilio capita proprio nei 30 ms in cui il brano saltato non è ancora ripartito: non deve toccarlo
+  r = await p.evaluate(async () => { await wait(() => ph() < 0.004, 6000); await wait(() => { const k = beat(D.A) % 1; return k > 0.4 && k < 0.5; }); D.B.hotCue(0); const presto = D.B.segs[0].t > __dj.ctx.currentTime; AS.tick(); await zz(120); return { presto, e: +ph().toFixed(3) }; });
+  ok(r.presto && r.e < 0.01, 'hot cue: il controllo mentre riparte non lo sposta', r);
   // 4. bassi: uno solo per volta, il passaggio quando il nuovo supera il vecchio; taglio secco: subito pieni
   r = await p.evaluate(async () => { const a0 = low(D.A), b0 = low(D.B); vol('B', 0.85); vol('A', 0.6); await zz(2600); const a1 = low(D.A), b1 = low(D.B), kn = document.querySelector('.ch[data-ch="B"] .knob[data-k="low"]').dataset.v; vol('A', 0); await zz(900); return { a0, b0, a1, b1, b2: low(D.B), kn, lead: AS.L.id }; });
   ok(r.a0 > -1 && r.b0 < -14 && r.a1 < -14 && r.b1 > -1 && +r.kn === 0, 'bassi a un deck solo, poi passano al nuovo; manopole ferme', r); ok(r.b2 > -1 && r.lead === 'B', 'finito il mix comanda il nuovo, intero', r);
