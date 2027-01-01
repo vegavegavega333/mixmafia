@@ -90,8 +90,13 @@ const Soul = {
   put(el, c, rays, pw, ph, { born = false, ripe = 1, calm = false, looks } = {}) {
     const k = Math.min(2, Math.max(1.5, devicePixelRatio || 1)); el.width = Math.round(pw * k); el.height = Math.round(ph * k); const t = performance.now(), P = this.from(c, rays, { big: ph > 90, looks });
     this.data.set(el, { P, ripe, calm, born: born && !this.still ? t + (born === true ? 0 : born) : 0, hot: 0, extra: 0, next: 0, g: el.getContext('2d') });
+    this.look(el); this.paint(el, t);
+  },
+  // una tela col suo disegno (d.draw) nello stesso giro: la porta di Effect Lab
+  watch(el, d) { this.data.set(el, { extra: 0, next: 0, hot: 0, ...d }); this.look(el); this.paint(el, performance.now()); },
+  look(el) {
     this.io = this.io || new IntersectionObserver((L) => { for (const x of L) if (x.isIntersecting) { this.vis.add(x.target); this.paint(x.target, performance.now()); } else this.vis.delete(x.target); this.run(); });
-    this.io.observe(el); this.paint(el, t);
+    this.io.observe(el);
   },
   get still() { return VoteUI.still; },
   // spenta: grigia e ferma, senza connessioni. Un'onda sale dalla spina al cervello e porta via la vita, o la riporta. f = dov'è l'onda, lo e hi = vita sotto e sopra
@@ -107,7 +112,7 @@ const Soul = {
   },
   paint(el, now, run = -1) {
     const d = this.data.get(el); if (!d) return; const still = this.still, hot = d.hot && !still ? Math.max(0, 1 - (now - d.hot) / 1300) : 0; if (hot) d.extra += hot * 0.05;
-    const beat = this.live && run >= 0 ? (1 - run) ** 3 * 0.35 : 0; this.draw(d.g, el.width, el.height, d.P, (still ? 3 : now / 1000) + d.extra, { grow: d.born ? clamp((now - d.born) / 1250, 0, 1) : 1, hot: d.dead ? 0 : Math.max(hot ** 2, beat), ripe: d.ripe, life: this.lifeOf(d, now) });
+    const beat = this.live && run >= 0 ? (1 - run) ** 3 * 0.35 : 0; if (d.draw) return d.draw(d, still ? 3 : now / 1000, beat); this.draw(d.g, el.width, el.height, d.P, (still ? 3 : now / 1000) + d.extra, { grow: d.born ? clamp((now - d.born) / 1250, 0, 1) : 1, hot: d.dead ? 0 : Math.max(hot ** 2, beat), ripe: d.ripe, life: this.lifeOf(d, now) });
   },
   // un giro solo: 24 fotogrammi al secondo nelle schede; la piccola sempre in vista ne fa 14 con la musica e 9 da ferma, così il PC non scalda
   run() {

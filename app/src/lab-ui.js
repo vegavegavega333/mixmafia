@@ -41,15 +41,20 @@ const LabUI = {
   $('#lab-len').innerHTML = [8, 16, 32].map((n) => `<button data-n="${n}">${n}${n === 16 ? ' beat' : ''}</button>`).join(''); $('#lab-src').innerHTML = '<button data-f="">Brani di prova</button><button data-f="1">I tuoi deck</button>';
   const ok = LabOrg.init($('#lab-cv')); if (!ok) $('#lab-say span').textContent = 'Questo browser non mostra il 3D, ma comandi e suono funzionano.';
   const H = Object.fromEntries($$('.lab-hd').map((e) => [e.dataset.k, e])), LB = Object.fromEntries($$('.lab-lb').map((e) => [e.dataset.k, e])), LN = Object.fromEntries($$('#lab-lines line').map((e) => [e.dataset.k, e]));
-  // le icone: la stessa forma del nucleo, in piccolo
-  if (ok) $$('#lab-rail button').forEach((b) => { const c = b.querySelector('canvas').getContext('2d'), id = b.dataset.m; c.fillStyle = '#cdbfff'; for (let i = 0; i < 230; i++) { const q = LabOrg.seed, p = LabOrg.F[id](i, q[i * 4], q[i * 4 + 1], q[i * 4 + 2], 1), x = p[0] * 0.75 + p[2] * 0.6, y = p[1]; c.fillRect(26 + x * 36, 26 - y * 36, 1.7, 1.7); } });
+  // le icone: la stessa forma del nucleo, in piccolo. Quella scelta e quella sotto il mouse girano
+  const icon = (b, a) => { const c = b._c || (b._c = b.querySelector('canvas').getContext('2d')), F = LabOrg.F, id = b.dataset.m, q = LabOrg.seed, co = Math.cos(a), si = Math.sin(a); c.clearRect(0, 0, 52, 52); c.fillStyle = '#cdbfff'; for (let i = 0; i < 230; i++) { const p = F[id](i, q[i * 4], q[i * 4 + 1], q[i * 4 + 2], 1), x = p[0] * co + p[2] * si; c.fillRect(26 + x * 36, 26 - p[1] * 36, 1.7, 1.7); } };
+  const RB = $$('#lab-rail button'); if (ok) RB.forEach((b) => icon(b, (b._a = 0.67)));
 
   let shaped = '', dTo = 1.45; const DIST = { 8: 1.2, 16: 1.45, 32: 1.8 };
+  const form = (m, r) => { if (!ok || m + r === shaped) return; LabOrg.shape(m, r, !shaped || still); shaped = m + r; wake(); };
+  // quello che si vede insegue quello che si sceglie: E = bande, ritmo e forza come sono adesso sullo schermo; T = dove sta andando la vista; M = la mano
+  const E = { hi: S.hi, mid: S.mid, low: S.low, amt: S.sec === 'none' ? 0 : S.amt, rate: S.rate }, T = { zoom: 1, pan: [0, 0, 0], yaw: LabOrg.yaw, pitch: LabOrg.pitch }, M = { x: 0, y: 0, on: 0 }; let lit = null;
+  const GRP = { fade: 0, fin: 1, hi: 2, mid: 3, low: 4, rate: 5, sec: 6 }, light = (k) => { lit = k; if (k) LabOrg.lit[0] = GRP[k]; wake(); };
   function paint() {
     for (const k of KEYS) { const s = LB[k].children; s[0].textContent = P[k].t(); s[1].textContent = P[k].v(); }
     $$('#lab-rail button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.m === S.main)); $$('#lab-len button').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.n === S.len)); const two = onDecks(); $$('#lab-src button').forEach((b) => { b.setAttribute('aria-pressed', !!b.dataset.f === real); if (b.dataset.f) { b.disabled = !two; b.title = two ? 'Ascolta con i due brani che hai sui deck' : 'Carica un brano su tutti e due i deck'; } });
     $('#lab-say b').textContent = say(); if (document.activeElement !== $('#lab-name')) $('#lab-name').value = S.name; $('#lab-undo').disabled = !past.length; dTo = DIST[S.len];
-    const id = S.main + S.rate; if (ok && id !== shaped) { LabOrg.shape(S.main, S.rate, !shaped || still); shaped = id; } Object.assign(LabOrg.v, { hi: S.hi, mid: S.mid, low: S.low, len: S.len, fade: S.fade }); Lab.now = { ...S }; saved(); strip(); wake();
+    form(S.main, S.rate); Object.assign(LabOrg.v, { len: S.len, fade: S.fade }); Lab.now = { ...S }; saved(); strip(); wake();
   }
   const keep = () => { past.push({ ...S }); if (past.length > 60) past.shift(); };
   function set(o, silent) { if (!silent) keep(); S = { ...Lab.fit({ ...S, ...o }) }; paint(); cook(); }
@@ -64,7 +69,7 @@ const LabUI = {
   }
   const btn = (txt, d) => { $('#lab-play span').textContent = txt; $('#lab-play path').setAttribute('d', d); };
   function stop() { if (node) { const n = node; amp.gain.setTargetAtTime(0, ctx.currentTime, 0.015); n.stop(ctx.currentTime + 0.1); node = null; } playing = false; btn('Ascolta', 'M7 4.5v15l12-7.5z'); wake(); }
-  async function play(k = -4) { audio(); resumeAudio(); if (!out()) return LabUI.bar('C\'è musica in onda: per ascoltare qui serve la cuffia'); if (!R) { btn('Preparo', 'M5 11h3v2H5zM10.5 11h3v2h-3zM16 11h3v2h-3z'); await (cooking || cook(true)); while (!R && !dead) await new Promise((r) => setTimeout(r, 60)); if (dead || !out()) return dead || btn('Ascolta', 'M7 4.5v15l12-7.5z'); } from(k); btn('Ferma', 'M6 5h4.2v14H6zM13.8 5H18v14h-4.2z'); wake(); }
+  async function play(k = -4) { audio(); resumeAudio(); if (!out()) return LabUI.bar('C\'è musica in onda: per ascoltare qui serve la cuffia'); if (!R) { btn('Preparo', 'M5 11h3v2H5zM10.5 11h3v2h-3zM16 11h3v2h-3z'); await (cooking || cook(true)); while (!R && !dead) await new Promise((r) => setTimeout(r, 60)); if (dead || !out()) return dead || btn('Ascolta', 'M7 4.5v15l12-7.5z'); } from(k); ring('fade'); btn('Ferma', 'M6 5h4.2v14H6zM13.8 5H18v14h-4.2z'); wake(); }
   $('#lab-play').onclick = () => (playing ? stop() : play());
 
   // ---------- striscia dei beat: le onde vere dei due brani ----------
@@ -81,7 +86,7 @@ const LabUI = {
   sc.onclick = (e) => { const r = sc.getBoundingClientRect(); play(clamp(K0 + (e.clientX - r.left - 4) / (sw - 8) * (S.len + 8.5), K0, S.len + 4)); };
 
   // ---------- posto di maniglie e scritte ----------
-  const at = (k) => { const D = LabOrg.D; if (k === 'fade') return [-D, 0, 0]; if (k === 'fin') return [D, 0, 0]; if (k === 'sec') return [0, S.sec === 'none' ? 0.72 : 0.7 + 0.45 * S.amt, 0]; if (k === 'rate') { const q = 0.56 - S.rate * 0.07; return [0, -q * 0.72, q * 0.7]; } return LabOrg.arc({ hi: 0, mid: 1, low: 2 }[k], clamp(S[k], 0.13, 0.87)); };
+  const at = (k) => { const D = LabOrg.D; if (k === 'fade') return [-D, 0, 0]; if (k === 'fin') return [D, 0, 0]; if (k === 'sec') return [0, 0.72 + 0.43 * E.amt, 0]; if (k === 'rate') { const q = 0.56 - E.rate * 0.07; return [0, -q * 0.72, q * 0.7]; } return LabOrg.arc({ hi: 0, mid: 1, low: 2 }[k], clamp(E[k], 0.13, 0.87)); };
   const OFF = { fade: [0, 0.94], fin: [0, 0.94], hi: [-60, -64], mid: [70, -78], low: [0, 58], sec: [128, -14], rate: [-104, 40] };
   function place() {
     const w = LabOrg.w, h = LabOrg.h, sm = small(), box = []; if (!w) return;
@@ -99,12 +104,24 @@ const LabUI = {
   }
 
   // ---------- disegno: fermo non lavora, girando va piano, suonando segue la musica ----------
-  let raf = 0, last = 0, hot = 0, la = 1, lb = 1, fx = 0.6; const wake = () => { hot = performance.now(); if (!raf) raf = requestAnimationFrame(tick); };
+  // se la scheda grafica fatica si abbassa la finezza, mai la fluidità
+  let slow = 0, seen = 0; const pace = (ms) => { if (ms > 200 || LabOrg.q <= 0.5 || LabOrg.born < 1) return; seen++; if (ms > 24) slow++; if (seen >= 50) { if (slow > 30 && LabOrg.dpr > 1) { LabOrg.q = Math.max(0.5, LabOrg.q - 0.2); LabOrg.size(); } seen = slow = 0; } };
+  const ring = (k, f = 1) => { if (still || !ok) return; const q = LabOrg.to(k === 'nuc' ? [0, 0, 0] : at(k)); LabOrg.wave(q[0], q[1], f); wake(); };
+  let think = 0, reply = -1, dropped = false, over = null, raf = 0, last = 0, hot = 0, la = 1, lb = 1, fx = 0.6; const wake = () => { hot = performance.now(); if (!raf) raf = requestAnimationFrame(tick); };
   function tick(t) {
-    raf = 0; if (dead || document.hidden) return; if (playing && !out()) { stop(); LabUI.bar('Musica in onda: ascolto fermato'); } const busy = playing || t - hot < 1200 || LabOrg.morph < 1; if (!busy && t - last < 45) { raf = requestAnimationFrame(tick); return; }
-    const dt = Math.min(0.06, (t - last) / 1000 || 0.016); last = t; let A = 1 - 0.55 * S.fade, B = 0.85, X2 = 0.55, k = -9, fl = 0;
+    raf = 0; if (dead || document.hidden) return; if (playing && !out()) { stop(); LabUI.bar('Musica in onda: ascolto fermato'); } const busy = playing || t - hot < 1200 || LabOrg.morph < 1 || LabOrg.born < 1; if (!busy && t - last < 30) { raf = requestAnimationFrame(tick); return; }
+    const gone = t - last, dt = Math.min(0.06, gone / 1000 || 0.016); last = t; if (busy) pace(gone); let A = 1 - 0.55 * S.fade, B = 0.85, X2 = 0.55, k = -9, fl = 0;
     if (playing && R) { const s = now(), i = Math.floor(s * R.W), g = (e) => { let v = 0; for (let j = -2; j < 4; j++) v = Math.max(v, e[i + j] || 0); return clamp((v / 0.33) ** 0.6, 0, 1); }; k = beatAt(s); A = g(R.env[0]); B = g(R.env[1]); X2 = k >= S.len / 2 && k < Lab.end(S) ? 0.45 + 0.75 * A : 0.08; if (k >= S.len) fl = Math.exp(-(k - S.len) * 1.1); }
     const q = 1 - Math.exp(-dt * 13); la += (A - la) * q; lb += (B - lb) * q; fx += (X2 - fx) * q; LabOrg.D += (dTo - LabOrg.D) * (still ? 1 : 1 - Math.exp(-dt * 7)); Object.assign(LabOrg.v, { la, lb, fx, beat: k, flash: still ? 0 : fl, sec: S.sec === 'none' ? 0 : 1, amt: S.amt });
+    // tutto insegue con la stessa molla; lo zoom si muove come 1/zoom, così il punto sotto il mouse resta fermo
+    const sm = (r) => (still ? 1 : 1 - Math.exp(-dt * r)), o = LabOrg, a = sm(16), b = sm(14); for (const x of ['hi', 'mid', 'low', 'rate']) E[x] += (S[x] - E[x]) * a; E.amt += ((S.sec === 'none' ? 0 : S.amt) - E.amt) * a; Object.assign(o.v, { hi: E.hi, mid: E.mid, low: E.low });
+    o.zoom = 1 / (1 / o.zoom + (1 / T.zoom - 1 / o.zoom) * b); o.pan = o.pan.map((v, i) => v + (T.pan[i] - v) * b); o.yaw += (T.yaw - o.yaw) * b; o.pitch += (T.pitch - o.pitch) * b;
+    o.born = still ? 1 : Math.min(1, o.born + dt / 1.1); o.lit[1] += ((lit ? 1 : 0) - o.lit[1]) * sm(9); const m = o.mouse, p = o.spot(M.x, M.y), c = sm(11); if (m[2] < 0.03) { m[0] = p[0]; m[1] = p[1]; } m[0] += (p[0] - m[0]) * c; m[1] += (p[1] - m[1]) * c; m[2] += ((still ? 0 : M.on) - m[2]) * sm(6);
+    // il colpo: la cassa dell'ascolto, oppure il brano che è in onda sui deck
+    let kick = 0; if (!still) { if (playing && R) kick = Math.exp(-((k % 1 + 1) % 1) * 4.5) * 0.8; else if (decks.A.playing || decks.B.playing) { const q = Soul.pulse(t); if (Soul.live) kick = (1 - q) ** 3 * 0.8; } } o.v.kick += (kick - o.v.kick) * sm(28); if (fl > 0.6 && !dropped) ring('fin'); dropped = fl > 0.6;
+    // da ferma pensa: una luce parte da una parte e poco dopo un'altra risponde
+    if (!still && o.born >= 1 && t > think) { const w = ['fade', 'nuc', 'fin'], i = Math.random() * 3 | 0, z = reply < 0 ? i : (reply + 1 + (Math.random() * 2 | 0)) % 3, h = hot; ring(w[z], reply < 0 ? 0.42 : 0.3); hot = h; think = t + (reply < 0 ? 550 : 1500 + Math.random() * 1400); reply = reply < 0 ? z : -1; }
+    for (const x of RB) if (!still && ok && (x === over || x.dataset.m === S.main)) icon(x, (x._a += dt * (x === over ? 2.6 : 0.9)));
     if (ok) { LabOrg.draw(still ? 0 : dt); place(); tags(); } if (playing) strip();
     if (!still || busy) raf = requestAnimationFrame(tick);
   }
@@ -114,12 +131,18 @@ const LabUI = {
 
   // ---------- girare ed entrare ----------
   const cv = $('#lab-cv'), pts = new Map(); let pinch = 0;
-  const zoomAt = (x, y, f) => { const o = LabOrg, z0 = o.zoom, z1 = clamp(z0 * f, 1, 9), k0 = o.cam().f / o.cam().z * o.h / 2; o.zoom = z1; const k1 = o.cam().f / o.cam().z * o.h / 2, dx = (x - o.w / 2 - o.cx) * (1 / k0 - 1 / k1), dy = -(y - o.h / 2 - o.cy) * (1 / k0 - 1 / k1), cy = Math.cos(o.yaw), sy = Math.sin(o.yaw), cp = Math.cos(o.pitch), sp = Math.sin(o.pitch); if (z1 >= z0) { o.pan[0] += cy * dx + sp * sy * dy; o.pan[1] += cp * dy; o.pan[2] += sy * dx - sp * cy * dy; } else { const s = z1 <= 1.001 ? 0 : (z1 - 1) / (z0 - 1); o.pan = o.pan.map((v) => v * s); } wake(); };
-  cv.onpointerdown = (e) => { shut(); cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; };
-  cv.onpointermove = (e) => { const p = pts.get(e.pointerId); if (!p) return; const n = [e.clientX, e.clientY]; if (pts.size === 1) { LabOrg.yaw += (n[0] - p[0]) * 0.006; LabOrg.pitch = clamp(LabOrg.pitch + (n[1] - p[1]) * 0.006, -1.4, 1.4); } pts.set(e.pointerId, n); if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = cv.getBoundingClientRect(); if (pinch) zoomAt((a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top, d / pinch); pinch = d; } wake(); };
-  cv.onpointerup = cv.onpointercancel = (e) => { pts.delete(e.pointerId); pinch = 0; };
-  cv.addEventListener('wheel', (e) => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-clamp(e.deltaY, -120, 120) * 0.0022)); }, { passive: false });
-  $('#lab-zi').onclick = () => zoomAt(LabOrg.w / 2 + LabOrg.cx, LabOrg.h / 2 + LabOrg.cy, 1.6); $('#lab-zo').onclick = () => { LabOrg.zoom = 1; LabOrg.pan = [0, 0, 0]; LabOrg.yaw = -0.18; LabOrg.pitch = 0.1; wake(); };
+  const zoomAt = (x, y, f) => { const o = LabOrg, z0 = T.zoom, z1 = clamp(z0 * f, 1, 9), c = o.cam(), base = c.f / (c.z * o.zoom) * o.h / 2, k0 = base * z0, k1 = base * z1, dx = (x - o.w / 2 - o.cx) * (1 / k0 - 1 / k1), dy = -(y - o.h / 2 - o.cy) * (1 / k0 - 1 / k1), cy = Math.cos(T.yaw), sy = Math.sin(T.yaw), cp = Math.cos(T.pitch), sp = Math.sin(T.pitch); T.zoom = z1; if (z1 >= z0) T.pan = [T.pan[0] + cy * dx + sp * sy * dy, T.pan[1] + cp * dy, T.pan[2] + sy * dx - sp * cy * dy]; else { const s = z1 <= 1.001 ? 0 : (z1 - 1) / (z0 - 1); T.pan = T.pan.map((v) => v * s); } wake(); };
+  let vx = 0, vy = 0, when = 0, far = 0;
+  cv.onpointerdown = (e) => { shut(); cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); pinch = vx = vy = far = 0; };
+  cv.onpointermove = (e) => { const p = pts.get(e.pointerId); if (!p) return; const n = [e.clientX, e.clientY]; if (pts.size === 1) { const dx = (n[0] - p[0]) * 0.006, dy = (n[1] - p[1]) * 0.006, t = performance.now(), d = Math.max(4, t - when); when = t; vx += (dx / d - vx) * 0.4; vy += (dy / d - vy) * 0.4; far += Math.abs(n[0] - p[0]) + Math.abs(n[1] - p[1]); T.yaw += dx; T.pitch = clamp(T.pitch + dy, -1.4, 1.4); } pts.set(e.pointerId, n); if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = cv.getBoundingClientRect(); if (pinch) zoomAt((a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top, d / pinch); pinch = d; } wake(); };
+  cv.onpointerup = cv.onpointercancel = (e) => { // lasciata in corsa continua un poco; un clic fermo manda un'onda
+    const one = pts.size === 1; pts.delete(e.pointerId); pinch = 0; if (!one || e.type !== 'pointerup') return; const r = cv.getBoundingClientRect(); if (far < 5) { if (!still && ok) { LabOrg.wave(e.clientX - r.left, e.clientY - r.top); wake(); } } else if (!still && performance.now() - when < 60) { T.yaw += clamp(vx * 190, -1.2, 1.2); T.pitch = clamp(T.pitch + clamp(vy * 190, -0.7, 0.7), -1.4, 1.4); wake(); } };
+  // la mano: i filamenti si tendono verso il mouse, i fasci si scostano. Col dito solo mentre tocca
+  ov.addEventListener('pointermove', (e) => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; M.x = x; M.y = y; M.on = open || e.target.closest('#lab-rail,.lab-bot,.lab-top,#lab-time,#lab-start') ? 0 : e.target.closest('.lab-hd') ? 0.45 : 1; wake(); }, { passive: true });
+  const off = (e) => { if (e.type === 'pointerleave' || e.pointerType !== 'mouse') { M.on = 0; wake(); } }; ov.addEventListener('pointerleave', off); ov.addEventListener('pointerup', off); ov.addEventListener('pointercancel', off);
+  ov.addEventListener('wheel', (e) => { if (!e.target.closest('#lab-stage') && (small() || !e.target.closest('.lab-lb'))) return; e.preventDefault(); // anche sopra punti e scritte
+    const r = cv.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-clamp(e.deltaY, -120, 120) * 0.0022)); }, { passive: false });
+  $('#lab-zi').onclick = () => zoomAt(LabOrg.w / 2 + LabOrg.cx, LabOrg.h / 2 + LabOrg.cy, 1.6); $('#lab-zo').onclick = () => { LabOrg.yaw = Math.atan2(Math.sin(LabOrg.yaw), Math.cos(LabOrg.yaw)); Object.assign(T, { zoom: 1, pan: [0, 0, 0], yaw: -0.18, pitch: 0.1 }); wake(); };
 
   // ---------- tirare i punti ----------
   for (const k of KEYS) { const e = H[k]; let d = null;
@@ -134,7 +157,7 @@ const LabUI = {
       else { const L = Object.keys(FIN); n.fin = L[clamp(L.indexOf(d.s.fin) + Math.round(along / 55), 0, 3)]; }
       if (Object.keys(n).some((x) => n[x] !== S[x])) set(n, true);
     };
-    e.onpointerup = e.onpointercancel = () => { e.classList.remove('on'); const m = d && d.moved; d = null; if (!m) pop(k, H[k]); }; }
+    e.onpointerup = e.onpointercancel = () => { e.classList.remove('on'); if (!e.matches(':hover')) light(null); const m = d && d.moved; if (m) ring(k, 0.7); d = null; if (!m) pop(k, H[k]); }; }
 
   // ---------- scelte: un riquadro per ogni parametro ----------
   const shut = () => { if (!open) return; open.el.remove(); if (open.by.setAttribute) open.by.setAttribute('aria-expanded', 'false'); open = null; };
@@ -145,8 +168,10 @@ const LabUI = {
     const el = panel(by, h, k); if (!el) return; el.querySelectorAll('[data-o]').forEach((b) => (b.onclick = () => { set({ [k]: k === 'rate' ? +b.dataset.o : b.dataset.o }); shut(); if (k === 'sec' && S.sec !== 'none') pop(k, by); }));
     const r = el.querySelector('input'); if (r) { let first = true; r.oninput = () => { const f = k === 'sec' ? 'amt' : k; if (first) { keep(); first = false; } r.style.setProperty('--p', r.value + '%'); set({ [f]: snap(f, r.value / 100) }, true); }; r.onchange = () => { first = true; if (k !== 'sec') { r.value = Math.round(S[k] * 100); r.style.setProperty('--p', r.value + '%'); } }; }
   }
-  for (const k of KEYS) LB[k].onclick = () => pop(k, LB[k]);
-  $('#lab-rail').onclick = (e) => { const b = e.target.closest('[data-m]'); if (!b) return; shut(); if (b.dataset.m !== S.main) set({ main: b.dataset.m }); };
+  for (const k of KEYS) { LB[k].onclick = () => pop(k, LB[k]); for (const e of [LB[k], H[k]]) { e.onpointerenter = (v) => { if (v.pointerType === 'mouse' && !ov.querySelector('.lab-hd.on')) light(k); }; e.onpointerleave = () => { if (!e.classList.contains('on')) light(null); }; } LB[k].onfocus = () => { if (LB[k].matches(':focus-visible')) light(k); }; LB[k].onblur = () => light(null); }
+  // passando sugli effetti il nucleo mostra già la forma che avrebbe
+  let peek = 0; RB.forEach((b) => { b.onpointerenter = (e) => { if (e.pointerType !== 'mouse') return; over = b; clearTimeout(peek); peek = setTimeout(() => dead || form(b.dataset.m, S.rate), 90); wake(); }; b.onpointerleave = () => { if (over === b) over = null; clearTimeout(peek); peek = setTimeout(() => dead || form(S.main, S.rate), 120); }; });
+  $('#lab-rail').onclick = (e) => { const b = e.target.closest('[data-m]'); if (!b) return; shut(); if (b.dataset.m !== S.main) { set({ main: b.dataset.m }); ring('nuc', 0.8); } };
   $('#lab-len').onclick = (e) => { const n = +(e.target.closest('button') || { dataset: {} }).dataset.n; if (n && n !== S.len) { keep(); S.len = n; set({ hi: snap('hi', S.hi), mid: snap('mid', S.mid), low: snap('low', S.low) }, true); } };
   $('#lab-src').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.disabled || !!b.dataset.f === real) return; real = !!b.dataset.f; ready = null; paint(); cook(); };
   $('#lab-start').onclick = () => { const L = Lab.list, el = panel($('#lab-start'), (L.length ? '<h2>I tuoi</h2><div class="op">' + L.map((m, i) => `<button data-i="${i}">${m.name}</button>`).join('') + '</div><div class="k"></div>' : '') + '<h2>Esempi</h2><div class="op">' + READY.map((m, i) => `<button data-e="${i}">${i === READY.length - 1 ? 'Da zero' : m.name}</button>`).join('') + '</div>', 'start'); if (!el) return; el.onclick = (e) => { const d = (e.target.closest('button') || { dataset: {} }).dataset, m = d.i ? L[+d.i] : d.e ? READY[+d.e] : null; if (m) { set({ id: undefined, by: undefined, ...m }); $('#lab-name').value = S.name; shut(); } }; };
@@ -155,7 +180,7 @@ const LabUI = {
   // ---------- salvare: quanto spesso lo può scegliere da solo l'Automix, poi è tra gli switch ----------
   const known = () => S.id && Lab.list.find((m) => m.id === S.id), same = () => { const m = known(); return !!m && JSON.stringify(Lab.fit(S)) === JSON.stringify(m); };
   function saved() { const b = $('#lab-save'), t = same() ? 'Salvato' : 'Salva'; if (b.textContent !== t) b.textContent = t; }
-  function keepIt(fresh) { const q = Lab.save(fresh ? { ...S, id: undefined, by: undefined } : S); if (!q) return; S = { ...q }; Automix.fxChoice = q.id; Lab.grid(); paint(); shut(); LabUI.bar(`"${q.name}" è tra i tuoi switch`); }
+  function keepIt(fresh) { const q = Lab.save(fresh ? { ...S, id: undefined, by: undefined } : S); if (!q) return; S = { ...q }; Automix.fxChoice = q.id; Lab.grid(); paint(); shut(); ring('nuc', 1.5); LabUI.bar(`"${q.name}" è tra i tuoi switch`); }
   $('#lab-save').onclick = () => {
     const el = panel($('#lab-save'), `<h2>In Automix</h2><p>Quanto spesso può sceglierlo da solo. A mano lo usi quando vuoi.</p><div class="lab-seg" id="lab-use">${Lab.USE.map((n, i) => `<button data-u="${i}">${n}</button>`).join('')}</div><button class="lab-pill w" data-s="1">${known() ? 'Aggiorna' : 'Salva'}</button>${known() ? '<button class="lab-pill" data-s="2">Salva come nuovo</button>' : ''}`, 'save'); if (!el) return;
     const mark = () => el.querySelectorAll('[data-u]').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.u === S.use)); mark(); el.onclick = (e) => { const d = (e.target.closest('button') || { dataset: {} }).dataset; if (d.u) { S.use = +d.u; Lab.now = { ...S }; mark(); saved(); } else if (d.s) keepIt(d.s === '2'); };
@@ -173,12 +198,12 @@ const LabUI = {
   document.addEventListener('keyup', (e) => e.stopPropagation(), { capture: true, signal: bye.signal });
   ov.addEventListener('pointerdown', (e) => { if (open && !open.el.contains(e.target) && !open.by.contains(e.target)) shut(); }, true);
   function close() {
-    if (dead) return; dead = true; bye.abort(); clearTimeout(timer); cancelAnimationFrame(raf); ro.disconnect(); if (node) { amp.gain.setTargetAtTime(0, ctx.currentTime, 0.015); try { node.stop(ctx.currentTime + 0.1); } catch (e) { } node = null; } R = null; if (ok) LabOrg.close(); LabSound.free(); Lab.store(); LabUI.cur = null;
+    if (dead) return; dead = true; bye.abort(); clearTimeout(timer); clearTimeout(peek); cancelAnimationFrame(raf); ro.disconnect(); if (node) { amp.gain.setTargetAtTime(0, ctx.currentTime, 0.015); try { node.stop(ctx.currentTime + 0.1); } catch (e) { } node = null; } R = null; if (ok) LabOrg.close(); LabSound.free(); Lab.store(); LabUI.cur = null;
     ov.inert = true; ov.classList.add('bye'); setTimeout(() => ov.remove(), still ? 0 : 240); if (was && was.isConnected) was.focus({ preventScroll: true });
   }
   $('#lab-x').onclick = close;
 
-  $('#lab-name').value = S.name; size(); paint(); ov.focus({ preventScroll: true }); let cooking = null; document.fonts.ready.then(() => { if (dead) return; for (const k of KEYS) LB[k]._w = 0; strip(); wake(); setTimeout(() => dead || (cooking = cook(true)), 200); });
-  LabUI.cur = { get S() { return S; }, get R() { return R; }, get k() { return R ? beatAt(now()) : null; }, get real() { return real; }, get playing() { return playing; }, set, play, stop, close };
+  LabOrg.born = still ? 1 : 0; $('#lab-name').value = S.name; size(); paint(); ov.focus({ preventScroll: true }); let cooking = null; document.fonts.ready.then(() => { if (dead) return; for (const k of KEYS) LB[k]._w = 0; strip(); wake(); setTimeout(() => dead || (cooking = cook(true)), 200); });
+  LabUI.cur = { get S() { return S; }, get R() { return R; }, get k() { return R ? beatAt(now()) : null; }, get real() { return real; }, get playing() { return playing; }, set, play, stop, close, E, T };
   }
 };
