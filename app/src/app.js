@@ -4949,7 +4949,7 @@ function init() {
   Votes.load().then(() => SetMemory.render()); SetMemory.load(); $('#amLearn').checked = SetMemory.on; $('#amLearn').onchange = (e) => Styles.power(e.target.checked);
   document.addEventListener('click', (e) => { const b = e.target; if (b.id !== 'stForget') return; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Sicuro?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Dimentica'; } }, 3000); return; } SetMemory.reset(); Settings.render(); });
   $('#amLearnInfo').onclick = (e) => { e.preventDefault(); if (!SetMemory.data.n && !Learn.n) return; const n = Date.now(); if (n - (SetMemory._rc || 0) < 3000) { SetMemory._rc = 0; SetMemory.reset(); } else { SetMemory._rc = n; toast('Clicca di nuovo per dimenticare lo stile imparato'); } };
-  Settings.init(); SetHistory.bind(); DjSoulGenres.init(); Quality.init(); Usb.init(); Phones.init();
+  Settings.init(); SetHistory.bind(); DjSoul.init(); Genres.init(); Quality.init(); Usb.init(); Phones.init();
   { const q = $('#quantize'), setQ = (on) => { q.checked = on; q.classList.toggle('on', on); q.setAttribute('aria-pressed', on); localStorage.setItem('mmQuantize', on ? '1' : '0'); }; setQ(localStorage.getItem('mmQuantize') !== '0'); q.onclick = () => setQ(!q.checked); }
   $('#coachBtn').classList.toggle('on', Coach.on); $('#coachBtn').onclick = () => Coach.toggle();
   Kit.init(); OnTime.init(); Replay.init(); Pairs.init(); Assist.init(); Learn.init(); Styles.init();
