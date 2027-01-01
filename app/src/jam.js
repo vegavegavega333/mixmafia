@@ -607,7 +607,7 @@ const Jam = (() => {
     const e = steady(tr.tStart) - tr.pact - g.done, off = Math.abs(e), top = off > 60 ? 0.04 : 0.02, push = off > 2 && off < 600 ? clamp(e / 800, -top, top) : 0, to = g.base * (1 + push); tr.err = e;
     if (Math.abs(to - g.set) > 1e-5) { d.setRate(to); g.set = d.rateNow; }
   }
-  const NUMS = ['m', 'L', 'R', 'inBeat', 'land', 'rO', 'mult', 'oBpm', 'iBpm', 'diff', 'drop', 'keyS'], FLAGS = ['cont', 'ib', 'liked', 'share', 'flow'];
+  const NUMS = ['m', 'L', 'R', 'inBeat', 'land', 'rO', 'mult', 'oBpm', 'iBpm', 'diff', 'drop', 'keyS'], FLAGS = ['cont', 'ib', 'liked', 'share', 'flow', 'bed'];
   // il riassunto del vecchio e la sua parte del passaggio arrivano dalla rete: si prendono solo se sono della forma giusta. Con un socio che ha
   // la versione di prima mancano, e i due PC usano la divisione fissa
   const three = (a, lo, hi) => Array.isArray(a) && a.length === 3 && a.every((v) => typeof v === 'number' && Number.isFinite(v)) ? a.map((v) => clamp(v, lo, hi)) : null;
