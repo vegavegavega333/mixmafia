@@ -1061,7 +1061,7 @@ const Playlists = {
     else for (const n of this.nodes()) if (this.within(n, p)) gone.add(n.id);
     this.drop(gone);
   },
-  removeGroup(g) { this.drop(new Set(this.nodes().filter(n => this.group(n) === g).map(n => n.id))); },
+  removeGroup(g) { g = g.split('\n'); this.drop(new Set(this.nodes().filter(n => g.includes(this.group(n))).map(n => n.id))); },
   drop(ids) {
     this.list = this.list.filter(x => !ids.has(x.id)); this.folders = this.folders.filter(x => !ids.has(x.id));
     if (ids.has(this.active)) this.active = null;
@@ -1178,6 +1178,9 @@ const Playlists = {
     ch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
     x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>'
   },
+  // le chiavette partono aperte, tutto il resto chiuso: una chiavetta chiusa dal DJ si ricorda come "!usb:NOME"
+  isOpen(v) { return /^usb:/.test(v) ? !this.open.has('!' + v) : this.open.has(v); },
+  turn(v, on) { if (/^usb:/.test(v)) this.setOpen('!' + v, !on); else this.setOpen(v, on); },
   setOpen(k, on) { if (on) this.open.add(k); else this.open.delete(k); try { localStorage.setItem('mmTree', JSON.stringify([...this.open].slice(-400))); } catch (e) { } },
   rowHtml(n, depth) {
     const v = this.viewOf(n), kids = this.kids(n), op = this.open.has(v), own = this.own(n);
@@ -1186,8 +1189,14 @@ const Playlists = {
       `<span class="tw${kids.length ? '' : ' none'}"${kids.length ? ' data-tw="1"' : ''}>${kids.length ? this.IC.ch : ''}</span>${n.folder || kids.length ? this.IC.fd : n.smart ? Smart.IC : this.IC.pl}<span class="tnm">${escapeHtml(n.name)}</span><span class="cnt">${cnt || ''}</span></button>` +
       (op ? kids.map(k => this.rowHtml(k, depth + 1)).join('') : '');
   },
+  // programmi con playlist su una chiavetta. Il primo si vede da solo, senza nominarlo; gli altri solo se hanno playlist diverse (spesso sono le stesse, scritte due volte)
+  sources(dev) {
+    const gs = ['engine', 'rekordbox', 'serato'].map(s => s + '|' + dev).filter(g => this.nodes().some(n => this.group(n) === g)); if (gs.length < 2) return gs;
+    const sig = (g) => this.nodes().filter(n => !n.folder && n.keys && n.keys.length && this.group(n) === g).map(n => this.trail(n).map(x => x.name).join('\n') + '\n' + n.keys.slice().sort().join('|')), seen = new Set(sig(gs[0]));
+    return gs.filter((g, i) => { if (!i) return true; const L = sig(g), neu = L.some(x => !seen.has(x)); L.forEach(x => seen.add(x)); return neu; });
+  },
   groupHtml(key, label, rows, depth, off, extra = '') {
-    const op = this.open.has(key) || (!this.open.has('!' + key) && (key === 'gd:' || key.endsWith('|')));
+    const op = this.open.has(key) || (!this.open.has('!' + key) && ((key === 'gd:' && !Usb.devs.length) || key.endsWith('|')));
     return `<div class="tgr${off ? ' off' : ''}"><button class="tn tg" data-tg="${escapeHtml(key)}" aria-expanded="${op}" style="--d:${depth}"><span class="tw">${this.IC.ch}</span><span class="tnm">${escapeHtml(label)}</span>${off ? '<span class="cnt">scollegata</span>' : ''}</button>${extra}</div>` + (op ? rows(depth + 1) : '');
   },
   renderSide() {
@@ -1195,23 +1204,22 @@ const Playlists = {
     const roots = this.buildDirs(), tree = (ns, d) => ns.map(n => this.rowHtml(n, d)).join('');
     const groups = [...new Set(this.nodes().map(n => this.group(n)))].filter(Boolean), label = (g) => this.SRC[g.split('|')[0]];
     const rm = (g) => `<button class="ib" data-gdel="${escapeHtml(g)}" title="Togli da MixMafia (i brani restano)" aria-label="Togli">${this.IC.x}</button>`;
-    // le mie playlist, poi quelle importate da file
-    el.innerHTML = (tree(this.roots(''), 0) || '<div class="hint">Nessuna playlist tua</div>') +
-      groups.filter(g => g.endsWith('|')).map(g => this.groupHtml('g:' + g, label(g), (d) => tree(this.roots(g), d), 0, false, rm(g))).join('');
-    // chiavette: Engine DJ, rekordbox, Serato e le cartelle vere, come le sorgenti di una console
-    const on = Usb.devs.map(d => d.name), many = on.length > 1, devs = [...new Set([...on, ...groups.map(g => g.slice(g.indexOf('|') + 1)).filter(Boolean)])];
+    // una sezione sola per le playlist: le mie, quelle importate da file, poi ogni chiavetta col suo nome e le sue playlist subito sotto
+    const on = Usb.devs.map(d => d.name), devs = [...new Set([...on, ...groups.map(g => g.slice(g.indexOf('|') + 1)).filter(Boolean)])], files = groups.filter(g => g.endsWith('|'));
+    el.innerHTML = (devs.length || files.length ? '<div class="plsub">Le mie</div>' : '') + (tree(this.roots(''), 0) || '<div class="hint">Creane una con +</div>') +
+      files.map(g => this.groupHtml('g:' + g, 'Importate da ' + label(g), (d) => tree(this.roots(g), d), 0, false, rm(g))).join('');
     $('#usbTree').innerHTML = devs.map(dev => {
-      const gs = groups.filter(g => g.slice(g.indexOf('|') + 1) === dev), dirs = roots.get(dev), live = on.includes(dev);
-      const body = (d) => gs.map(g => this.groupHtml('g:' + g, label(g), (x) => tree(this.roots(g), x), d, false, live ? '' : rm(g))).join('') + (dirs ? this.groupHtml('gd:' + dev, 'Cartelle', (x) => tree(dirs, x), d) : '');
-      if (!live) return this.groupHtml('off:' + dev, dev, body, 0, true);
-      return many ? Usb.rowHtml(Usb.get(dev), true) + (this.open.has('usb:' + dev) ? body(1) : '') : body(0); // una sola: la sua riga sta già sopra (Usb.render)
+      const gs = this.sources(dev), body = () => gs.map((g, i) => (i ? this.groupHtml('g:' + g, 'Altre in ' + label(g), (x) => tree(this.roots(g), x), 1) : tree(this.roots(g), 1))).join('');
+      if (!on.includes(dev)) return this.groupHtml('off:' + dev, dev, body, 0, true, rm(groups.filter(g => g.slice(g.indexOf('|') + 1) === dev).join('\n')));
+      const fs = Usb.get(dev); return `<div class="stick">${Usb.rowHtml(fs)}${this.isOpen('usb:' + dev) ? `<div class="stin">${Usb.noteHtml(fs)}${body()}</div>` : ''}</div>`;
     }).join('');
-    // cartelle del PC
-    const pc = roots.get(''); $('#dirTree').innerHTML = pc ? this.groupHtml('gd:', 'Cartelle del PC', (d) => tree(pc, d), 0) : '';
+    // i file come stanno davvero sul disco: PC e chiavette, in una sezione a parte
+    const dirs = ['', ...on].filter(d => roots.get(d)); $('#dirHead').hidden = !dirs.length;
+    $('#dirTree').innerHTML = dirs.map(d => this.groupHtml('gd:' + d, d || 'PC', (x) => tree(roots.get(d), x), 0)).join('');
     Jam.side();
   },
   // apre nell'albero tutto il percorso fino alla vista scelta
-  reveal(n) { for (const x of this.trail(n).slice(0, -1)) this.setOpen(this.viewOf(x), true); const g = n.gen ? '' : n.path != null ? 'gd:' + n.dev : this.group(n) ? 'g:' + this.group(n) : ''; if (g) { this.setOpen('!' + g, false); this.setOpen(g, true); } },
+  reveal(n) { for (const x of this.trail(n).slice(0, -1)) this.setOpen(this.viewOf(x), true); const g = n.gen ? '' : n.path != null ? 'gd:' + n.dev : this.group(n) ? 'g:' + this.group(n) : ''; if (g) { this.setOpen('!' + g, false); this.setOpen(g, true); } if (n.dev) this.turn('usb:' + n.dev, true); },
   bind() {
     const nav = $('#sideNav');
     nav.addEventListener('click', (e) => {
@@ -1221,8 +1229,8 @@ const Playlists = {
       if (g) { const k = g.dataset.tg, op = g.getAttribute('aria-expanded') === 'true'; this.setOpen(k, !op); this.setOpen('!' + k, op); this.renderSide(); return; }
       const b = e.target.closest('[data-lv]'); if (!b) return;
       const v = b.dataset.lv, tw = e.target.closest('[data-tw]');
-      if (tw || (b.hasAttribute('aria-expanded') && lib.view === v)) { this.setOpen(v, !this.open.has(v)); this.renderSide(); return; }
-      if (b.hasAttribute('aria-expanded')) this.setOpen(v, true);
+      if (tw || (b.hasAttribute('aria-expanded') && lib.view === v)) { this.turn(v, !this.isOpen(v)); this.renderSide(); return; }
+      if (b.hasAttribute('aria-expanded')) this.turn(v, true);
       setLibView(v);
     });
     // trascinare: un brano su una playlist, una playlist o cartella dentro una cartella (o sul titolo "Playlist" per tirarla fuori)
@@ -1351,7 +1359,7 @@ function updateLibHeader() {
   const ib = (a, tip, d) => `<button class="qb" data-pla="${a}" title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}">${svg(d)}</button>`;
   bar.hidden = false;
   bar.innerHTML = `<div class="crumbs">${up ? `<button class="qb" data-go="${escapeHtml(Playlists.viewOf(up))}" title="Torna a ${escapeHtml(up.name)}" aria-label="Torna a ${escapeHtml(up.name)}">${svg('M14.5 6l-6 6 6 6')}</button>` : ''}` +
-    `<b class="plname" title="${escapeHtml(path)}${can ? '. Doppio clic per rinominare' : ''}">${escapeHtml(p.name)}</b>${only ? `<span class="hint only" title="Le chiavette sono separate: qui, nella ricerca e nell'Automix ci sono i brani del PC e di ${escapeHtml(only)}. Con ∞ le unisci">${escapeHtml(only)}</span>` : ''}<span class="hint" title="${tr.length} brani${miss ? `, ${miss} non trovati` : ''}">${tr.length}<span class="lg"> brani</span></span>${wait ? `<span class="hint wait" title="${escapeHtml(Playlists.waitTip(wait))}">${Playlists.waitText(wait)}</span>` : busy ? '<span class="hint wait" title="Calcolo l\'ordine per compatibilità">Ordino…</span>' : ''}` +
+    `<b class="plname" title="${escapeHtml(path)}${can ? '. Doppio clic per rinominare' : ''}">${escapeHtml(p.name)}</b>${p.dev ? `<span class="hint ondev" title="Sta sulla chiavetta ${escapeHtml(p.dev)}">${Usb.IC}<span>${escapeHtml(p.dev)}</span></span>` : ''}${only ? `<span class="hint only" title="Le chiavette sono separate: qui, nella ricerca e nell'Automix ci sono i brani del PC e di ${escapeHtml(only)}. Con ∞ le unisci">${escapeHtml(only)}</span>` : ''}<span class="hint" title="${tr.length} brani${miss ? `, ${miss} non trovati` : ''}">${tr.length}<span class="lg"> brani</span></span>${wait ? `<span class="hint wait" title="${escapeHtml(Playlists.waitTip(wait))}">${Playlists.waitText(wait)}</span>` : busy ? '<span class="hint wait" title="Calcolo l\'ordine per compatibilità">Ordino…</span>' : ''}` +
     (kids.length === 1 ? `<button class="sub" data-go="${escapeHtml(Playlists.viewOf(kids[0]))}" title="Apri ${escapeHtml(kids[0].name)}">${Playlists.IC.fd}<span>${escapeHtml(kids[0].name)}</span></button>`
       : kids.length ? `<button class="sub" data-pla="subs" aria-haspopup="listbox" aria-expanded="false" title="Cartelle e playlist qui dentro">${Playlists.IC.fd}<span>${kids.length}</span>${svg('M7 10l5 5 5-5')}</button>` : '') + '</div>' +
     '<div class="plact">' +
@@ -4641,7 +4649,27 @@ const Usb = {
     for (const old of [fs.letter, 'Chiavetta ' + fs.letter, fs.raw]) if (old && old !== fs.name && !this.get(old)) this.rename(old, fs.name);
     this.devs.push(fs); if (!this.get(this.cur)) this.cur = fs.name;
     this.jobs++; this.render(); Playlists.renderSide();
-    return this.q = (this.q || Promise.resolve()).then(() => fs.gone || this.read(fs)).catch(e => console.warn(e)).then(() => { this.jobs--; this.msg = ''; this.render(); });
+    // prima nomi e playlist di tutte, una alla volta, poi analisi, cue e griglie: con la chiavetta grande nel PC quelle nella console restavano senza playlist finché non aveva finito lei
+    const go = (this.q1 || Promise.resolve()).then(() => { if (fs.gone) return; fs.run = this.read(fs).catch(e => console.warn(e)).then(() => { if (fs.done) fs.done(); }); return Promise.race([fs.run, new Promise(r => { fs.named = r; })]); }); this.q1 = go;
+    const all = go.then(() => fs.run).then(() => { this.jobs--; if (!this.jobs) this.msg = ''; fs.ready = true; this.render(); Playlists.renderSide(); });
+    return this.q = Promise.all([this.q, all]);
+  },
+  // nomi e playlist ci sono: il resto aspetta che li abbiano anche le altre chiavette, e poi il suo turno
+  async turn(fs) { if (fs.done) return; Playlists.renderSide(); fs.named(); await this.q1; const before = this.q2; this.q2 = new Promise(r => { fs.done = r; }); await before; },
+  // cosa dire sotto il nome di una chiavetta: una chiavetta senza playlist non resta mai muta
+  hasLists: (name) => ['engine', 'rekordbox', 'serato'].some(s => Playlists.roots(s + '|' + name).length),
+  note(fs) {
+    const none = !this.hasLists(fs.name);
+    if (!fs.ready) return none ? ['Leggo le playlist…'] : null;
+    if (fs.bad && fs.bad.length) return [fs.bad.join('. '), true];
+    if (!none) return null;
+    return [fs.db ? `Nessuna playlist in ${fs.db} su questa chiavetta` : 'Nessuna playlist: non c\'è un database di Engine DJ, rekordbox o Serato', true];
+  },
+  noteHtml(fs) { const n = this.note(fs); return n ? `<div class="stnote"><span>${escapeHtml(n[0])}</span>${n[1] ? `<button data-usbagain="${escapeHtml(fs.name)}" title="Rileggi ${escapeHtml(fs.name)}">Rileggi</button>` : ''}</div>` : ''; },
+  // rilegge una chiavetta da capo, senza doverla togliere e rimettere
+  again(name) {
+    const fs = this.get(name); if (!fs || !fs.ready) return; this.detach(name, true);
+    if (fs.h) return this.open(fs.h); const x = this.fromDesktop(fs.root, fs.real || name, fs.letter); x.real = fs.real; x.has = fs.has; return this.scan(x);
   },
   // le playlist salvate quando la chiavetta si chiamava come la lettera dell'unità passano al nome vero
   rename(from, to) {
@@ -4659,8 +4687,8 @@ const Usb = {
     const w = v(lib.view || 'all'); this.render(); Playlists.renderSide(); if (w !== (lib.view || 'all')) { lib.view = w; Playlists.renderSide(); renderLibrary(true); } updateLibHeader(); Genres.draw(); return true;
   },
   async read(fs) {
-    // prima volta con questa chiavetta: si apre la prima sorgente, le altre restano chiuse
-    const show = () => { const g = ['engine', 'rekordbox', 'serato'].map(s => s + '|' + fs.name), n = g.find(x => Playlists.roots(x).length), key = n ? 'g:' + n : 'gd:' + fs.name; if (![...g.map(x => 'g:' + x), 'gd:' + fs.name].some(k => Playlists.open.has(k) || Playlists.open.has('!' + k))) Playlists.setOpen(key, true); };
+    // una chiavetta senza playlist: si aprono le sue cartelle
+    const show = () => { const k = 'gd:' + fs.name; if (!this.hasLists(fs.name) && !Playlists.open.has('!' + k)) Playlists.setOpen(k, true); };
     const say = (p) => { this.msg = `Leggo ${fs.name}…${p ? ' ' + Math.round(p * 100) + '%' : ''}`; this.render(); }; say();
     try {
       // prima i nomi dei brani, che arrivano subito: un database Engine da centinaia di MB, letto attraverso la console, può metterci minuti
@@ -4679,8 +4707,8 @@ const Usb = {
       const lost = [], take = async (k, rel, what, tell, into) => { let b = await this.tryBytes(fs, rel, tell, into); for (let i = 0; !b && i < 3 && !fs.gone && has(k, false); i++) { await new Promise(r => setTimeout(r, 1500)); b = await this.tryBytes(fs, rel, tell, into); } if (!b && has(k, false)) lost.push(what); return b; };
       // titoli, generi e playlist di Engine subito: da un database grande si leggono prima solo quelle pagine
       const M = 'Engine Library/Database2/m.db'; let early = false, slot = null;
-      const names = async (db) => { if (early || fs.gone) return; try { await EngineDJ.importFile(db, fs.name, true); early = true; lib.named = (lib.named || 0) + 1; Genres.changed(); show(); Playlists.renderSide(); renderLibrary(); } catch (e) { console.warn(e); } };
-      if (fs.part) try { const n = await fs.size(M); if (n > 16 << 20) { slot = new Uint8Array(n); await names(await SQLiteRO.pick(slot, (s, e) => fs.part(M, s, e), ['Track', 'Playlist', 'PlaylistEntity', 'Information'])); } } catch (e) { } // senza database, o non leggibile così: si passa da quello intero
+      const names = async (db) => { if (early || fs.gone) return; try { await EngineDJ.importFile(db, fs.name, true); early = true; lib.named = (lib.named || 0) + 1; Genres.changed(); Playlists.renderSide(); renderLibrary(); } catch (e) { console.warn(e); } };
+      if (fs.part) try { const n = await fs.size(M); if (n > 16 << 20) { slot = new Uint8Array(n); await names(await SQLiteRO.pick(slot, (s, e) => fs.part(M, s, e), ['Track', 'Playlist', 'PlaylistEntity', 'Information'])); if (early) { fs.db = 'Engine DJ'; await this.turn(fs); if (fs.gone) return this.forget(fs.name); } } } catch (e) { } // senza database, o non leggibile così: si passa da quello intero
       let eng = await take('engine', M, 'Engine DJ', say, slot), edb = null; slot = null; const pdb = await take('pioneer', 'PIONEER/rekordbox/export.pdb', 'rekordbox');
       // quali brani servono: quelli nei database; senza database tutti i brani audio della chiavetta
       let want = null;
@@ -4689,6 +4717,10 @@ const Usb = {
         if (eng) { try { edb = SQLiteRO.open(eng); for (const r of edb.select('Track', ['filename', 'path']) || []) want.add(DJImport.base(r.filename || r.path)); } catch (e) { console.warn(e); } if (edb) await names(edb); }
         if (pdb) { try { for (const r of RekordboxPdb.parse(pdb).tracks.values()) want.add(DJImport.base(r.file || r.path)); } catch (e) { console.warn(e); } }
       }
+      const wrong = (what) => { fs.bad = [...(fs.bad || []), `Playlist di ${what} non lette`]; };
+      if (!eng && !lost.includes('Engine DJ')) try { if ((await fs.list('Engine Library/Database2')).some(e => e.name === 'm.db')) lost.push('Engine DJ'); } catch (e) { } // c'è ma non si legge
+      lost.forEach(wrong); if (eng && !edb) wrong('Engine DJ'); fs.db = [edb && 'Engine DJ', pdb && 'rekordbox'].filter(Boolean).join(' e ');
+      await this.turn(fs); if (fs.gone) return this.forget(fs.name);
       // brani che stanno nel database Engine ma non nelle cartelle lette (una cartella che non ha risposto): si cercano uno per uno
       if (edb && !fs.gone) {
         const L = []; try { for (const r of edb.select('Track', ['path']) || []) {
@@ -4707,15 +4739,15 @@ const Usb = {
       const go = new Set(files.filter(f => !want || want.has(name.get(f)))), up = lib.tracks.filter(t => t.lazy && srcsOf(t).some(x => x.dev === fs.name && go.has(x.file)));
       for (let i = 0, n = 30; i < up.length && !fs.gone; i += n, n = 150) await Promise.all(up.slice(i, i + n).map(prepTrack)); // a gruppi, come addFiles
       if (fs.gone) return this.forget(fs.name);
-      const msgs = lost.map(x => x + ': la chiavetta non risponde, toglila e rimettila'); if (bad.length || idx.miss.length) msgs.push(`letta solo in parte (${[idx.miss.length && (idx.miss.length === 1 ? '1 cartella' : idx.miss.length + ' cartelle'), bad.length && brani(bad.length)].filter(Boolean).join(' e ')} senza risposta): toglila e rimettila`);
-      if (eng) { try { msgs.push((await EngineDJ.importFile(edb || SQLiteRO.open(eng), fs.name)).msg); } catch (e) { msgs.push('Engine DJ: database non leggibile'); console.warn(e); } eng = edb = null; }
-      if (pdb) { try { msgs.push((await RekordboxPdb.import(pdb, (p) => fs.bytes(p.replace(/^\/+/, '')), fs.name)).msg); } catch (e) { msgs.push('rekordbox: database non leggibile'); console.warn(e); } }
-      if (crates.length) { try { msgs.push(DJImport.serato(crates, fs.name).msg); } catch (e) { msgs.push('Serato: crate non leggibili'); console.warn(e); } }
+      const msgs = lost.map(x => x + ': la chiavetta non risponde, toglila e rimettila'); if (bad.length || idx.miss.length) fs.bad = [...(fs.bad || []), 'Letta solo in parte']; if (bad.length || idx.miss.length) msgs.push(`letta solo in parte (${[idx.miss.length && (idx.miss.length === 1 ? '1 cartella' : idx.miss.length + ' cartelle'), bad.length && brani(bad.length)].filter(Boolean).join(' e ')} senza risposta): toglila e rimettila`);
+      if (eng) { try { msgs.push((await EngineDJ.importFile(edb || SQLiteRO.open(eng), fs.name)).msg); } catch (e) { if (edb) wrong('Engine DJ'); msgs.push('Engine DJ: database non leggibile'); console.warn(e); } eng = edb = null; }
+      if (pdb) { try { msgs.push((await RekordboxPdb.import(pdb, (p) => fs.bytes(p.replace(/^\/+/, '')), fs.name)).msg); } catch (e) { wrong('rekordbox'); msgs.push('rekordbox: database non leggibile'); console.warn(e); } }
+      if (crates.length) { fs.db = fs.db ? fs.db + ' e Serato' : 'Serato'; try { msgs.push(DJImport.serato(crates, fs.name).msg); } catch (e) { msgs.push('Serato: crate non leggibili'); console.warn(e); } }
       if (fs.gone) return this.forget(fs.name);
       Playlists.save(); const n = this.count(fs.name);
       toast(`Chiavetta "${fs.name}": ${brani(n)}${msgs.length ? ' · ' + msgs.join(' · ') : (want ? '' : ' (nessun database Engine o rekordbox: aggiunti i brani delle cartelle)')}`, 8000);
       renderLibrary();
-    } catch (e) { console.warn(e); if (fs.gone) return this.forget(fs.name); toast(`Non riesco a leggere la chiavetta "${fs.name}"`); }
+    } catch (e) { console.warn(e); if (fs.gone) return this.forget(fs.name); fs.bad = ['Questa chiavetta non si legge']; toast(`Non riesco a leggere la chiavetta "${fs.name}"`); }
     show();
     Playlists.renderSide(); updateLibHeader();
   },
@@ -4776,10 +4808,11 @@ const Usb = {
   IC: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h8v6H8z"/><path d="M6 9h12v8a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4z"/><path d="M10.5 5.5h0M13.5 5.5h0"/></svg>',
   // due anelli separati che, uniti, diventano un infinito
   INF: '<svg class="inf" viewBox="0 0 32 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5"/><circle cx="24" cy="8" r="5"/><path pathLength="1" d="M16 8c-2.6-3.4-4.9-5-7.6-5a5 5 0 0 0 0 10c2.7 0 5-1.6 7.6-5s4.9-5 7.6-5a5 5 0 0 1 0 10c-2.7 0-5-1.6-7.6-5z"/></svg>',
-  rowHtml(d, many) {
-    const v = 'usb:' + d.name, nm = escapeHtml(d.name), op = Playlists.open.has(v);
-    return `<div class="usbrow${many && this.split && d.name !== this.cur ? ' rest' : ''}"><button data-lv="${escapeHtml(v)}" class="${lib.view === v || Genres.base(lib.view) === v ? 'on' : ''}"${many ? ` aria-expanded="${op}"` : ''} title="Brani della chiavetta ${nm}${d.h ? '. Doppio clic per darle un nome' : ''}">${many ? `<span class="tw" data-tw="1">${Playlists.IC.ch}</span>` : ''}${this.IC}<span class="nm">${nm}</span> <span class="cnt">${this.count(d.name) || ''}</span></button>` +
-      (many ? '' : this.addHtml()) + `<button class="ib" data-usboff="${nm}" title="Scollega ${nm}" aria-label="Scollega ${nm}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l7 8H5z"/><path d="M5 17h14"/></svg></button></div>`;
+  rowHtml(d) {
+    const one = this.devs.length < 2;
+    const v = 'usb:' + d.name, nm = escapeHtml(d.name), op = Playlists.isOpen(v);
+    return `<div class="usbrow${this.split && d.name !== this.cur ? ' rest' : ''}"><button data-lv="${escapeHtml(v)}" class="${lib.view === v || Genres.base(lib.view) === v ? 'on' : ''}" aria-expanded="${op}" title="Brani della chiavetta ${nm}${d.h ? '. Doppio clic per darle un nome' : ''}"><span class="tw" data-tw="1">${Playlists.IC.ch}</span>${this.IC}<span class="nm">${nm}</span> <span class="cnt">${this.count(d.name) || ''}</span></button>` +
+      (one ? this.addHtml() : '') + `<button class="ib" data-usboff="${nm}" title="Scollega ${nm}" aria-label="Scollega ${nm}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l7 8H5z"/><path d="M5 17h14"/></svg></button></div>`;
   },
   // riga con interruttore nella libreria: cosa fa, com'è adesso, acceso o spento (unire le mie chiavette, condividere col socio)
   swHtml(id, icon, cls = '') { return `<button id="${id}" class="libsw ${cls}">${icon}<span class="lt"><b></b><small></small></span><i class="lsw"></i></button>`; },
@@ -4795,7 +4828,7 @@ const Usb = {
       if (!f) { el.innerHTML = `<div class="usbrow">${this.swHtml('usbFuse', this.INF, 'fuse')}${this.addHtml()}</div><div class="more"></div>`; f = $('#usbFuse'); f.getBoundingClientRect(); }
       f.classList.toggle('fused', this.fused);
       this.swSet(f, this.fused, 'Unisci chiavette', this.fused ? this.devs.map(d => d.name).join(' + ') : `Ora usi solo ${this.cur || this.devs[0].name}`, this.fused ? `Ricerca, Tutti i brani e Automix usano ${all} insieme. Clicca per separarle` : `Unisci ${all}: ricerca, Tutti i brani e Automix le usano come una libreria sola`);
-    } else if (n) h = this.rowHtml(this.devs[0]);
+    }
     if (this.msg) h += `<button disabled>${this.IC}<span>${escapeHtml(this.msg)}</span></button>`;
     if (!window.mmUsb) for (const [i, x] of this.saved.entries()) if (!this.devs.some(d => d.h === x)) h += btn(`data-usbre="${i}"`, 'Rileggi la chiavetta scelta l\'ultima volta', `Ricollega "${this.names[i] || (this.bare(x.name) ? 'chiavetta' : x.name)}"`);
     if (!n && !h) h = btn('id="usbGo"', window.mmUsb ? 'Le chiavette con Engine DJ, rekordbox o Serato si collegano da sole, anche più di una. Se non la vedi, clicca e scegli tu la chiavetta o la cartella' : 'Scegli la chiavetta (o una cartella): la prossima volta si ricollega da sola', 'Collega chiavetta');
@@ -4805,8 +4838,8 @@ const Usb = {
     const el = $('#usbBox'); if (!el) return;
     try { this.fused = localStorage.getItem('mmUsbFuse') === '1'; } catch (e) { }
     $('#sideNav').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-usboff],[data-usbadd],[data-usbre],#usbGo,#usbFuse'); if (!b) return;
-      if (b.dataset.usboff != null) this.eject(b.dataset.usboff); else if (b.dataset.usbre != null) this.reconnect(this.saved[+b.dataset.usbre]);
+      const b = e.target.closest('[data-usboff],[data-usbagain],[data-usbadd],[data-usbre],#usbGo,#usbFuse'); if (!b) return;
+      if (b.dataset.usboff != null) this.eject(b.dataset.usboff); else if (b.dataset.usbagain != null) this.again(b.dataset.usbagain); else if (b.dataset.usbre != null) this.reconnect(this.saved[+b.dataset.usbre]);
       else if (b.id === 'usbFuse') this.fuse(!this.fused); else this.pick();
     });
     // nel browser il nome vero non si può leggere: lo dà il DJ
