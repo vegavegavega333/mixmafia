@@ -13,7 +13,13 @@ const LabCell = {
   put(box) {
     if (!box) return; if (!this.el) { const c = (this.el = document.createElement('canvas')); c.className = 'lab-cell'; c.width = 276; c.height = 148; c.setAttribute('aria-hidden', 'true'); this.A = this.make(); }
     box.prepend(this.el); Soul.watch(this.el, { calm: true, g: this.el.getContext('2d'), draw: (d, t, beat) => this.draw(d.g, t, beat) }); const D = Soul.data.get(this.el); this.over = false; this.on = 0;
+    this.warm(); box.onpointerenter = box.onfocus = () => this.warm(true);
     box.onpointermove = (e) => { const r = this.el.getBoundingClientRect(); this.mx = (e.clientX - r.left) / r.width * 276; this.my = (e.clientY - r.top) / r.height * 148; if (!this.over) { this.over = true; D.calm = false; D.next = 0; Soul.run(); } }; box.onpointerleave = () => { this.over = false; D.calm = true; };
+  },
+  // la sinapsi grande si prepara prima del clic: a porta visibile, nei momenti liberi e mai durante un passaggio. Dopo la chiusura, quando la mano torna sulla porta
+  warm(now) {
+    if (now) return LabOrg.warm(); if (this.set) return; this.set = true; const later = window.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 4000 }) : (f) => setTimeout(f, 600);
+    const go = () => { if (!this.el.offsetParent || document.hidden || Automix.trans) return void setTimeout(go, 1500); later(() => LabOrg.warm()); }; setTimeout(go, 500);
   },
   draw(g, t, beat) {
     if (typeof LabUI !== 'undefined' && LabUI.cur && g._im) return; const W = 276, H = 148, I = g._im || (g._im = g.createImageData(W, H)), D = I.data, A = this.A, K = this.C, S = 44, cx = [45, 231], cy = 74, yaw = Math.sin(t * 0.35) * 0.5, co = Math.cos(yaw), si = Math.sin(yaw); D.fill(0);
