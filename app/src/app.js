@@ -5097,7 +5097,7 @@ function init() {
   window.addEventListener('resize', () => { for (const d of Jam.decks()) d.renderOverview(); });
   window.addEventListener('beforeunload', (e) => { if (decks.A.playing || decks.B.playing) { e.preventDefault(); e.returnValue = ''; } });
 
-  AppUpdate.boot();
+  AppUpdate.boot(); DriverGet.boot();
 
   const LE = { waveA: $('#waveA'), waveB: $('#waveB') };
   const waveSz = { waveA: { w: LE.waveA.clientWidth, h: LE.waveA.clientHeight }, waveB: { w: LE.waveB.clientWidth, h: LE.waveB.clientHeight } };
@@ -5137,7 +5137,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { Moves, Lab, LabUI, LabSound, LabOrg, FX, AppUpdate, DjSoul, Galaxy, Kit, AudioOut, Genres, Quality, SQLiteRO, Sign, Learn, Look, Soul, Soul3, Styles, Pairs, Assist, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, AudioOut, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Moves, Lab, LabUI, LabSound, LabOrg, FX, AppUpdate, DriverGet, DRIVERS, driverFor, DjSoul, Galaxy, Kit, AudioOut, Genres, Quality, SQLiteRO, Sign, Learn, Look, Soul, Soul3, Styles, Pairs, Assist, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, AudioOut, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; const s = Jam.deck(d.id); for (const x of Object.values(decks)) x.el.classList.toggle('focus', x === s); }

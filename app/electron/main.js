@@ -156,6 +156,21 @@ function inside(root, rel) {
   }
 }
 ipcMain.handle('sound:panel', (e) => { assertLocal(e); if (process.platform === 'win32') require('child_process').execFile('control.exe', ['mmsys.cpl,,0'], () => { }); }); // comando fisso, niente arriva dalla pagina
+// ---------- driver delle console ----------
+// La pagina indica quale; da dove si può scaricare lo decide driver.js. Si apre il programma del produttore, e il permesso lo chiede Windows.
+const driver = require('./driver.js'); let drvExe = '', drvBusy = false;
+ipcMain.handle('driver:get', async (e, url) => {
+  assertLocal(e); if (process.platform !== 'win32' || drvBusy || !driver.allowed(String(url))) return; drvBusy = true; drvExe = '';
+  const say = (s) => { if (!e.sender.isDestroyed()) e.sender.send('driver:state', s); }; let last = 0;
+  try {
+    const r = await driver.prepare(String(url), path.join(app.getPath('temp'), 'mixmafia-driver'), (u, o) => require('electron').net.fetch(u, o), (p) => { const n = Date.now(); if (p.done === p.total) say({ state: 'check', ...p }); else if (n - last > 120) { last = n; say({ state: 'down', ...p }); } });
+    drvExe = r.exe; say({ state: 'ready' });
+  } catch (err) { console.error('driver', err?.message || err); say({ state: 'error', at: 'get' }); } finally { drvBusy = false; }
+});
+ipcMain.handle('driver:open', async (e) => {
+  assertLocal(e); if (!drvExe) return; const err = await shell.openPath(drvExe); if (err) console.error('driver', err);
+  if (!e.sender.isDestroyed()) e.sender.send('driver:state', err ? { state: 'error', at: 'open' } : { state: 'open' });
+});
 ipcMain.handle('usb:drives', async (e) => { assertLocal(e); await firstScan; return drives; });
 ipcMain.handle('usb:pick', async (e) => {
   assertLocal(e);

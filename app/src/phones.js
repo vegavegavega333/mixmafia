@@ -79,10 +79,10 @@ const Phones = {
   // ---------- jack della console ----------
   // la console collegata via MIDI ha anche una scheda audio: la si trova dal nome
   card() {
-    let g = null; for (const i of Midi.inputs.values()) { if (i.preset && i.preset.audio) return i.preset.audio; g = g || { name: Midi.port(i.name).replace(/^MIDI\d+\s*\((.*)\)$/i, '$1').replace(/^\d+- /, '') }; }
+    let g = null; for (const i of Midi.inputs.values()) { const k = i.preset && i.preset.audio || driverFor(i.name); if (k) return k; g = g || { name: Midi.port(i.name).replace(/^MIDI\d+\s*\((.*)\)$/i, '$1').replace(/^\d+- /, '') }; }
     return g && g.name.length > 3 ? g : null;
   },
-  cardOf(name) { const p = MIDI_PRESETS.find((x) => x.audio && x.audio.name === name); return p ? p.audio : { name }; },
+  cardOf(name) { const p = MIDI_PRESETS.find((x) => x.audio && x.audio.name === name); return p ? p.audio : DRIVERS.find((x) => x.name === name) || { name }; },
   // Windows può mostrarla come una scheda a più canali o come più uscite a due canali: main = casse, cue = uscita della cuffia se è separata
   plan(c = this.cardOf(this.s.card)) {
     if (!c.name) return null; const N = (t) => t.toLowerCase().replace(/[^a-z0-9]/g, ''), o = this.outs().filter((d) => d.label && (c.re ? c.re.test(d.label) : N(d.label).includes(N(c.name)))); if (!o.length) return null;
@@ -316,11 +316,24 @@ const AudioOut = {
   },
   // cosa fare quando la scheda audio non c'è
   fix() {
-    const c = Phones.card(); if (this.win && c.driver) return `<p>I tasti funzionano, ma a Windows manca il driver audio Denon.</p><ol><li>Scarica il driver e installalo.</li><li>Spegni e riaccendi la console, poi rimettila in Computer Mode.</li><li>Torna qui: la trovo da sola.</li></ol>`;
+    const c = Phones.card(), D = DriverGet, st = D.state(c);
+    if (this.win && (c.driver || c.page)) {
+      if (D.busy() && st !== 'none') return `<p>Scarico il driver ${c.by} dal sito ufficiale.</p>` + D.html();
+      if (st === 'ready') return '<p>Il driver è pronto. Installalo quando la musica è ferma.</p>';
+      if (st === 'open') return `<p>Segui la finestra di installazione di ${c.by}.</p><ol><li>Alla fine spegni e riaccendi la console${c.cm ? ', poi rimettila in Computer Mode' : ''}.</li><li>Torna qui: la trovo da sola.</li></ol>`;
+      if (st === 'error') return `<p>Non sono riuscito a ${D.s.at === 'open' ? 'aprire' : 'scaricare'} il driver. Riprova, o prendilo dal sito di ${c.by}.</p>`;
+      const g = c.driver && window.mmDriver; return `<p>I tasti funzionano, ma Windows non vede la sua scheda audio. Di solito manca il driver ${c.by}.</p><ol><li>${g ? 'Premi Installa il driver: lo scarico dal sito ufficiale.' : 'Scarica il driver dal sito ufficiale e installalo.'}</li><li>Spegni e riaccendi la console${c.cm ? ', poi rimettila in Computer Mode' : ''}.</li><li>Torna qui: la trovo da sola.</li></ol>`;
+    }
     return '<p>I tasti funzionano, ma il computer non vede la sua scheda audio. Controlla che sia in Computer Mode, poi stacca e riattacca il cavo USB.</p>';
   },
   seg() { const n = this.now(); return `<div class="seg am-seg ao-seg" role="group" aria-label="Da dove esce la musica">${[['pc', 'Computer'], ['con', 'Console']].map(([k, t]) => `<button data-ao="${k}" class="${n === k ? 'on' : ''}" aria-pressed="${n === k}">${t}</button>`).join('')}</div>`; },
-  acts() { const c = Phones.card(); return `${this.win && c.driver ? '<button class="primary" data-ao="drv">Scarica il driver</button>' : ''}<button data-ao="try">Riprova</button>${Phones.outs().length ? '<button data-ao="list">Scegli dall\'elenco</button>' : ''}`; },
+  acts() {
+    const c = Phones.card(), st = DriverGet.state(c), B = (k, t, p) => `<button${p ? ' class="primary"' : ''} data-ao="${k}">${t}</button>`; if (this.win && ['down', 'check'].includes(st)) return '';
+    const drv = this.win && (c.driver || c.page) ? st === 'error' ? B('drv', 'Riprova il driver', 1) + B('site', 'Apri il sito') : B('drv', st === 'open' ? 'Riapri installazione' : c.driver && window.mmDriver ? 'Installa il driver' : c.driver ? 'Scarica il driver' : 'Vai al driver', st !== 'open') : '';
+    return drv + B('try', 'Riprova') + (Phones.outs().length && st !== 'error' ? B('list', 'Scegli dall\'elenco') : '');
+  },
+  // lo scaricamento è andato avanti: si ridisegnano riquadro e pannello
+  redo() { this.paint(); if (this.el && this.el.dataset.k === 'no') this.show(true); },
   // sezione dentro Collega › Console MIDI
   html() {
     if (!Phones.n || !this.can()) return ''; const no = this.lacks();
@@ -338,7 +351,8 @@ const AudioOut = {
   click(v, b) {
     if (v === 'pc' || v === 'con') return this.pick(v);
     if (v === 'x') { this.shut = true; return this.hide(); }
-    if (v === 'drv') return window.open(Phones.card().driver, '_blank', 'noopener');
+    if (v === 'drv') return DriverGet.start(Phones.card());
+    if (v === 'site') { const c = Phones.card(); return window.open(c.page || { Denon: DENON_DL, Numark: 'https://www.numark.com' }[c.by], '_blank', 'noopener'); }
     if (v === 'list') { this.shut = true; this.hide(); Phones.open(); return Phones.menuMain(); }
     Phones.find(true).then(() => { if (Phones.plan(Phones.card())) return this.pick('con'); toast('Ancora niente: la scheda audio della console non compare', 4000); });
   }
