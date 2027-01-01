@@ -1600,6 +1600,21 @@ const SQLiteRO = {
     db.select = (name, only) => (db.tables[name.toLowerCase()] ? [...db.each(name, only)] : null);
     return db;
   },
+  // un database Engine della chiavetta può pesare 300 MB, quasi tutti di onde: prima si leggono solo le pagine delle tabelle che servono, messe al loro posto in b
+  // (il resto resta a zero finché non arriva). read(da, a) dà i byte del file
+  async pick(b, read, names) {
+    const put = async (s, e) => { const u = await read(s, Math.min(e, b.length)); if (!u.length) throw new Error('database non leggibile'); b.set(u, s); }; await put(0, 65536);
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength), ps = dv.getUint16(16) === 1 ? 65536 : dv.getUint16(16), have = new Set(); if (ps < 512) throw new Error('database non leggibile'); for (let p = 1; p * ps <= 65536; p++) have.add(p);
+    // un livello dell'albero alla volta; le pagine vicine si leggono insieme
+    const tree = async (roots) => {
+      for (let L = roots; L.length;) {
+        const need = L.filter(p => p > 0 && p * ps <= b.length && !have.has(p)).sort((x, y) => x - y);
+        for (let i = 0; i < need.length;) { let j = i; while (j + 1 < need.length && (need[j + 1] - need[j]) * ps <= 131072 && (need[j + 1] - need[i]) * ps < 4 << 20) j++; await put((need[i] - 1) * ps, need[j] * ps); for (let k = i; k <= j; k++) have.add(need[k]); i = j + 1; }
+        const next = []; for (const p of L) { const at = (p - 1) * ps, h = at + (p === 1 ? 100 : 0); if (b[h] !== 5) continue; for (let c = 0, n = dv.getUint16(h + 3); c < n; c++) next.push(dv.getUint32(at + dv.getUint16(h + 12 + c * 2))); next.push(dv.getUint32(h + 8)); } L = next;
+      }
+    };
+    await tree([1]); const t = this.open(b).tables; await tree(names.map(n => t[n.toLowerCase()]).filter(Boolean).map(x => x.root)); return this.open(b);
+  },
   vi(b, i) { let v = 0; for (let k = 0; k < 9; k++) { const x = b[i + k]; if (k === 8) return [v * 256 + x, i + 9]; v = v * 128 + (x & 127); if (x < 128) return [v, i + k + 1]; } },
   cols(sql) {
     const body = sql.slice(sql.indexOf('(') + 1, sql.lastIndexOf(')')); const parts = []; let d = 0, cur = '';
@@ -1634,16 +1649,21 @@ const EngineDJ = {
     const bl = (m[1].off - m[0].off) / sr / Math.max(1, m[1].beat - m[0].beat); if (!(bl > 0.2 && bl < 1.5)) return null;
     return { bpm: 60 / bl, first: m[0].off / sr - m[0].beat * bl };
   },
-  async importFile(file, dev = '') {
+  // early: solo nomi, generi e playlist, prima che i brani si sveglino (quello che ha salvato il DJ non è ancora caricato: qui non si salva niente).
+  // Con 7000 brani cue e griglie arrivano molto dopo, ma intanto la libreria è già in ordine
+  async importFile(file, dev = '', early) {
     const db = file.select ? file : SQLiteRO.open(await file.arrayBuffer()), BL = ['trackData', 'quickCues', 'beatData'];
-    const tracks = db.select('Track', ['id', 'path', 'filename', 'title', 'artist', 'genre', 'bitrate', 'length', 'sampleRate', 'originDatabaseUuid', 'originTrackId', ...BL]); if (!tracks) throw new Error('nessuna tabella Track');
-    const perf = new Map(); { let t0 = performance.now(); for (const p of db.each('PerformanceData', ['trackId', ...BL])) { perf.set(p.trackId, p); if (performance.now() - t0 > 12) { await new Promise(r => setTimeout(r)); t0 = performance.now(); } } } // un database grande si legge a pezzi, senza fermare lo schermo
+    const tracks = db.select('Track', ['id', 'path', 'filename', 'title', 'artist', 'genre', 'bitrate', 'length', 'sampleRate', 'originDatabaseUuid', 'originTrackId', ...(early ? [] : BL)]); if (!tracks) throw new Error('nessuna tabella Track');
+    const perf = new Map(); { let t0 = performance.now(); if (!early) for (const p of db.each('PerformanceData', ['trackId', ...BL])) { perf.set(p.trackId, p); if (performance.now() - t0 > 12) { await new Promise(r => setTimeout(r)); t0 = performance.now(); } } } // un database grande si legge a pezzi, senza fermare lo schermo
     const find = DJImport.finder(dev), eng = new Map(), orig = new Map(); let matched = 0, cues = 0, grids = 0;
+    let tick = performance.now();
     for (const r of tracks) {
+      if (early && performance.now() - tick > 12) { await new Promise(r => setTimeout(r)); tick = performance.now(); }
+      if (early) for (const k of ['title', 'artist', 'genre']) if (/\0/.test(r[k] || '')) r[k] = ''; // testo lungo finito in una pagina non ancora letta
       const name = DJImport.base(r.filename || r.path), t = find('Engine Library/' + (r.path || ''), name), key = DJImport.key(t, name); eng.set(r.id, key);
       if (r.originDatabaseUuid) orig.set(r.originDatabaseUuid + '|' + r.originTrackId, key);
       if (!t) continue; matched++; if (r.bitrate > 0) t.ekb = r.bitrate;
-      if (r.title && t.title === parseName(t.name).title) t.title = r.title; if (r.artist && !t.artist) t.artist = r.artist; if (Smart.outside(t, r.genre)) saveTrackMeta(t);
+      if (r.title && t.title === parseName(t.name).title) t.title = r.title; if (r.artist && !t.artist) t.artist = r.artist; const g0 = Smart.outside(t, r.genre); if (early) { t.gxNew = t.gxNew || g0; continue; } if (g0 || t.gxNew) { t.gxNew = false; saveTrackMeta(t); }
       const p = perf.get(r.id) || r; // Engine 2/3: tabella a parte; Engine 1.x: colonne nella stessa tabella
       const sr = this.sr(await this.unz(p.trackData)) || r.sampleRate || 44100;
       const c = this.cues(await this.unz(p.quickCues), sr);
@@ -4578,9 +4598,11 @@ const Usb = {
         return { name: nm, size: st.size, lastModified: Math.round(st.mtime), type: '', arrayBuffer: whole, slice: (s, e) => lazy(s, Math.min(e == null ? st.size : e, st.size)) };
       },
       // un database da centinaia di MB arriva a pezzi: in un colpo solo fermerebbe la finestra
-      async bytes(rel, tell) {
+      async size(rel) { return (await A.stat(root, rel)).size; },
+      part: (rel, s, e) => A.read(root, rel, s, e),
+      async bytes(rel, tell, into) {
         const { size } = await A.stat(root, rel), P = 16 << 20; if (size <= P) return new Uint8Array(await A.read(root, rel));
-        const out = new Uint8Array(size); let at = 0;
+        const out = into && into.length === size ? into : new Uint8Array(size); let at = 0;
         while (at < size) { const b = await A.read(root, rel, at, Math.min(size, at + P)); if (!b.length) break; out.set(b, at); at += b.length; if (tell) tell(at / size); }
         return at < size ? out.subarray(0, at) : out;
       }
@@ -4605,7 +4627,7 @@ const Usb = {
     }
     return out;
   },
-  async tryBytes(fs, rel, tell) { try { return await fs.bytes(rel, tell); } catch (e) { return null; } },
+  async tryBytes(fs, rel, tell, into) { try { return await fs.bytes(rel, tell, into); } catch (e) { return null; } },
   // nel browser la radice di un'unità Windows non ha un nome: arriva "\\". Si chiama "Chiavetta 1", "Chiavetta 2" finché il DJ non le dà il suo
   bare: (n) => !/[^\\/\s:]/.test(n || ''),
   nick(h) {
@@ -4637,6 +4659,8 @@ const Usb = {
     const w = v(lib.view || 'all'); this.render(); Playlists.renderSide(); if (w !== (lib.view || 'all')) { lib.view = w; Playlists.renderSide(); renderLibrary(true); } updateLibHeader(); Genres.draw(); return true;
   },
   async read(fs) {
+    // prima volta con questa chiavetta: si apre la prima sorgente, le altre restano chiuse
+    const show = () => { const g = ['engine', 'rekordbox', 'serato'].map(s => s + '|' + fs.name), n = g.find(x => Playlists.roots(x).length), key = n ? 'g:' + n : 'gd:' + fs.name; if (![...g.map(x => 'g:' + x), 'gd:' + fs.name].some(k => Playlists.open.has(k) || Playlists.open.has('!' + k))) Playlists.setOpen(key, true); };
     const say = (p) => { this.msg = `Leggo ${fs.name}…${p ? ' ' + Math.round(p * 100) + '%' : ''}`; this.render(); }; say();
     try {
       // prima i nomi dei brani, che arrivano subito: un database Engine da centinaia di MB, letto attraverso la console, può metterci minuti
@@ -4652,13 +4676,17 @@ const Usb = {
       let bad = await open(idx); if (bad.length && !fs.gone) { await new Promise(r => setTimeout(r, 1000)); bad = await open(bad); }
       if (fs.gone) return;
       await addFiles(files, { usb: fs.name, quiet: true, dirs, lazy: new Set(files) }); if (fs.gone) return this.forget(fs.name); Playlists.renderSide();
-      const lost = [], take = async (k, rel, what, tell) => { let b = await this.tryBytes(fs, rel, tell); for (let i = 0; !b && i < 3 && !fs.gone && has(k, false); i++) { await new Promise(r => setTimeout(r, 1500)); b = await this.tryBytes(fs, rel, tell); } if (!b && has(k, false)) lost.push(what); return b; };
-      let eng = await take('engine', 'Engine Library/Database2/m.db', 'Engine DJ', say), edb = null; const pdb = await take('pioneer', 'PIONEER/rekordbox/export.pdb', 'rekordbox');
+      const lost = [], take = async (k, rel, what, tell, into) => { let b = await this.tryBytes(fs, rel, tell, into); for (let i = 0; !b && i < 3 && !fs.gone && has(k, false); i++) { await new Promise(r => setTimeout(r, 1500)); b = await this.tryBytes(fs, rel, tell, into); } if (!b && has(k, false)) lost.push(what); return b; };
+      // titoli, generi e playlist di Engine subito: da un database grande si leggono prima solo quelle pagine
+      const M = 'Engine Library/Database2/m.db'; let early = false, slot = null;
+      const names = async (db) => { if (early || fs.gone) return; try { await EngineDJ.importFile(db, fs.name, true); early = true; lib.named = (lib.named || 0) + 1; Genres.changed(); show(); Playlists.renderSide(); renderLibrary(); } catch (e) { console.warn(e); } };
+      if (fs.part) try { const n = await fs.size(M); if (n > 16 << 20) { slot = new Uint8Array(n); await names(await SQLiteRO.pick(slot, (s, e) => fs.part(M, s, e), ['Track', 'Playlist', 'PlaylistEntity', 'Information'])); } } catch (e) { } // senza database, o non leggibile così: si passa da quello intero
+      let eng = await take('engine', M, 'Engine DJ', say, slot), edb = null; slot = null; const pdb = await take('pioneer', 'PIONEER/rekordbox/export.pdb', 'rekordbox');
       // quali brani servono: quelli nei database; senza database tutti i brani audio della chiavetta
       let want = null;
       if (eng || pdb) {
         want = new Set();
-        if (eng) { try { edb = SQLiteRO.open(eng); for (const r of edb.select('Track', ['filename', 'path']) || []) want.add(DJImport.base(r.filename || r.path)); } catch (e) { console.warn(e); } }
+        if (eng) { try { edb = SQLiteRO.open(eng); for (const r of edb.select('Track', ['filename', 'path']) || []) want.add(DJImport.base(r.filename || r.path)); } catch (e) { console.warn(e); } if (edb) await names(edb); }
         if (pdb) { try { for (const r of RekordboxPdb.parse(pdb).tracks.values()) want.add(DJImport.base(r.file || r.path)); } catch (e) { console.warn(e); } }
       }
       // brani che stanno nel database Engine ma non nelle cartelle lette (una cartella che non ha risposto): si cercano uno per uno
@@ -4688,8 +4716,7 @@ const Usb = {
       toast(`Chiavetta "${fs.name}": ${brani(n)}${msgs.length ? ' · ' + msgs.join(' · ') : (want ? '' : ' (nessun database Engine o rekordbox: aggiunti i brani delle cartelle)')}`, 8000);
       renderLibrary();
     } catch (e) { console.warn(e); if (fs.gone) return this.forget(fs.name); toast(`Non riesco a leggere la chiavetta "${fs.name}"`); }
-    // prima volta con questa chiavetta: si apre la prima sorgente, le altre restano chiuse
-    { const g = ['engine', 'rekordbox', 'serato'].map(s => s + '|' + fs.name), n = g.find(x => Playlists.roots(x).length), key = n ? 'g:' + n : 'gd:' + fs.name; if (![...g.map(x => 'g:' + x), 'gd:' + fs.name].some(k => Playlists.open.has(k) || Playlists.open.has('!' + k))) Playlists.setOpen(key, true); }
+    show();
     Playlists.renderSide(); updateLibHeader();
   },
   // toglie i brani che stavano solo lì (non quelli sui deck); chi è anche sul PC o su un'altra chiavetta si legge da là
