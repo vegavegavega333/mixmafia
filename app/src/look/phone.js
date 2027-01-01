@@ -59,7 +59,7 @@ const Phone = {
     n.innerHTML = `<div class="ph-top"></div>${G.map(([g, l]) => `<div class="ph-g ${g}">${l.map(([k, t, i]) => `<button data-v="${k}" title="${t}"><i>${i}</i><span>${t}</span></button>`).join('')}</div>`).join('')}`;
     const top = n.firstChild, m = $('.master'); m.title = 'Volume generale'; top.append(m);
     const small = (k, t, i) => { const f = document.createElement('button'); f.dataset.v = k; f.title = t; f.setAttribute('aria-label', t); f.innerHTML = i; top.append(f); };
-    if (!this.app) small('full', 'Schermo intero', S('full')); small('set', 'Impostazioni', own('#settingsBtn svg'));
+    if (!this.app) small('full', 'Schermo intero', S('full')); small('soul', 'La tua DJ Soul', '<i class="ph-me"></i>'); small('set', 'Impostazioni', own('#settingsBtn svg'));
     n.onclick = (e) => { const x = e.target.closest('button[data-v]'); if (x) this.pick(x.dataset.v); };
     const veil = document.createElement('div'); veil.id = 'phVeil'; veil.onclick = () => this.open(false);
     addEventListener('keydown', (e) => { if (e.key === 'Escape' && this.shown) this.open(false); });
@@ -80,7 +80,7 @@ this.btn.title = 'Apri il menu'; this.btn.setAttribute('aria-label', 'Apri il me
     if (k === 'rec') { $('#rec').click(); return this.lamps(); }
     this.open(false);
     if (k === 'mix' || k === 'lib' || k === 'friends') this.go(k); else if (k === 'auto') showTab('automix');
-    else if (k === 'hp') { this.go('mix'); $('#hpBtn').click(); } else if (k === 'full') this.full(true); else if (k === 'set') $('#settingsBtn').click();
+    else if (k === 'hp') { this.go('mix'); $('#hpBtn').click(); } else if (k === 'full') this.full(true); else if (k === 'set') $('#settingsBtn').click(); else if (k === 'soul') DjSoul.open();
     else { const b = $(`.tabs [data-tab="${k}"]`); if (b) b.click(); } // Richieste e Collega si preparano al clic sulla loro scheda
   },
   lamps() {
