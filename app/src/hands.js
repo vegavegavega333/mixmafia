@@ -658,12 +658,15 @@ const FxPop = {
 
 // ---- agganci al Deck e all'Automix ----
 {
-  const P = Deck.prototype, o = { posAt: P.posAt, play: P.play, pause: P.pause, toggle: P.toggle, seek: P.seek, setLoop: P.setLoop, exitLoop: P.exitLoop };
+  const P = Deck.prototype, o = { posAt: P.posAt, play: P.play, pause: P.pause, toggle: P.toggle, seek: P.seek, setLoop: P.setLoop, exitLoop: P.exitLoop, swapBuffer: P.swapBuffer };
+  const own = (d, s) => { const g = s._g = ctx.createGain(); s.disconnect(); s.connect(g); g.connect(d.ch.gate); }; // volume della singola sorgente, per gli incroci
   P.posAt = function (t) { return this.scr ? this.scr.T : o.posAt.call(this, t); };
   const drop = (d) => { if (d._cen) Hands.censor(d, false); if (d.scr) Hands.scratchAbort(d); if (d._brk) Hands.brakeCancel(d); if (d._roll) { const p = Hands.slipPos(d, ctx.currentTime), r = d._roll; d._roll = null; d.loop = r.prev; if (!r.prev) d.segs = [{ t: ctx.currentTime, pos: p, rate: d.rate }]; } };
   P.play = function (...a) { if (!Hands._mine) drop(this); const was = this.src, r = o.play.apply(this, a), h = Hands.S[this.id], s = this.src;
-    if (s && s !== was) { const g = s._g = ctx.createGain(); s.disconnect(); s.connect(g); g.connect(this.ch.gate); } // volume della singola sorgente, per gli incroci
+    if (s && s !== was) own(this, s);
     if (h) h.fx.lock(!Hands._mine); return r; };
+  // anche la copia con la voce separata, che arriva a brano avviato: senza il suo volume CENSOR e incroci non funzionavano fino al Play dopo
+  P.swapBuffer = function (nb) { const was = this.src; o.swapBuffer.call(this, nb); const s = this.src; if (s && s !== was && !s._g) own(this, s); };
   P.pause = function (...a) { drop(this); const h = Hands.S[this.id]; if (h) h.fx.halt(); return o.pause.apply(this, a); };
   P.seek = function (...a) { drop(this); return o.seek.apply(this, a); };
   P.setLoop = function (...a) { if (this.scr) return; if (this._roll) Hands.rollEnd(this); return o.setLoop.apply(this, a); };
