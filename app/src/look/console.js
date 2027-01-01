@@ -12,7 +12,7 @@ const ConsoleUI = {
     ['etc', 'Altro', []]
   ],
   // più comandi stanno sullo stesso punto del disegno
-  SPOT: { touch: 'jog', vinyl: 'jog', brake: 'jog', bendm: 'rate', bendp: 'rate', bpmback: 'rate', fxbeat: 'fxsel', fxok: 'fxsel', loop: 'loopsel', loopoff: 'loopsel', loopin: 'loopsel', censor: 'jog', shift: 'pads', skipb: 'jumpb', skipf: 'jumpf', view: 'browse', pads: 'pads', roll: 'pads', rollsel: 'pads', listprev: 'browse', listnext: 'browse', loadfree: 'browse', automix: 'auto', mixnow: 'auto', fxswitch: 'auto' },
+  SPOT: { touch: 'jog', vinyl: 'jog', brake: 'jog', bendm: 'rate', bendp: 'rate', bpmback: 'rate', fxbeat: 'fxsel', fxok: 'fxsel', loop: 'loopsel', loopoff: 'loopsel', loopin: 'loopsel', censor: 'jog', shift: 'pads', skipb: 'jumpb', skipf: 'jumpf', view: 'browse', pads: 'pads', roll: 'pads', rollsel: 'pads', listprev: 'browse', listnext: 'browse', loadfree: 'browse', automix: 'auto', mixnow: 'auto', whole: 'auto', fxswitch: 'auto' },
   spot(a, d, i) { a = a.replace(/Lsb$/, ''); if (a === 'pad') a = i < 4 ? 'hot' + (i + 1) : 'pads'; a = this.SPOT[a] || a; return a === 'browse' || a === 'auto' || MIDI_ONE.has(a) ? a : a + (d || ''); },
   // il comando come va letto: "Play / pausa", e su quale deck
   name(a) { const x = [...MIDI_ACTIONS, ...MIDI_GLOBAL, ...MIDI_PHONES].find((y) => y[0] === a); return a === 'pfl' ? 'Ascolta in cuffia' : x ? x[1] : a; },

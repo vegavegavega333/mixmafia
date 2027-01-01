@@ -103,6 +103,7 @@ const AutomixUI = {
     return `<div class="am-t ${cls}" data-d="${d}" data-cov="${t.id}">${covHtml(t)}<div><b>${escapeHtml(t.title)}</b><span>${sub}</span></div>${Jam.on ? `<em class="nm">${escapeHtml(Jam.label(decks[d]))}</em>` : `<em>${d}</em>`}</div>`;
   },
   status(am, msg) {
+    const inc = am.incoming, id = inc ? inc.id : ''; if (document.body.dataset.amin !== id) document.body.dataset.amin = id; // a switch partito, in libreria torna il tasto del deck che entra
     const el = $('#amState'), O = am.lead, now = ctx.currentTime;
     // appena finito lo switch il brano dopo sta arrivando: si cambia una volta sola, quando c'è, invece di accorciarsi e riallungarsi
     if (!msg && !am.trans && am._loading && el._k && performance.now() - (am._endAt || -9e9) < 1500) return;
@@ -120,7 +121,7 @@ const AutomixUI = {
         if (!this.wait || this.wait.k !== tk || left > this.wait.max) this.wait = { k: tk, max: left };
         prog = this.wait.max ? 1 - left / this.wait.max : 1; txt = fmtDur(left); key = 'on' + tk;
         h += this.bar(O.id, am.to.id) + this.card(am.to.id, nt, `${p.iBpm.toFixed(0)} BPM · ${p.keyLabel}`, 'next') +
-          `<div class="am-chips">${Sign.say ? `<span class="chip strong">Soul · ${Sign.say}</span>` : ''}<span class="chip strong">${STYLE_NAMES[p.style]}</span><span class="chip" title="${p.where}">${p.where.split(' (')[0].split(' · ')[0]}</span></div>` +
+          `<div class="am-chips">${Sign.say ? `<span class="chip strong">Soul · ${Sign.say}</span>` : ''}<span class="chip strong">${STYLE_NAMES[p.style]}</span><span class="chip" title="${p.where}">${p.where.split(' (')[0].split(' · ')[0]}</span><button class="chip am-whole" data-whole aria-pressed="${!!am.whole}" title="Lo switch parte solo alla fine di questo brano. Vale solo per lui">Lascia finire</button></div>` +
           `<div class="am-entry"><span class="am-k">Ingresso</span><div class="seg mini am-seg">${Object.entries(ENTRY_NAMES).map(([k, v]) => `<button data-ent="${k}" class="${k === ent ? 'on' : ''}">${v}</button>`).join('')}</div></div>`;
       } else if (O.remote) h += Jam.waiting();
       else h += `<div class="am-msg">${am._re ? `Cambio al volo: preparo «${escapeHtml(am._re.t.title)}», intanto il deck ${O.id} continua.` : !O.a ? 'Sto analizzando questo brano, poi preparo il prossimo.' : $('#amAuto').checked ? 'Nessun altro brano: resta questo fino alla fine.' : 'Automix parziale: carica tu il prossimo brano.'}</div>`;
@@ -176,7 +177,7 @@ const AutomixUI = {
     }
     if (cut0) cut0.remove();
     let cur = el.querySelector('.qitem:not(.bye)'); for (const d of list) { if (d === cur) cur = cur.nextElementSibling; else el.insertBefore(d, cur); }
-    if (mine && some && mine < list.length) { const c = cut0 || document.createElement('div'); c.className = 'am-cut'; c.textContent = 'Poi il percorso'; el.insertBefore(c, list[mine]); if (!cut0 && vis && !still) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); }
+    if (mine && some && mine < list.length) { const c = cut0 || document.createElement('div'); c.className = 'am-cut'; c.textContent = SetPath.picks.length ? 'Poi brani simili ai tuoi' : 'Poi il percorso'; el.insertBefore(c, list[mine]); if (!cut0 && vis && !still) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); }
     if (am.queue.length > list.length) { const h = document.createElement('div'); h.className = 'hint'; h.textContent = `e altri ${am.queue.length - list.length} brani`; el.append(h); }
     this.covers(el);
     if (!vis || still) return;
