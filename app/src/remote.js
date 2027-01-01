@@ -231,6 +231,7 @@ const Remote = {
           msg = `Caricato su ${d.id}: ${t.title}`; break;
         }
         case 'vote': ok = Votes.answer(p.n, p.v); if (!ok) msg = 'Troppo tardi per questo switch: lo trovi nello storico sul computer'; break;
+        case 'note': ok = Votes.remark(p.n, p.t); if (!ok) msg = 'Nota non salvata: la scrivi dallo storico sul computer'; break;
         case 'qadd': { const t = tr(p.id); if (!t) { ok = false; break; } ok = Automix.add(t) !== false; msg = ok ? 'In coda: ' + t.title : 'Questa canzone c\'è già'; break; }
         case 'qnext': {
           const t = tr(p.id); if (!t) { ok = false; break; }

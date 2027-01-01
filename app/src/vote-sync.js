@@ -32,7 +32,7 @@ const VoteSync = {
   },
   row(a, b, r, P) {
     const how = {}; for (const st of Object.keys(r.s)) { const h = r.how && r.how.style === st ? r.how : P.H.get([a, b, st].join('\n')); if (h) how[st] = h; }
-    const o = { s: r.s, f: r.f, how, a: P.T.get(a), b: P.T.get(b) };
+    const o = { s: r.s, f: r.f, note: r.note, how, a: P.T.get(a), b: P.T.get(b) };
     if (JSON.stringify(o).length > this.ROW) o.how = {}; // un piano fuori misura non deve fermare gli altri voti
     return { a, b, at: r.at || 1, r: o };
   },
@@ -55,6 +55,7 @@ const VoteSync = {
         const s = {}; for (const st of Object.keys(r.s)) if ((st === '' || fxById(st)) && Math.abs(r.s[st]) === 1) s[st] = r.s[st]; if (!Object.keys(s).length) continue;
         const how = r.how || {}, up = Object.keys(s).find((st) => s[st] > 0 && how[st] && how[st].style === st), q = { s, how: up ? Backup.clean(how[up]) : null, at, u: this.tag(), f: {} };
         for (const st of Object.keys(s)) { const f = Taste.feat(r.f && r.f[st] ? { diff: r.f[st].d, g: r.f[st].g } : how[st]); if (f) q.f[st] = Backup.clean(f); }
+        for (const st of Object.keys(s)) { const t = r.note && typeof r.note[st] === 'string' && VoteUI.text(r.note[st]); if (t) Votes.jot(q, st, t); }
         Votes.put(v.a, v.b, q); o.m[k] = at; n++;
       }
       if (d.votes.length) last = d.last || last; if (n) { Votes.save(); SetMemory.render(); }
@@ -89,7 +90,7 @@ const VoteSync = {
   note() {
     if (this.el || !Votes.from.size || $('#toast') === null) return; if (Automix.trans) return this.soon(5000);
     const el = this.el = document.createElement('div'); el.className = 'vs-note'; el.setAttribute('role', 'status');
-    el.innerHTML = `<b>L'Automix impara dai tuoi voti</b><p>Una copia va nel tuo account: titoli, nomi dei file e com'era lo switch, mai la musica. Così ti segue su ogni computer e ci aiuta a migliorare gli switch. Si spegne in Impostazioni, Account.</p><div><button class="ghost" data-n="0">Non inviare</button><button class="primary" data-n="1">Va bene</button></div>`;
+    el.innerHTML = `<b>L'Automix impara dai tuoi voti</b><p>Una copia va nel tuo account: titoli, nomi dei file, com'era lo switch e le note che scrivi, mai la musica. Così ti segue su ogni computer e ci aiuta a migliorare gli switch. Si spegne in Impostazioni, Account.</p><div><button class="ghost" data-n="0">Non inviare</button><button class="primary" data-n="1">Va bene</button></div>`;
     el.onclick = async (e) => {
       const b = e.target.closest('[data-n]'); if (!b) return;
       if (b.dataset.n === '1') { localStorage.setItem(this.OK, this.user()); this.hush(); return this.soon(300); }

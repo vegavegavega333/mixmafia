@@ -22,7 +22,12 @@ const VoteUI = {
 .vt .hl{opacity:0}.vt .hl.l{clip-path:polygon(0 0,50% 0,42% 28%,58% 48%,45% 68%,50% 100%,0 100%)}.vt .hl.r{clip-path:polygon(100% 0,50% 0,42% 28%,58% 48%,45% 68%,50% 100%,100% 100%)}
 .vt .ry{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none}
 .vt .ry i{position:absolute;left:-2px;top:-7px;width:4px;height:14px;border-radius:4px;opacity:0}
-.vt .rg{position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 0 0 2px #ff2d4d;opacity:0;pointer-events:none}`,
+.vt .rg{position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 0 0 2px #ff2d4d;opacity:0;pointer-events:none}
+.vn{--vf:13.5px;position:relative;min-width:0}
+.vn textarea{display:block;box-sizing:border-box;width:100%;height:calc(var(--vf)*1.35 + 16px);min-height:0;max-height:calc(var(--vf)*5.4 + 16px);margin:0;padding:8px 11px;border:0;border-radius:11px;outline:0;resize:none;overflow:auto;scrollbar-width:none;background:var(--vbg,rgba(255,255,255,.07));box-shadow:none;color:#fff;font:inherit;font-size:var(--vf);font-weight:600;line-height:1.35;user-select:text;-webkit-user-select:text;transition:box-shadow .2s}
+.vn textarea::placeholder{color:var(--dim,#a3a9bb);opacity:1}
+.vn textarea:focus{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.55)}
+.vn small{display:block;margin:5px 11px 0;color:var(--dim,#a3a9bb);font-size:12.5px;line-height:1.25}`,
   style() { if (document.getElementById('vtCss')) return; const s = document.createElement('style'); s.id = 'vtCss'; s.textContent = this.CSS; document.head.append(s); },
   get still() { return matchMedia('(prefers-reduced-motion:reduce)').matches; },
 
@@ -77,6 +82,29 @@ const VoteUI = {
     clearTimeout(e._vt); e.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-7px)' }], { duration: 130, easing: 'ease-in', fill: 'forwards' });
     e._vt = setTimeout(() => { e.textContent = t; for (const a of e.getAnimations()) a.cancel(); e.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: this.OUT }); }, 130);
   },
+  // la nota sotto i tasti: cosa migliorare in quello switch. Facoltativa, non cambia il voto. Si salva da sola mentre si scrive, Invio chiude.
+  // o = { shared: va anche nell'account, save(testo), done() dopo Invio, type() a ogni tasto, out() quando si esce dal campo }
+  MAX: 240,
+  text(t) { return String(t == null ? '' : t).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, this.MAX); },
+  field(text, o) {
+    const f = document.createElement('div'); f.className = 'vn';
+    f.innerHTML = `<textarea rows="1" maxlength="${this.MAX}" placeholder="Cosa miglioreresti?" aria-label="Cosa miglioreresti in questo switch" enterkeyhint="done"></textarea><small>${o.shared ? 'La legge chi migliora l\'Automix' : 'Resta sul tuo computer'}</small>`;
+    const ta = f.firstChild; let last = this.text(text), t = 0; ta.value = last;
+    const grow = () => { if (!ta.scrollHeight) return; ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
+    f.commit = () => { clearTimeout(t); const v = this.text(ta.value); if (v !== last) { last = v; o.save(v); } };
+    f.retry = () => { last = null; }; // non è arrivata: al prossimo salvataggio si rimanda
+    f.busy = () => document.activeElement === ta;
+    f.set = (v) => { v = this.text(v); if (f.busy() || v === last) return; last = v; ta.value = v; grow(); };
+    f.focus = () => ta.focus({ preventScroll: true }); f.grow = grow;
+    ta.oninput = () => { grow(); clearTimeout(t); t = setTimeout(f.commit, 800); if (o.type) o.type(); };
+    ta.onfocus = () => { if (o.type) o.type(); };
+    ta.onkeydown = (e) => { // i tasti non devono arrivare ai deck
+      e.stopPropagation(); if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return; e.preventDefault(); f.commit(); ta.blur(); if (e.key === 'Enter' && o.done) o.done();
+    };
+    ta.onblur = () => { f.commit(); if (o.out) o.out(); };
+    requestAnimationFrame(grow); return f;
+  },
+  thanks: 'Nota salvata',
   ask: 'Com\'era lo switch?',
   said: (v, again) => (v > 0 ? 'Te lo ripropongo' : v < 0 ? (again ? 'Non li metto più di fila' : 'La prossima volta cambio') : VoteUI.ask),
 };
