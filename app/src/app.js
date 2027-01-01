@@ -2477,7 +2477,7 @@ const Automix = {
   undoSwitch() {
     const tr = this.trans, { O, I } = tr, now = ctx.currentTime, co = O.ch, ci = I.ch, out = this.outTime(tr), dur = Math.max(0.25, out), bass = ci.autoLow.gain.value > -10 && out > 0;
     this.trans = null; this.plan = null; tr.x.dead = true; I._sw = null; this.recent = this.recent.slice(0, -1); this.lastStyle = this.recent[this.recent.length - 1];
-    this.hushBits(tr.bits, now); const low = this.whole(co, now, dur, 0.03); this.restoreStems();
+    this.hushBits(tr.bits, now); const low = this.openWide(co, now, dur, 0.03); this.restoreStems();
     if (bass) { // i bassi tornano a chi resta in un colpo solo: mai due bassi insieme
       const z = now + dur, lo = co.autoLow.gain, li = ci.autoLow.gain, v = low; lo.cancelScheduledValues(now); lo.setValueAtTime(v, now); lo.setValueAtTime(v, z - 0.03); lo.linearRampToValueAtTime(0, z);
       li.cancelScheduledValues(now); li.setValueAtTime(0, now); li.setValueAtTime(0, z - 0.03); li.linearRampToValueAtTime(-40, z);
@@ -3037,7 +3037,7 @@ const Automix = {
   // lo switch appena programmato non si può fare: il brano in onda torna come prima, chi entrava si ferma, e si sceglie un nuovo momento
   again(O, I, was) {
     const now = ctx.currentTime, x = this._x, p = was.p; if (x) x.dead = true; this.trans = null; this._x = null; I._sw = null;
-    this.hushBits(this.bits || [], now); this.whole(O.ch, now, 0.03); this.restoreStems(); O.setRate(was.rate); O._mixed = was.mixed;
+    this.hushBits(this.bits || [], now); this.openWide(O.ch, now, 0.03); this.restoreStems(); O.setRate(was.rate); O._mixed = was.mixed;
     I.stop(); I.loop = null; I.rateNow = 1; I.setRate(1); I.ch.resetAuto(); I.ch.autoGain.gain.setValueAtTime(0, now); I._amFrom = was.from;
     this.recent = was.recent; this.lastStyle = was.style; this.tries = (this.tries || 0) + 1;
     this.plan = Jam.plan(O, I, 'now', this.tries > 2 ? 'echo' : p.sel === 'random' ? p.style : p.sel); this.status();
@@ -3049,7 +3049,7 @@ const Automix = {
   },
   hushBits(bits, now) { for (const { s, g } of bits) { try { g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(0, now, 0.01); s.stop(now + 0.06); } catch (e) { } } },
   // il canale di chi resta in onda torna intero da dove si trova, senza scalini. Torna quanto erano aperti i bassi
-  whole(co, now, dur, gate) {
+  openWide(co, now, dur, gate) {
     const back = [[co.gate.gain, 1, gate], [co.autoGain.gain, 1], [co.autoLow.gain, 0], [co.autoMid.gain, 0], [co.autoHi.gain, 0], [co.autoHP.frequency, 10], [co.autoLP.frequency, 22000]].map(([p, to, d]) => [p, p.value, to, d || dur]);
     co.resetAuto(true); for (const [p, v, to, d] of back) { p.cancelScheduledValues(now); p.setValueAtTime(v, now); p.linearRampToValueAtTime(to, now + d); }
     return back[2][1];
