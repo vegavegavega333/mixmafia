@@ -3,7 +3,7 @@
 // Il server (funzione "friends") tiene amicizie e messaggi. Le canzoni no: passano da PC a PC (friend-files.js).
 // Tempo reale (link.js): una stanza segreta mia, dove il server avvisa "c'è una novità", e una per ogni amico, per sapere chi è online,
 // invitarsi a suonare e chiedersi i file. Se un avviso si perde l'app ricontrolla comunque da sola.
-// Trascinare un brano sulle foto e "Manda a": friend-send.js.
+// Trascinare un brano sulle foto e "Manda a": friend-send.js. I DJ sulla stessa Wi-Fi, in cima: friend-near.js.
 const Friends = (() => {
   const svg = (d, w = 1.8) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const I = {
@@ -39,20 +39,20 @@ const Friends = (() => {
       do { again = false; const r = await api('sync'); if (!linked()) { reset(); break; } tried = true; lastSync = Date.now(); down = !r || r.status !== 200 || !whole(r.data); if (down) paint(); else take(r.data); } while (again);
     })().finally(() => { busy = null; }));
   }
-  function reset() { if (box) box.close(); box = null; for (const r of rooms.values()) r.C.close(); rooms.clear(); chats.clear(); me = null; list = []; asks = []; sent = []; sel = 0; tried = false; told(); paint(); }
+  function reset() { if (box) box.close(); box = null; for (const r of rooms.values()) r.C.close(); rooms.clear(); chats.clear(); me = null; list = []; asks = []; sent = []; sel = 0; tried = false; Near.stop(); told(); paint(); }
   // un Wi-Fi con la pagina di accesso risponde 200 con altro dentro: vale come rete assente
   const whole = (d) => !!(d && d.me && d.inbox && [d.friends, d.asks, d.sent].every(Array.isArray));
   function take(d) {
     if (me && me.no !== d.me.no) reset();
     const was = handle(), old = new Map(list.map((f) => [f.no, f])); me = d.me; asks = d.asks; sent = d.sent; list = d.friends; tried = true;
-    if (!box || box.key !== d.inbox) { if (box) box.close(); box = MMLink.join({ topic: 'mmu-' + d.inbox, role: 'guest', p2p: false, calm: true, onMsg: (ev) => { if (ev === 'new') soon(); } }); box.key = d.inbox; }
+    if (!box || box.key !== d.inbox) { if (box) box.close(); box = MMLink.join({ topic: 'mmu-' + d.inbox, role: 'guest', p2p: false, calm: true, onMsg: (ev, p) => { if (ev === 'new') soon(); else Near.heard(ev, p); } }); box.key = d.inbox; }
     for (const [no, r] of rooms) if (!F(no) || F(no).room !== r.key) { r.C.close(); rooms.delete(no); chats.delete(no); }
     for (const f of list) if (!rooms.has(f.no)) enter(f);
     if (sel && !F(sel)) { sel = 0; phoneList(); }
     // chat già aperte in cui è cambiato qualcosa
     for (const f of list) { const c = chats.get(f.no), o = old.get(f.no); if (c && c.loaded && (!o || JSON.stringify(o.last) !== JSON.stringify(f.last))) { c.stale = true; if (f.no === sel && shown) load(f.no); } }
     if (was !== handle()) { if (window.B2B) B2B.profileChanged(); if (!$('#settings').hidden && Settings.sec === 'account') Settings.render(); }
-    order(); told(); paint(); loadFaces(); if (B2B.linked) B2B.core.repaint(); Files.kick();
+    order(); told(); paint(); loadFaces(); if (B2B.linked) B2B.core.repaint(); Files.kick(); Near.start();
   }
   let soonT = 0; const soon = () => { clearTimeout(soonT); soonT = setTimeout(sync, 60); };
   const when = (f) => (f.last ? f.last.at : f.since);
@@ -76,30 +76,40 @@ const Friends = (() => {
   function heard(no, ev, p, from, mine) {
     const f = F(no); if (!f) return;
     if (mine) { if ((ev === 'playok' || ev === 'playno') && call && call.no === no) ring(null); return; }   // un'altra mia finestra ha già risposto
-    if (ev === 'play') { if (!/^[A-Z0-9]{12}$/.test(p.code)) return; if (B2B.linked) return tell(no, 'playno', { why: 'busy' }, from); ring({ no, code: p.code }); }
+    if (/^play/.test(ev)) called(f, ev, p, (e, d) => tell(no, e, d, e === 'playno' && d ? from : '')); else Files.heard(no, ev, p, from);
+  }
+  // un invito, o la sua risposta: da un amico (la nostra stanza) o da un DJ sulla stessa Wi-Fi (friend-near.js). back = come rispondergli
+  function called(w, ev, p, back) {
+    const no = w.no;
+    if (ev === 'play') { if (!/^[A-Z0-9]{12}$/.test(p.code)) return; if (B2B.linked || (call && call.no !== no)) return back('playno', { why: 'busy' }); ring({ no, w, code: p.code, lib: !!p.lib, back }); }
     else if (ev === 'playx') { if (call && call.no === no) ring(null); }
-    else if (ev === 'playok') { if (invite && invite.no === no) { endInvite(); toDecks(); } }
-    else if (ev === 'playno') { if (invite && invite.no === no) { cancel(true); toast(p.why === 'busy' ? `${f.name} sta già suonando con qualcuno` : `${f.name} adesso non può`); } }
-    else Files.heard(no, ev, p, from);
+    else if (ev === 'playok') { if (invite && invite.no === no) { const lib = invite.lib; endInvite(); lib ? toShelf() : toDecks(); } }
+    else if (ev === 'playno') { if (invite && invite.no === no) { cancel(true); toast(p.why === 'busy' ? `${w.name} sta già suonando con qualcuno` : `${w.name} adesso non può`); } }
   }
 
   // ---------- Suona insieme: il back to back senza scriversi il codice ----------
   let invite = null, call = null, callT = 0;
   const RING = 60e3;
-  function play(no) {
-    const f = F(no); if (!f) return; if (invite) return cancel();
-    if (B2B.linked) return toast('Stai già suonando con ' + B2B.core.partner.name); if (!on(no)) return toast(`${f.name} non è online`);
-    const code = MMLink.rid(12).toUpperCase(); B2B.start('host', code); invite = { no, code, t: setTimeout(() => { cancel(); toast(`${f.name} non ha risposto`); }, RING) }; tell(no, 'play', { code }); paint();
+  // lib: l'invito è a unire le librerie, che nell'app stanno dentro il back to back. near: un DJ vicino, anche se non è amico
+  function play(no, lib, near) {
+    const f = F(no) || near; if (!f) return; if (invite) return cancel(); const room = !!F(no) && on(no);
+    if (B2B.linked) return toast('Stai già suonando con ' + B2B.core.partner.name); if (!room && !Near.who(no)) return toast(`${f.name} non è online`);
+    const code = MMLink.rid(12).toUpperCase(); B2B.start('host', code); const back = room ? (e, d) => tell(no, e, d) : (e, d) => Near.ring(no, e, d), mine = invite = { no, code, lib: !!lib, back, t: setTimeout(() => { cancel(); toast(`${f.name} non ha risposto`); }, RING) }; paint(); Promise.resolve(back('play', { code, lib: !!lib })).then((v) => { if (v === false && invite === mine) cancel(true); });
   }
   function endInvite() { if (invite) clearTimeout(invite.t); invite = null; paint(); }
-  function cancel(quiet) { if (!invite) return; if (!quiet) tell(invite.no, 'playx'); if (!B2B.linked) B2B.stop(); endInvite(); }
+  function cancel(quiet) { if (!invite) return; if (!quiet) invite.back('playx'); if (!B2B.linked) B2B.stop(); endInvite(); }
   const toDecks = () => (Phone.on ? Phone.go('mix') : document.body.classList.contains('friends') && $('#viewSeg [data-view=mix]').click());
+  // librerie unite: si va in Libreria, e appena arriva l'elenco del socio si apre quella condivisa
+  function toShelf() {
+    if (!Jam.opt.share) Jam.set('share', true); if (Phone.on) Phone.go('lib'); else $('#viewSeg [data-view=browse]').click();
+    let n = 0; const t = setInterval(() => { const b = $('#jamLib [data-lv=shared]'); if (++n > 120 || (!B2B.active && n > 8)) return clearInterval(t); if (Jam.on && b && !b.parentNode.hidden) { clearInterval(t); if (!Jam.inShelf()) b.click(); } }, 250);
+  }
   // l'invito che arriva: un riquadro piccolo in alto, che non copre deck e onde
   function ring(c) {
     clearTimeout(callT); const was = $('#frCall'); if (was) { was.removeAttribute('id'); if (Motion.still) was.remove(); else was.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-16px)' }], { duration: 180, easing: Motion.IN }).onfinish = () => was.remove(); }
-    call = c; if (!c) return; const f = F(c.no), e = document.createElement('div'); e.id = 'frCall'; e.className = 'fr-call'; e.setAttribute('role', 'alertdialog'); e.setAttribute('aria-label', `${f.name} vuole suonare con te`);
-    e.innerHTML = `${face(f)}<div><b>${esc(f.name)}</b><span>vuole suonare con te</span></div><button class="fr-ic" data-c="no" title="Rifiuta" aria-label="Rifiuta">${I.no}</button><button class="primary" data-c="ok">Suona</button>`;
-    e.onclick = (x) => { const b = x.target.closest('[data-c]'); if (!b) return; const { no, code } = call; ring(null); if (b.dataset.c === 'no') return tell(no, 'playno'); tell(no, 'playok'); if (invite) cancel(); B2B.start('guest', code); toDecks(); };
+    call = c; if (!c) { if (shown) Near.paint(); return; } const f = F(c.no) || c.w, say = c.lib ? 'vuole unire la sua libreria alla tua' : 'vuole suonare con te', e = document.createElement('div'); e.id = 'frCall'; e.className = 'fr-call'; e.setAttribute('role', 'alertdialog'); e.setAttribute('aria-label', `${f.name} ${say}`);
+    e.innerHTML = `${face(f)}<div><b>${esc(f.name)}</b><span>${say}${F(c.no) ? '' : ', è sulla tua Wi-Fi'}</span></div><button class="fr-ic" data-c="no" title="Rifiuta" aria-label="Rifiuta">${I.no}</button><button class="primary" data-c="ok">${c.lib ? 'Unisci' : 'Suona'}</button>`;
+    e.onclick = (x) => { const b = x.target.closest('[data-c]'); if (!b) return; const { no, code, lib, back } = call; ring(null); if (b.dataset.c === 'no') { if (!F(no)) Near.hush(no); return back('playno'); } back('playok'); if (invite) cancel(); B2B.start('guest', code); lib ? toShelf() : toDecks(); };
     document.body.append(e); callT = setTimeout(() => ring(null), RING);
     if (!Motion.still) { e.animate([{ opacity: 0, transform: 'translateY(-26px) scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 460, easing: Motion.SPRING }); e.querySelector('.mm-av').animate([{ transform: 'none' }, { transform: 'scale(1.14)' }, { transform: 'none' }], { duration: 620, delay: 380, iterations: 3, easing: 'ease-in-out' }); }
   }
@@ -108,9 +118,9 @@ const Friends = (() => {
   const numOf = (u) => { const m = /^.{1,60}#(\d{4,8})$/.exec(u || ''); return m ? +m[1] : 0; };
   // com'è messa l'amicizia con chi ha questo nome e numero: 'ok' | 'ask' (me l'ha chiesta) | 'sent' | 'new' | '' (non si può)
   function bond(u) { const no = numOf(u); return !me || !no || no === me.no ? '' : F(no) ? 'ok' : asks.some((x) => x.no === no) ? 'ask' : sent.some((x) => x.no === no) ? 'sent' : 'new'; }
-  async function ask(u) {
-    const r = await api('ask', { handle: u }), d = r && r.data; if (!r || r.status !== 200) return { bad: !r ? 'Non riesco a contattare il server' : d.error || 'Qualcosa non va, riprova' };
-    await sync(); toast(d.state === 'ok' ? `Tu e ${d.name} siete amici` : `Richiesta mandata a ${d.name}`); return d;
+  async function ask(u, note) {
+    const r = await api('ask', note ? { handle: u, note } : { handle: u }), d = r && r.data; if (!r || r.status !== 200) return { bad: !r ? 'Non riesco a contattare il server' : d.error || 'Qualcosa non va, riprova' };
+    await sync(); if (d.state === 'ok' || !note) toast(d.state === 'ok' ? `Tu e ${d.name} siete amici` : `Richiesta mandata a ${d.name}`); return d;
   }
   async function reply(no, yes) {
     const a = asks.find((x) => x.no === no); asks = asks.filter((x) => x.no !== no); told(); paint();
@@ -176,7 +186,7 @@ const Friends = (() => {
       <section class="panel fr-chat"><header class="fr-top"></header><div class="fr-msgs" tabindex="-1"></div><div class="fr-pick" hidden><input type="search" placeholder="Quale brano?" aria-label="Cerca un brano da mandare"><div class="fr-found"></div></div>
       <form class="fr-say" hidden><button type="button" class="fr-ic" data-f="pick" title="Manda un brano" aria-label="Manda un brano" aria-expanded="false">${I.note}</button>${typeof Styles !== 'undefined' ? `<button type="button" class="fr-ic" data-f="style" title="Manda la tua Automix Soul" aria-label="Manda la tua Automix Soul">${I.star}</button>` : ''}<textarea rows="1" maxlength="2000" placeholder="Scrivi" aria-label="Messaggio"></textarea><button class="fr-ic fr-go" title="Invia" aria-label="Invia">${I.send}</button></form></section>
       <aside class="panel fr-prof"></aside>`;
-    $('.bottom').append(root);
+    $('.bottom').append(root); Near.mount(root);
     root.addEventListener('click', click);
     q('.fr-add').onsubmit = async (e) => {
       e.preventDefault(); const i = q('.fr-add input'), v = i.value.trim(); if (!v || root._ask) return; root._ask = true; q('.fr-err').textContent = ''; const r = await ask(v); root._ask = false;
@@ -232,14 +242,14 @@ const Friends = (() => {
   function show(v) {
     if (v === shown) return; shown = v; document.body.classList.toggle('friends', v); told(); if (!v) return;
     if (linked() && (!tried || Date.now() - lastSync > 15e3)) sync(); if (!sel && !Phone.on && list.length) { const f = list.find((x) => x.fresh) || list[0]; open(f.no); } else { paint(); if (sel && (chat(sel).stale || !chat(sel).loaded)) load(sel); else seen(); }
-    if (!Motion.still) [['.fr-side', 'translateX(-28px)'], ['.fr-chat', 'translateY(22px)'], ['.fr-prof', 'translateX(28px)']].forEach(([s, t], i) => q(s).animate([{ opacity: 0, transform: t }, { opacity: 1, transform: 'none' }], { duration: 420, delay: i * 45, easing: Motion.OUT, fill: 'backwards' }));
+    if (!Motion.still) [['.fr-side', 'translateX(-28px)'], ['.fr-chat', 'translateY(22px)'], ['.fr-prof', 'translateX(28px)'], ['.fr-near', 'translateY(-18px)']].forEach(([s, t], i) => q(s).animate([{ opacity: 0, transform: t }, { opacity: 1, transform: 'none' }], { duration: 420, delay: i * 45, easing: Motion.OUT, fill: 'backwards' }));
   }
-  function paint() { if (!root || !shown) return; paintList(); paintChat(); paintProf(); }
+  function paint() { if (!root || !shown) return; Near.paint(); paintList(); paintChat(); paintProf(); }
   function paintList() {
     if (!root || !shown) return; const ready = !!me; root.classList.toggle('none', ready && !list.length); q('.fr-add').hidden = !ready || !(wantAdd || !list.length);
     put(q('.fr-me'), ready ? `<button class="fr-id" data-f="copy" title="Il tuo nome utente: clicca per copiarlo">${Profile.avatar(Profile.get())}<b>${esc(me.name)}<i>#${me.no}</i></b>${I.copy}</button>${list.length ? `<button class="fr-ic" data-f="add" title="Aggiungi un amico" aria-label="Aggiungi un amico">${I.add}</button>` : ''}` : '');
     const el = q('.fr-rows'), at = new Map(); if (!Motion.still) for (const r of el.children) if (r.dataset.no) at.set(r.dataset.no, r.offsetTop);
-    const h = asks.map((x) => `<div class="fr-r ask" data-no="${x.no}">${face(x)}<span><b>${esc(x.name)}</b><small>vuole diventare tuo amico</small></span><button class="fr-ic" data-f="no" data-no="${x.no}" title="Rifiuta" aria-label="Rifiuta ${esc(x.name)}">${I.no}</button><button class="fr-ic yes" data-f="yes" data-no="${x.no}" title="Accetta" aria-label="Accetta ${esc(x.name)}">${I.ok}</button></div>`).join('')
+    const h = asks.map((x) => `<div class="fr-r ask${x.note ? ' says' : ''}" data-no="${x.no}">${face(x)}<span><b>${esc(x.name)}</b><small>${x.note ? `«${esc(x.note)}»` : 'vuole la tua amicizia'}</small></span><button class="fr-ic" data-f="no" data-no="${x.no}" title="Rifiuta" aria-label="Rifiuta ${esc(x.name)}">${I.no}</button><button class="fr-ic yes" data-f="yes" data-no="${x.no}" title="Accetta" aria-label="Accetta ${esc(x.name)}">${I.ok}</button></div>`).join('')
       + list.map((f) => `<button class="fr-r${f.no === sel ? ' on' : ''}${f.fresh ? ' fresh' : ''}" data-f="open" data-no="${f.no}"${f.no === sel ? ' aria-current="true"' : ''}><span class="fr-av${on(f.no) ? ' live' : ''}">${face(f)}</span><span><b>${esc(f.name)}</b><small>${brief(f)}</small></span><time>${shortTime(when(f))}</time></button>`).join('')
       + sent.map((x) => `<div class="fr-r sent" data-no="${x.no}"><span><b>${esc(x.name)}<i>#${x.no}</i></b><small>in attesa di risposta</small></span><button class="fr-ic" data-f="unask" data-no="${x.no}" title="Ritira la richiesta" aria-label="Ritira la richiesta a ${esc(x.name)}">${I.no}</button></div>`).join('');
     if (!put(el, h) || Motion.still) return;
@@ -308,8 +318,8 @@ const Friends = (() => {
     setInterval(() => { if (linked() && !document.hidden && Date.now() - lastSync > (down ? 30e3 : shown ? OLD : IDLE)) sync(); }, 15e3);
     if (linked()) sync();
   }
-  return { init, show, open, sync, sendTrack, sendStyle, play, bond, jamBtn, jamIcon, ranked, face, on, tell, api, chat, F, I, copy, paintChat: () => paintChat(), go: () => (Phone.on ? Phone.go('friends') : $('#viewSeg [data-view=friends]').click()), add: () => { Friends.go(); adding(true); },
+  return { init, show, open, sync, ask, called, avatar: () => Profile.avatar(Profile.get()), noted: (no) => sent.some((x) => x.no === no && x.note), pick: (no) => { open(no); if (sel === no) picking(true); }, sendTrack, sendStyle, play, bond, jamBtn, jamIcon, ranked, face, on, tell, api, chat, F, I, copy, paintChat: () => paintChat(), go: () => (Phone.on ? Phone.go('friends') : $('#viewSeg [data-view=friends]').click()), add: () => { Friends.go(); adding(true); },
     get linked() { return linked(); }, get me() { return me; }, get handle() { return handle(); }, get list() { return list; }, get asks() { return asks; }, get sel() { return sel; }, get shown() { return shown; }, get ids() { return (no) => (rooms.get(no) || { ids: [] }).ids; }, get invite() { return invite; } };
 })();
 window.Friends = Friends;
-queueMicrotask(() => { Friends.init(); if (window.__dj) Object.assign(window.__dj, { Friends, Files, SendTo }); });
+queueMicrotask(() => { Friends.init(); if (window.__dj) Object.assign(window.__dj, { Friends, Files, SendTo, Near }); });
