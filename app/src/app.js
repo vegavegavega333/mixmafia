@@ -114,6 +114,18 @@ async function readTags(file) {
   } catch (e) { /* tag illeggibile: si usa il nome del file */ }
   return out;
 }
+// I tag si leggono in fila, pochi per volta: con migliaia di brani le letture si accalcavano tutte insieme sulla chiavetta e il brano da
+// mettere sul deck restava in fondo. Mentre un deck carica la fila aspetta; il brano sul deck passa davanti
+const Tags = {
+  q: [], busy: 0,
+  read(t) { return new Promise((ok) => { this.q.push({ t, ok }); this.pump(); }); },
+  first(t) { const i = this.q.findIndex((x) => x.t === t); if (i > 0) this.q.unshift(...this.q.splice(i, 1)); },
+  pump() {
+    clearTimeout(this.t); if (!this.q.length) return;
+    const load = decks.A && (decks.A.loading || decks.B.loading), max = load ? 1 : Analyzer.live() ? 2 : 8;
+    while (this.busy < max && this.q.length) { const { t, ok } = this.q.shift(); this.busy++; readTags(t.file).then(ok).finally(() => { this.busy--; this.pump(); }); }
+  }
+};
 // titolo, artista e genere di FLAC, M4A, WAV e AIFF. WAV e AIFF: prima l'ID3 (di solito in fondo al file), altrimenti le scritte proprie del formato
 const TAG_ELSE = { TITLE: 'title', ARTIST: 'artist', GENRE: 'genre', INAM: 'title', IART: 'artist', IGNR: 'genre', NAME: 'title', AUTH: 'artist' };
 async function otherTags(f, head) {
@@ -271,6 +283,16 @@ const Stems = {
     });
   },
   call(msg, transfer) { this.init(); this.idle(); return new Promise((res, rej) => { const id = this.seq++; this.cb.set(id, (d) => d.error ? rej(new Error(d.error)) : res(d)); this.worker.postMessage(Object.assign({ id }, msg), transfer); }); },
+  // cambio di tonalità per gli switch a BPM lontani, in un worker tutto suo: in quello della voce restava in fila dietro alla separazione
+  // del brano dopo, arrivava tardi e il vecchio suonava accelerato e acuto
+  tune(x, semis) {
+    if (!this.fx) {
+      const w = this.fx = new Worker(URL.createObjectURL(new Blob([$('#stems-src').textContent], { type: 'text/javascript' }))); w._cb = new Map(); w._n = 1;
+      w.onmessage = (e) => { const c = w._cb.get(e.data.id); w._cb.delete(e.data.id); c && c(e.data); }; w.onerror = (e) => { for (const c of w._cb.values()) c({ error: e.message || 'worker error' }); w._cb.clear(); w.terminate(); if (this.fx === w) this.fx = null; };
+    }
+    const w = this.fx; clearTimeout(w._rest); w._rest = setTimeout(() => { w.terminate(); if (this.fx === w) this.fx = null; }, this.REST);
+    return new Promise((res, rej) => { const id = w._n++; w._cb.set(id, (d) => d.error ? rej(new Error(d.error)) : res(d)); w.postMessage({ id, op: 'shift', x, semis }, [x.buffer]); });
+  },
   ready(d) { return !!(d && d.buffer && d.buffer._voice); },
   // separa il brano caricato sul deck; se è già separato risponde subito
   async prepare(d) {
@@ -566,7 +588,7 @@ class Deck {
     // titolo e waveform vecchi sfumano, quelli nuovi entrano quando il brano è pronto; la scritta compare solo se ci mette un po'
     const fade = (on) => { for (const e of [this.el, $('#wave' + this.id)]) if (e) e.classList.toggle('loading', on); }; fade(true);
     setTimeout(() => { if (token === this.loadToken && this.el.classList.contains('loading')) { this.el.querySelector('.title').textContent = 'Caricamento…'; this.el.classList.add('slow'); } }, 350);
-    if (t.lazy) prepTrack(t);
+    if (t.lazy) prepTrack(t); else Tags.first(t);
     try {
       if (t.peer) await Jam.pull(t, this); else if (!t.a) Analyzer.bump(t);
       const buf = await decodeTrack(t);
@@ -646,10 +668,11 @@ class Deck {
     Automix.takeOver(this); this.play();
   }
   get ended() { return !!this.buffer && !this.playing && this.pausedPos >= this.buffer.duration - 0.05; }
-  // SYNC: si spegne solo se è davvero agganciato, altrimenti si aggancia al primo clic
+  // SYNC: si spegne se è davvero agganciato (o se non c'è più niente a cui agganciarsi), altrimenti si aggancia al primo clic.
+  // Spento vuol dire spento: il tempo resta dov'è, non torna da solo al BPM originale quando finisce l'altro brano (TempoHome)
   syncBtn() {
     const o = this.other, locked = this.syncOn && (this._b2b || (this.a && o.a && Math.abs(bestTempoRatio(o.effBpm(), this.a.bpm).r - this.rate) < 0.002));
-    if (locked) { this.syncOn = false; updateDeckUI(this); } else this.sync();
+    if (locked || (this.syncOn && !this._b2b && !o.playing)) { this.syncOn = this._mixed = false; this._home = null; updateDeckUI(this); } else this.sync();
   }
   seek(p) {
     if (!this.buffer) return;
@@ -889,7 +912,7 @@ async function saved(st, t) {
 // tag, cue salvati e analisi di un brano. I brani della chiavetta fuori dalle playlist (lazy) passano di qui solo quando servono.
 async function prepTrack(t) {
   t.lazy = false; await Backup.adopt(t);
-  readTags(t.file).then(tags => { if (tags.title) t.title = tags.title; if (tags.artist) t.artist = tags.artist; if (tags.title || tags.artist) lib.named = (lib.named || 0) + 1; renderRow(t); return Smart.tag(t, tags); });
+  Tags.read(t).then(tags => { if (tags.title) t.title = tags.title; if (tags.artist) t.artist = tags.artist; if (tags.title || tags.artist) lib.named = (lib.named || 0) + 1; renderRow(t); return Smart.tag(t, tags); });
   const meta = await saved('meta', t);
   if (meta) { t.bpmMult = meta.bpmMult || 1; t.hot = meta.hot || null; t.cue = meta.cue != null ? meta.cue : null; t.grid = meta.grid || null; if (meta.genre) Smart.outside(t, meta.genre); }
   const cached = await saved('ana', t);
@@ -1699,7 +1722,7 @@ const Parts = {
 };
 
 const Analyzer = {
-  q: [], busy: 0, worker: null, cb: new Map(), seq: 1, max: Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)),
+  q: [], busy: 0, worker: null, cb: new Map(), seq: 1, rush: new Set(), max: Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)),
   init() {
     try {
       const src = $('#analysis-src').textContent;
@@ -1720,40 +1743,51 @@ const Analyzer = {
     const want = (Array.isArray(list) ? list : [list]).filter(t => t && !t.a && this.q.includes(t));
     if (!want.length) return;
     const s = new Set(want); this.q = want.concat(this.q.filter(t => !s.has(t)));
+    if (!Array.isArray(list)) { this.rush.add(list); this.pump(); } // un brano solo: serve adesso, non aspetta nemmeno mentre si suona
   },
-  // mentre si suona si lascia un core libero all'audio; a deck fermi si usano tutti i worker
-  slots() { return (decks.A && decks.A.playing) || (decks.B && decks.B.playing) ? Math.max(1, this.max - 1) : this.max; },
+  live() { return ['A', 'B', 'C', 'D'].some(k => decks[k] && decks[k].playing); },
+  // A deck fermi si usano tutti i worker. Mentre si suona la musica viene prima: un brano alla volta (due se il PC ha tanti core)
+  slots() { return !this.live() ? this.max : (navigator.hardwareConcurrency || 2) >= 8 && !this.tired() ? 2 : 1; },
+  // l'audio è rimasto indietro rispetto all'orologio: il PC non ce la fa, per qualche secondo niente lavori in più
+  tired() {
+    if (!ctx || ctx.state !== 'running') { this._clk = null; return false; }
+    const now = performance.now(), d = now / 1000 - ctx.currentTime, k = this._clk; if (!k || now - k.t > 400) { if (k && now - k.t < 5000 && d - k.d > 0.04) this._hot = now + 6000; this._clk = { t: now, d }; }
+    return now < (this._hot || 0);
+  },
+  // mentre si suona i brani "di scorta" aspettano nei momenti delicati: un deck che carica, uno switch
+  // da programmare, l'audio in affanno (e, sui PC con pochi core, la voce da separare)
+  hush() {
+    if (!this.live()) return false; if (this.tired() || ((navigator.hardwareConcurrency || 2) < 4 && (Stems.jobs.size || Parts.jobs.size))) return true;
+    if (['A', 'B'].some(k => decks[k] && decks[k].loading) || Automix._loading) return true;
+    const p = Automix.on && Automix.plan, O = Automix.lead; return !!(p && O && O.a && O.playing && O.timeAtPos(O.posOfBeat(Automix.prepBeat(p))) - ctx.currentTime < 6);
+  },
   pump() {
-    updateAnaStatus();
-    const free = (this.workers || [0]).map((_, i) => i).filter(i => !(this.used || (this.used = new Set())).has(i));
-    while (this.busy < this.slots() && this.q.length && free.length) {
-      const t = this.q.shift(), slot = free.shift(); this.busy++; this.used.add(slot);
-      this.run(t, slot).finally(() => { this.busy--; this.used.delete(slot); this.pump(); });
-    }
+    updateAnaStatus(); clearTimeout(this._w); if (!this.q.length) { this.rush.clear(); return; }
+    const used = this.used || (this.used = new Set()), free = (this.workers || [0]).map((_, i) => i).filter(i => !used.has(i));
+    const go = (t) => { const slot = free.shift(); this.busy++; used.add(slot); this.run(t, slot).finally(async () => { if (this.live() && !this.rush.size) await new Promise(r => setTimeout(r, 250)); this.busy--; used.delete(slot); this.pump(); }); };
+    for (const t of [...this.rush]) { const i = this.q.indexOf(t); if (i < 0) this.rush.delete(t); else if (free.length) { this.rush.delete(t); this.q.splice(i, 1); go(t); } }
+    const quiet = this.hush(), n = this.slots(); while (!quiet && this.busy < n && this.q.length && free.length) go(this.q.shift());
+    if (this.q.length && this.live()) this._w = setTimeout(() => this.pump(), 700); // si riprova: il momento delicato passa, o la musica si ferma
   },
   // decodifica per l'analisi a 11 kHz (l'analisi lavora comunque a 11 kHz): 4 volte meno memoria e niente
   // ricampionamento nel worker. Se il brano è già decodificato per un deck si riusa quello.
   async decode(t) {
     if (bufferCache.has(t.id)) return bufferCache.get(t.id);
-    const ab = await playable(await t.file.arrayBuffer());
-    for (const sr of [11025, 22050]) {
-      try { const oc = new OfflineAudioContext(1, 1, sr); return await oc.decodeAudioData(ab.slice(0)); } catch (e) { }
-    }
-    return await audio().decodeAudioData(ab);
+    const ab = await playable(await t.file.arrayBuffer()); let oc = null;
+    for (const sr of [11025, 22050]) try { oc = new OfflineAudioContext(1, 1, sr); break; } catch (e) { }
+    return await (oc || audio()).decodeAudioData(ab);
   },
   async run(t, slot) {
     t.status = 'analisi…'; renderRow(t);
     try {
       const buf = await this.decode(t);
-      const n = buf.length, mono = new Float32Array(n);
-      const nc = Math.min(2, buf.numberOfChannels); // gli eventuali altri canali sono la voce separata
-      for (let c = 0; c < nc; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += d[i]; }
-      if (nc > 1) for (let i = 0; i < n; i++) mono[i] /= nc;
+      // la somma dei canali la fa il worker: qui, con migliaia di brani, erano 40 ms di blocco a brano. Il terzo e il quarto canale sono la voce separata
+      const ch = []; for (let c = 0; c < Math.min(2, buf.numberOfChannels); c++) { if (c && buf.length > 6e6) await breathe(); ch.push(buf.getChannelData(c).slice()); }
       const opts = { minBpm: +$('#bpmRange').value };
       let r;
       if (this.workers) {
-        r = await new Promise((res, rej) => { const id = this.seq++; const w = this.workers[slot % this.workers.length]; if (w._cbs) w._cbs.add(id); this.cb.set(id, (d) => d.error ? rej(new Error(d.error)) : res(d.result)); w.postMessage({ id, mono, sr: buf.sampleRate, opts }, [mono.buffer]); });
-      } else { await new Promise(r => setTimeout(r, 10)); r = A.analyze(mono, buf.sampleRate, opts); }
+        r = await new Promise((res, rej) => { const id = this.seq++; const w = this.workers[slot % this.workers.length]; if (w._cbs) w._cbs.add(id); this.cb.set(id, (d) => d.error ? rej(new Error(d.error)) : res(d.result)); w.postMessage({ id, ch, sr: buf.sampleRate, opts }, ch.map(x => x.buffer)); });
+      } else { await new Promise(r => setTimeout(r, 10)); r = A.analyze(A.mono(ch), buf.sampleRate, opts); }
       r.minBpm = opts.minBpm;
       t.a = r; t.status = 'pronto';
       DB.put('ana', t.key, r);
@@ -2386,12 +2420,9 @@ const Automix = {
   undoSwitch() {
     const tr = this.trans, { O, I } = tr, now = ctx.currentTime, co = O.ch, ci = I.ch, out = this.outTime(tr), dur = Math.max(0.25, out), bass = ci.autoLow.gain.value > -10 && out > 0;
     this.trans = null; this.plan = null; tr.x.dead = true; I._sw = null; this.recent = this.recent.slice(0, -1); this.lastStyle = this.recent[this.recent.length - 1];
-    for (const { s, g } of tr.bits) { try { g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(0, now, 0.01); s.stop(now + 0.06); } catch (e) { } }
-    const back = [[co.gate.gain, 1, 0.03], [co.autoGain.gain, 1], [co.autoLow.gain, 0], [co.autoMid.gain, 0], [co.autoHi.gain, 0], [co.autoHP.frequency, 10], [co.autoLP.frequency, 22000]].map(([p, to, d]) => [p, p.value, to, d || dur]);
-    co.resetAuto(true); this.restoreStems();
-    for (const [p, v, to, d] of back) { p.cancelScheduledValues(now); p.setValueAtTime(v, now); p.linearRampToValueAtTime(to, now + d); }
+    this.hushBits(tr.bits, now); const low = this.whole(co, now, dur, 0.03); this.restoreStems();
     if (bass) { // i bassi tornano a chi resta in un colpo solo: mai due bassi insieme
-      const z = now + dur, lo = co.autoLow.gain, li = ci.autoLow.gain, v = back[2][1]; lo.cancelScheduledValues(now); lo.setValueAtTime(v, now); lo.setValueAtTime(v, z - 0.03); lo.linearRampToValueAtTime(0, z);
+      const z = now + dur, lo = co.autoLow.gain, li = ci.autoLow.gain, v = low; lo.cancelScheduledValues(now); lo.setValueAtTime(v, now); lo.setValueAtTime(v, z - 0.03); lo.linearRampToValueAtTime(0, z);
       li.cancelScheduledValues(now); li.setValueAtTime(0, now); li.setValueAtTime(0, z - 0.03); li.linearRampToValueAtTime(-40, z);
     }
     const r = O.rate; O.setRate(['brake', 'tapestop'].includes(tr.style) && r < tr.rO * 0.97 ? tr.rO : r); // a metà frenata riprende il passo
@@ -2742,7 +2773,7 @@ const Automix = {
     const duo = far || !Stems.ready(O) || !['vocalswap', 'weave'].includes(style) ? null : sings ? (k) => 1.5 * dry(k, k + room)
       : (k) => 1.5 * (1 - Stems.voiceIn(O, O.posOfBeat(k + room / 2), O.posOfBeat(k + room - 2))) + 0.3 * Math.min(...[-1, 0].map((d) => Stems.voiceIn(O, O.posOfBeat(k + room + d), O.posOfBeat(k + room + d + 1)) || 0)) + 0.4 * dry(k, k + room / 2);
     if (mode === 'now') {
-      m = a.barOffset + Math.ceil((curBeat + R + 1.5 - a.barOffset) / 4) * 4; where = 'subito';
+      m = a.barOffset + Math.ceil((curBeat + R + Math.max(1.5, this.slack() * O.rate / a.beatLen) - a.barOffset) / 4) * 4; where = 'subito';
       // "Mixa ora": se entro 4 battute c'è un punto migliore (cambio di parte, fine frase, chi canta che si ferma) si aspetta quello
       if (wait) {
         const sung = (x, y) => Stems.ready(O) ? Stems.voiceIn(O, O.posOfBeat(x), O.posOfBeat(y)) || 0 : 0, m0 = m;
@@ -2870,7 +2901,8 @@ const Automix = {
     const bO = O.beatOf(O.posAt(now)), bI = I.beatOf(I.posAt(now)), mult = tr.mult || 1;
     let x = bO * mult - bI; x -= Math.round(x);
     const blI = localBl(I, bI) / (I.rate || 1), r0 = localBl(O, bO) / (blI * mult);
-    const r = r0 * clamp(1 - x * blI / 1.5, 0.98, 1.02);
+    // un pezzo di griglia sbagliato (o un brano che cambia tempo a metà) non deve far scappare la velocità: mai oltre il 6% da quella dello switch
+    const r = clamp(r0 * clamp(1 - x * blI / 1.5, 0.98, 1.02), tr.rO * 0.94, tr.rO * 1.06);
     if (Math.abs(r - O.rate) > 1e-4) O.setRate(r, now);
   },
   // quando il brano in uscita deve iniziare a muoversi (rampa di tempo o effetto)
@@ -2894,9 +2926,9 @@ const Automix = {
     if (O.loop && !(O._roll && Sign.run && Sign.run.d === O)) O.exitLoop();
     const tPrep = O.timeAtPos(O.posOfBeat(this.prepBeat(p)));
     // se il momento è passato (es. scheda in background, timer rallentati) mixa alla prossima battuta invece di rimandare a fine brano
-    if (tPrep < now + 0.05) { this.plan = Jam.plan(O, this.to, 'now', p.sel === 'random' ? p.style : p.sel); return; }
+    if (tPrep < now + Math.max(0.05, this.cost * 1.2)) { this.plan = Jam.plan(O, this.to, 'now', p.sel === 'random' ? p.style : p.sel); return; }
     if (this.cross) { if (Jam.ready(O, p, tPrep, now)) this.commit(O, this.cross, p, tPrep); this.status(); return; }
-    const look = 2.5; // margine ampio: in background i timer girano 1 volta al secondo
+    const look = Math.max(2.5, this.slack()); // margine ampio: in background i timer girano 1 volta al secondo
     // "Scambio voce" ha bisogno delle voci separate: se mancano pochi secondi si aspetta la battuta giusta, non si ripiega subito
     if (STEM_STYLES.includes(p.style) && tPrep - now < look && !(Stems.ready(O) && Stems.ready(O.other)) && Stems.ok) {
       this._vsWait = this._vsWait || now; Stems.prepare(O); Stems.prepare(O.other);
@@ -2915,7 +2947,39 @@ const Automix = {
   },
   // voce e base di nuovo accese su entrambi i deck (a fine switch, o se l'Automix si ferma a metà)
   restoreStems() { if (!this._stemsRestore) return; for (const c of this._stemsRestore) c.setStems(1, 1); this._stemsRestore = null; },
+  // Programmare uno switch è tutto o niente. Se il PC si inceppa proprio lì e l'ora prevista passa, mezzo switch lascerebbe il vecchio muto
+  // e il nuovo mai partito: si rimette tutto com'era e si rifà alle prossime battute, con più anticipo. cost = quanto ci ha messo (s)
+  cost: 0,
+  slack() { return this.cost > 0.3 ? Math.min(6, this.cost * 2.5) : 0; },
   commit(O, I, p, tPrep) {
+    if (O.remote || I.remote) return this.arrange(O, I, p, tPrep); // l'ora è già d'accordo col socio
+    const was = { p: { ...p }, rate: O.rate, mixed: O._mixed, recent: this.recent, style: this.lastStyle, from: I._amFrom }, t0 = performance.now(); this._x = null; let bad = null;
+    try { this.arrange(O, I, p, tPrep); } catch (e) { bad = e; }
+    const s = (performance.now() - t0) / 1000; this.cost = Math.max(s, this.cost / 2);
+    if (this.trans) this.trans.was = was;
+    if (bad || ctx.currentTime > tPrep - 0.005) { console.warn('Switch programmato in ritardo, lo rifaccio', bad ? String(bad) : ''); this.again(O, I, was); }
+  },
+  // lo switch appena programmato non si può fare: il brano in onda torna come prima, chi entrava si ferma, e si sceglie un nuovo momento
+  again(O, I, was) {
+    const now = ctx.currentTime, x = this._x, p = was.p; if (x) x.dead = true; this.trans = null; this._x = null; I._sw = null;
+    this.hushBits(this.bits || [], now); this.whole(O.ch, now, 0.03); this.restoreStems(); O.setRate(was.rate); O._mixed = was.mixed;
+    I.stop(); I.loop = null; I.rateNow = 1; I.setRate(1); I.ch.resetAuto(); I.ch.autoGain.gain.setValueAtTime(0, now); I._amFrom = was.from;
+    this.recent = was.recent; this.lastStyle = was.style; this.tries = (this.tries || 0) + 1;
+    this.plan = Jam.plan(O, I, 'now', this.tries > 2 ? 'echo' : p.sel === 'random' ? p.style : p.sel); this.status();
+  },
+  // BPM lontani: la tonalità corretta non è arrivata in tempo. Meglio rimandare di qualche battuta che far sentire il vecchio accelerato e acuto
+  tooLate(x) {
+    const tr = this.trans; if (!tr || tr.x !== x || !tr.was || (this.tries || 0) > 1 || ctx.currentTime > x.tS - 0.03) return false;
+    this.cost = Math.max(this.cost, 1.6); this.again(x.O, x.I, tr.was); return true;
+  },
+  hushBits(bits, now) { for (const { s, g } of bits) { try { g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(0, now, 0.01); s.stop(now + 0.06); } catch (e) { } } },
+  // il canale di chi resta in onda torna intero da dove si trova, senza scalini. Torna quanto erano aperti i bassi
+  whole(co, now, dur, gate) {
+    const back = [[co.gate.gain, 1, gate], [co.autoGain.gain, 1], [co.autoLow.gain, 0], [co.autoMid.gain, 0], [co.autoHi.gain, 0], [co.autoHP.frequency, 10], [co.autoLP.frequency, 22000]].map(([p, to, d]) => [p, p.value, to, d || dur]);
+    co.resetAuto(true); for (const [p, v, to, d] of back) { p.cancelScheduledValues(now); p.setValueAtTime(v, now); p.linearRampToValueAtTime(to, now + d); }
+    return back[2][1];
+  },
+  arrange(O, I, p, tPrep) {
     Sign.stop(); if (Jam.on && !I.remote) Jam.open(I);
     const now = ctx.currentTime, ci = I.ch, co = O.ch, L = p.L, u = I.a.beatLen; // u = durata di un beat del nuovo (al suo BPM originale)
     co.resetAuto(); ci.resetAuto(); ci.autoGain.gain.setValueAtTime(0, now); ci.autoLow.gain.setValueAtTime(-40, now);
@@ -2958,7 +3022,7 @@ const Automix = {
     const lowOut = (k, w) => lin(co.autoLow.gain, 0, tB(k) - 0.03, -40, tB(k) + (w || 0.008));
     if (p.kind === 'blend' && !p.far) lowOut(swapK >= L ? L - 0.05 : swapK);
     let style = p.style;
-    const base = { half: swapAt, clash: guard, span, lift, lift0, hand, O, I, p, tPrep, tS, tB, tD, L, u, bO, now, curve, lin, exp, g, out, lowOut, swapK, co, ci, tail: 0 };
+    const base = this._x = { half: swapAt, clash: guard, span, lift, lift0, hand, O, I, p, tPrep, tS, tB, tD, L, u, bO, now, curve, lin, exp, g, out, lowOut, swapK, co, ci, tail: 0 };
     if (style === 'vocalswap' && !this.vocalSwap(base)) { style = p.style = 'bassswap'; }
     if (weave) this.weaveOut(base, weave);
     if (style === 'hook' && !this.hookOut(base)) style = p.style = 'echo';
@@ -3418,13 +3482,13 @@ const Automix = {
     const { O, p, tB, tS, L, u, co, ci, lin, exp, out, lowOut, now } = x, per = u * p.rO, B = O.buffer, sr = B.sampleRate, from = O.posAt(tS);
     lin(co.gate.gain, 1, tS - 0.004, 0, tS + 0.002);
     const a = Math.floor(from * sr), n = Math.min(Math.ceil((L * per + 0.1) * sr), B.length - a), four = B.numberOfChannels > 3;
-    let done = false; const plain = () => { if (!done && !x.dead) { done = true; this.piece(co, B, tS, from, p.rO, tB(L)); } };
+    let done = false; const plain = () => { if (!done && !x.dead && !this.tooLate(x)) { done = true; this.piece(co, B, tS, from, p.rO, tB(L)); } };
     const wait = (tS - ctx.currentTime - 0.12) * 1000;
     if (Stems.ok && four && n > 0 && wait > 60) {
       const semis = -12 * Math.log2(p.rO), timer = setTimeout(plain, wait), cut = (c) => B.getChannelData(c).slice(a, a + n);
       // voce e base si intonano da sole e poi si risommano: così la base si può abbassare senza lasciare tracce di voce
       const V = [cut(2), cut(3)], M = [0, 1].map(c => { const d = cut(c); for (let i = 0; i < n; i++) d[i] -= V[c][i]; return d; });
-      Promise.all([...M, ...V].map(d => Stems.call({ op: 'shift', x: d, semis }, [d.buffer]))).then(r => {
+      Promise.all([...M, ...V].map(d => Stems.tune(d, semis))).then(r => {
         if (done || x.dead || !this.trans || this.trans.O !== O) return; done = true; clearTimeout(timer);
         const b = ctx.createBuffer(4, n, sr); for (const c of [0, 1]) { const m = r[c].voice, v = r[c + 2].voice; for (let i = 0; i < n; i++) m[i] += v[i]; b.copyToChannel(m, c); b.copyToChannel(v, c + 2); }
         this.piece(co, b, tS, from - a / sr, p.rO, tB(L));
@@ -3445,12 +3509,12 @@ const Automix = {
     const seq = style === 'looproll' || style === 'roll' ? (L >= 16 ? [[8, Math.max(1, Math.floor(L / 8) - 1)], [4, 1], [2, 1], [1, 2]] : [[4, 1], [2, 1], [1, 2]]) : L >= 16 ? [[8, L / 8]] : [[4, L / 4]];
     lin(co.gate.gain, 1, tS - 0.012, 0, tS - 0.004);
     const play = (buf, off) => { let k = 0; for (const [len, n] of seq) for (let i = 0; i < n; i++) { if (k < sg) this.piece(co, buf, tB(k), off + (n8 - seq[0][0]) * per, p.rO, tB(Math.min(sg, k + len)), 1, true); k += len; } if (sg < L) Sign.far(x, buf, off, per); };
-    let done = false; const plain = () => { if (!done && !x.dead) { done = true; play(O.buffer, from); } };
+    let done = false; const plain = () => { if (!done && !x.dead && !this.tooLate(x)) { done = true; play(O.buffer, from); } };
     const wait = (tS - ctx.currentTime - 0.12) * 1000;
     if (Stems.ok && wait > 60) {
       const a = Math.floor(Math.max(0, from - 0.05) * sr), n = Math.ceil((n8 * per + 0.1) * sr), z = Math.round((end - bw - a / sr) * sr), semis = -12 * Math.log2(p.rO), timer = setTimeout(plain, wait);
       // se il giro cade a metà parola, la voce sfuma nell'ultimo mezzo beat del pezzo
-      Promise.all([0, 1].map(c => { const d = O.buffer.getChannelData(c).slice(a, a + n), v = cut.sung && O.buffer.numberOfChannels > 3 ? O.buffer.getChannelData(2 + c) : null; if (v) for (let i = Math.max(0, z); i < d.length; i++) d[i] -= v[a + i] * 0.9 * Math.min(1, (i - z) / (bw * 0.8 * sr)); return Stems.call({ op: 'shift', x: d, semis }, [d.buffer]); })).then(r => {
+      Promise.all([0, 1].map(c => { const d = O.buffer.getChannelData(c).slice(a, a + n), v = cut.sung && O.buffer.numberOfChannels > 3 ? O.buffer.getChannelData(2 + c) : null; if (v) for (let i = Math.max(0, z); i < d.length; i++) d[i] -= v[a + i] * 0.9 * Math.min(1, (i - z) / (bw * 0.8 * sr)); return Stems.tune(d, semis); })).then(r => {
         if (done || x.dead || !this.trans || this.trans.O !== O) return; done = true; clearTimeout(timer);
         const b = ctx.createBuffer(2, r[0].voice.length, sr); r.forEach((q, c) => b.copyToChannel(q.voice, c)); play(b, from - a / sr);
       }).catch(() => { clearTimeout(timer); plain(); });
@@ -3490,7 +3554,7 @@ const Automix = {
     this.status();
   },
   finish() {
-    const tr = this.trans, { O, I } = tr; this.trans = null; this._endAt = performance.now(); this.lastOut = O.track; Votes.ask(tr.sw);
+    const tr = this.trans, { O, I } = tr; this.trans = null; this._x = null; this.tries = 0; this._endAt = performance.now(); this.lastOut = O.track; Votes.ask(tr.sw);
     // il brano uscito torna subito al suo BPM originale (con echo e reverb dopo la coda)
     this.lead = I;
     this.restoreStems();
@@ -4399,7 +4463,9 @@ const Usb = {
       async file(rel, info) {
         const st = info || await A.stat(root, rel), nm = rel.split('/').pop();
         const lazy = (s, e) => ({ arrayBuffer: async () => ab(await A.read(root, rel, s, e)) });
-        return { name: nm, size: st.size, lastModified: Math.round(st.mtime), type: '', arrayBuffer: () => lazy(0, st.size).arrayBuffer(), slice: (s, e) => lazy(s, Math.min(e == null ? st.size : e, st.size)) };
+        // il file intero arriva a pezzi: un WAV da 80 MB in un colpo solo fermava lo schermo mentre si suona
+        const whole = async () => { const out = new Uint8Array(st.size), N = 4 << 20; let o = 0; while (o < st.size) { const u = await A.read(root, rel, o, Math.min(st.size, o + N)); if (!u.byteLength) break; out.set(u, o); o += u.byteLength; } return o < st.size ? out.buffer.slice(0, o) : out.buffer; };
+        return { name: nm, size: st.size, lastModified: Math.round(st.mtime), type: '', arrayBuffer: whole, slice: (s, e) => lazy(s, Math.min(e == null ? st.size : e, st.size)) };
       },
       async bytes(rel) { return new Uint8Array(await A.read(root, rel)); }
     };
