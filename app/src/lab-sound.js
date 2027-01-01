@@ -4,7 +4,8 @@
 const LabSound = {
   SR: 44100, PRE: 8, POST: 8, BPM: 100, src: null, demo: null,
   // ---------- i due brani: 16 beat che girano ----------
-  song(which, bpm) {
+  // conti puri, senza audio: girano in un processo a parte (wave), sennò all'apertura fermavano la schermata per più di un secondo
+  wave(which, bpm) {
     const SR = this.SR, b = 60 / bpm, N = Math.round(16 * b * SR), mk = () => [new Float32Array(N), new Float32Array(N)], inst = mk(), voc = mk(), top = mk();
     let s = which === 'a' ? 11 : 29; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, hz = (m) => 440 * 2 ** ((m - 69) / 12);
     const put = (T, beat, dur, f, g = 1, pan = 0) => { const o = Math.round(beat * b * SR), n = Math.round(dur * SR), l = g * Math.sqrt((1 - pan) / 2) * 1.41, r = g * Math.sqrt((1 + pan) / 2) * 1.41; for (let i = 0; i < n; i++) { const v = f(i / SR, i / n), k = (o + i) % N; T[0][k] += v * l; T[1][k] += v * r; } };
@@ -28,14 +29,33 @@ const LabSound = {
       [[0, 76], [.75, 76], [1.5, 79], [2.5, 76], [3.25, 74], [4, 72], [5.5, 74], [8, 76], [8.75, 76], [9.5, 81], [10.5, 79], [11.25, 76], [12, 74], [13.5, 72]].forEach(([t, m]) => { pluck(top, t, m, 0.2, 0, 3); pluck(top, t, m + 12, 0.1, 0.2, 4); });
       [[0, 1.3, 76, 'a'], [2, .8, 74, 'o'], [3, .9, 72, 'e'], [8, 1.3, 79, 'a'], [10, .8, 76, 'o'], [11, .9, 74, 'e']].forEach((q) => sing(...q, 0.13));
     }
-    const buf = (T) => { const u = new AudioBuffer({ length: N, numberOfChannels: 2, sampleRate: SR }); u.copyToChannel(T[0], 0); u.copyToChannel(T[1], 1); return u; };
-    const rev = (T) => buf(T.map((x) => x.slice().reverse()));
     const all = [0, 1].map((c) => inst[c].map((v, i) => v + voc[c][i]));
-    return { inst: buf(inst), voc: buf(voc), top: buf(top), all: buf(all), rev: rev(all), bpm };
+    return { inst, voc, top, all, rev: all.map((x) => x.slice().reverse()) };
+  },
+  // un conto lungo in un processo a parte: k = quale (wave, blend), a = i suoi dati. Se il processo non parte si fa qui
+  job(k, ...a) {
+    return new Promise((ok) => {
+      const here = () => ok(this[k](...a)); let w, url; const end = () => { w.terminate(); URL.revokeObjectURL(url); };
+      try {
+        url = URL.createObjectURL(new Blob([`const S = { SR: ${this.SR}, ${this[k]} }; onmessage = (e) => { const r = S.${k}(...e.data); postMessage(r, Object.values(r).flat().map((x) => x.buffer)); };`], { type: 'text/javascript' }));
+        w = new Worker(url); w.onmessage = (e) => { end(); ok(e.data); }; w.onerror = (e) => { e.preventDefault(); end(); here(); }; w.postMessage(a);
+      } catch (e) { here(); }
+    });
+  },
+  // i quattro canali sommati per ascoltare, e quanto è forte ogni brano cinquanta volte al secondo per disegnare le onde
+  blend(D, W, total) {
+    const n = D[0].length, mix = [0, 1].map((q) => { const o = new Float32Array(n), x = D[q], y = D[q + 2]; for (let i = 0; i < n; i++) o[i] = Math.tanh(0.62 * (x[i] + y[i])); return o; }), h = this.SR / W;
+    const env = [0, 1].map((q) => { const e = new Float32Array(Math.ceil(total * W)), x = D[q * 2]; for (let i = 0; i < e.length; i++) { let v = 0; for (let j = Math.floor(i * h), z = Math.min(n, j + h); j < z; j += 3) v += x[j] * x[j]; e[i] = Math.sqrt(v * 3 / h); } return e; });
+    return { mix, env };
+  },
+  async song(which, bpm) {
+    const T = await this.job('wave', which, bpm), o = { bpm };
+    for (const k in T) { const u = (o[k] = new AudioBuffer({ length: T[k][0].length, numberOfChannels: 2, sampleRate: this.SR })); u.copyToChannel(T[k][0], 0); u.copyToChannel(T[k][1], 1); await new Promise((r) => setTimeout(r)); }
+    return o;
   },
   ir() { if (this._ir) return this._ir; const n = Math.round(2.6 * this.SR), u = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: this.SR }); for (let c = 0; c < 2; c++) { const d = u.getChannelData(c); let y = 0; for (let i = 0; i < n; i++) { const x = i / this.SR; y += (0.75 - 0.6 * i / n) * (Math.random() * 2 - 1 - y); d[i] = y * Math.exp(-x * 2.4) * Math.min(1, x * 90) * 0.09; } } return (this._ir = u); },
   // i brani di prova. Liberati alla chiusura: pesano una trentina di MB
-  async load() { if (!this.demo) { const wait = () => new Promise((r) => setTimeout(r)), a = this.song('a', this.BPM); await wait(); this.demo = { a, b: this.song('b', this.BPM), bpm: this.BPM }; } return (this.src = this.demo); },
+  async load() { if (!this.demo) { const [a, b] = await Promise.all(['a', 'b'].map((k) => this.song(k, this.BPM))); this.demo = { a, b, bpm: this.BPM }; } return (this.src = this.demo); },
   // i due brani dei deck: del vecchio 16 beat presi dal ritornello o dalla parte più piena, del nuovo i 16 prima del drop e i 16 dopo. Tutto al tempo del nuovo.
   // A BPM lontani qui la nota del vecchio si alza o si abbassa un po': sui deck viene corretta
   async real(A, B) {
@@ -90,9 +110,7 @@ const LabSound = {
     else if (m === 'scratch') { body(0, fs); const n = S.rate + 1, P = wrap(fs), seg = 0.5 * u; for (let k = fs; k < E - 0.01; k++) { if (F > 4 && (k - fs) % 4 === 0 && k < L - 2) { piece(a.all, k, wrap(k), 1); continue; } const d = 0.5 / n; for (let q = 0; q < 2 * n; q++) { if (k + (q + 1) * d > E) break; const back = q % 2, s = piece(back ? a.rev : a.all, k + q * d, back ? a.rev.duration - P - seg : P, d, 1.15), C = new Float32Array(24); for (let i = 0; i < 24; i++) C[i] = 0.08 + Math.min(3, seg / (d * u) * 1.5) * Math.sin(Math.PI * i / 23); s.playbackRate.setValueCurveAtTime(C, tB(k + q * d), d * u * 0.96); } } }
     // tasto di sicurezza: qualunque cosa succeda sopra, dal drop in poi del vecchio resta al massimo la coda
     lin(dry.gain, 1, E - 0.03, 0, E);
-    const r = await c.startRendering(), D = [0, 1, 2, 3].map((q) => r.getChannelData(q)), n = r.length, mix = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: SR });
-    for (const q of [0, 1]) { const o = new Float32Array(n), x = D[q], y = D[q + 2]; for (let i = 0; i < n; i++) o[i] = Math.tanh(0.62 * (x[i] + y[i])); mix.copyToChannel(o, q); }
-    const W = 50, env = [new Float32Array(Math.ceil(total * W)), new Float32Array(Math.ceil(total * W))], h = SR / W; env.forEach((e, q) => { const x = D[q * 2]; for (let i = 0; i < e.length; i++) { let v = 0; for (let j = Math.floor(i * h), z = Math.min(n, j + h); j < z; j += 3) v += x[j] * x[j]; e[i] = Math.sqrt(v * 3 / h); } });
+    const r = await c.startRendering(), D = [0, 1, 2, 3].map((q) => r.getChannelData(q)), n = r.length, W = 50, { mix: M, env } = await this.job('blend', D, W, total), mix = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: SR }); M.forEach((x, q) => mix.copyToChannel(x, q));
     return { mix, env, W, t0, u, L, total };
   }
 };

@@ -44,7 +44,7 @@
 .st-actions{margin:0 0 4px}
 .st-fx{gap:0 30px}
 .st-fxi{display:flex;align-items:center;gap:13px;min-height:46px;box-shadow:inset 0 1px 0 var(--line);font-size:14.5px;color:var(--dim)}
-.st-fxi .fxg{flex:none;width:44px;height:19px;opacity:.35;transition:opacity .2s}.st-fxi b{flex:1;font-weight:650;transition:color .2s}
+.st-fxi .fxg{flex:none;width:60px;opacity:.35;transition:opacity .2s}.st-fxi b{flex:1;font-weight:650;transition:color .2s}
 .st-fxi:has(input:checked) .fxg{opacity:.9}.st-fxi:has(input:checked) b{color:var(--text)}.st-fxi:hover b{color:#fff}
 .st-code{width:300px}.st-code input{min-width:0;font:inherit;font-size:14.5px;font-weight:600;letter-spacing:0;text-transform:none;background:#0a0b0f}.st-row:has(.st-code) .st-c{flex-direction:column;align-items:stretch;gap:0}
 .st-msg{min-height:0;font-size:13px}.st-msg:not(:empty){padding-top:6px}
