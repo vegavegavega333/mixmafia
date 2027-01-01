@@ -11,5 +11,8 @@ const puppeteer = require('puppeteer-core'), path = require('path'), assert = re
   }
   // ogni switch ha il suo disegno, tutti diversi e già dipinti
   const art = await p.waitForFunction(() => { const k = [...document.querySelectorAll('#fxGrid .fxcard[data-fx]')].map((x) => x.querySelector('.fxg')); return k.length >= 18 && k.every((i) => i && i.naturalWidth) && new Set(k.map((i) => i.src)).size === k.length; }, { timeout: 8000 }).catch(() => 0); console.log('disegni degli switch', art ? 'ok' : 'NO'); if (!art) bad.push('disegni');
+  // al passaggio lo switch si vede accadere una volta, poi il disegno torna fermo e non resta niente acceso
+  await p.setViewport({ width: 1500, height: 900 }); await p.evaluate(() => { document.body.classList.remove('browse'); document.querySelector('[data-tab="fx"]').click(); }); await new Promise((r) => setTimeout(r, 500));
+  await p.hover('.fxcard[data-fx="bassswap"]'); await new Promise((r) => setTimeout(r, 600)); const live = () => p.evaluate(() => document.querySelectorAll('.fxg-live').length), l1 = await live(); await new Promise((r) => setTimeout(r, 2400)); const l2 = await live(), vis = await p.evaluate(() => getComputedStyle(document.querySelector('.fxcard[data-fx="bassswap"] .fxg')).visibility); console.log('al passaggio si anima una volta', l1, l2, vis); if (l1 !== 1 || l2 !== 0 || vis !== 'visible') bad.push('passaggio');
   await b.close(); assert.deepStrictEqual(bad, []); console.log('schermi: ok');
 })().catch(e => { console.error('FALLITO', e.message); process.exit(1); });
