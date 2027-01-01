@@ -50,13 +50,13 @@ const Lab = {
   },
 
   // ---------- il riquadro Switch: la porta, i tuoi, poi quelli di MixMafia ----------
-  DOOR: '<svg viewBox="0 0 120 56" aria-hidden="true"><g fill="none" stroke-linecap="round"><path class="o" d="M22 28C44 6 52 10 60 18M22 28C40 27 50 27 56 28M22 28C44 50 52 46 60 38"/><path class="i" d="M98 28C76 6 68 10 60 18M98 28C80 27 70 27 64 28M98 28C76 50 68 46 60 38"/></g><circle class="co" cx="20" cy="28" r="9"/><circle class="ci" cx="100" cy="28" r="9"/><circle class="cn" cx="60" cy="28" r="6"/></svg>',
   IC: { edit: 'M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19z', send: 'M21 3L10 14M21 3l-7 18-4-7-7-4z', rm: 'M7 7l10 10M17 7L7 17' },
   grid() {
     const G = $('#fxGrid'), S = $('#amSwitch'); if (!G || !S) return; const on = (id) => Settings.fxEnabled(id);
     const card = (f) => `<button class="fxcard${f.id === Automix.fxChoice ? ' on' : ''}" data-fx="${f.id}" title="${f.desc}"${on(f.id) ? '' : ' hidden'}>${AutomixUI.fxGlyph(f.id)}<b>${f.name}</b></button>`, act = (k, id, t) => `<button data-lab="${k}" data-id="${id}" title="${t}" aria-label="${t}">${AutomixUI.svg(this.IC[k])}</button>`;
     const mine = FX.filter((f) => f.my).map((f) => `<div class="lab-my">${card(f)}<span>${act('edit', f.id, 'Modifica ' + f.name)}${Styles.chat ? act('send', f.id, 'Manda ' + f.name + ' a un amico') : ''}${act('rm', f.id, 'Togli ' + f.name)}</span></div>`).join('');
-    G.innerHTML = `<button class="lab-door" data-lab="new">${this.DOOR}<span><b>Effect Lab</b><small>Crea il tuo switch</small></span></button>` + (mine ? `<div class="fxh">I tuoi</div>${mine}` : '') + [['blend', 'Fusi'], ['fx', 'A effetto']].map(([k, h]) => `<div class="fxh">${h}</div>` + FX.filter((f) => f.kind === k && !f.my).map(card).join('')).join('');
+    G.innerHTML = `<button class="lab-door" data-lab="new"><span><b>Effect Lab</b><small>Crea il tuo switch</small></span></button>` + (mine ? `<div class="fxh">I tuoi</div>${mine}` : '') + [['blend', 'Fusi'], ['fx', 'A effetto']].map(([k, h]) => `<div class="fxh">${h}</div>` + FX.filter((f) => f.kind === k && !f.my).map(card).join('')).join('');
+    LabCell.put(G.querySelector('.lab-door'));
     const v = S.value, opt = (f) => `<option value="${f.id}"${on(f.id) ? '' : ' hidden'}>${f.name}</option>`; S.innerHTML = '<option value="random" selected>Casuale</option><option value="auto">Scelto dall\'Automix</option>' + FX.filter((f) => f.my).map(opt).join('') + FX.filter((f) => !f.my).map(opt).join(''); S.value = !v || v === 'auto' || fxById(v) ? v || 'random' : 'random';
   },
   click(e) {
