@@ -96,7 +96,12 @@ const Genres = {
     if (k && k.club) return club();
     const g = Automix.genreOf(a); return g === 'club' ? club() : g === 'reggaeton' ? { id: 'reggaeton', est: true } : g === 'rap' || g === 'trap' ? rap() : null;
   },
-  fam(t) { const k = this.known(t); return !k ? '' : k.rap || /^trap/.test(k.id) ? 'rap' : k.id === 'reggaeton' || k.id === 'dembow' ? 'reggaeton' : ''; },
+  // per l'Automix. Se cantano insieme un rapper e uno del reggaeton (e né il file né il DJ dicono altro) resta '': decide il ritmo
+  duet(t) { const g = this.names(t).map((n) => this.who(n)); return g.some((x) => /^trap/.test(x)) && g.some((x) => x === 'reggaeton' || x === 'dembow'); },
+  fam(t) {
+    const k = this.known(t), c = t._gk; if (c.f != null) return c.f;
+    return (c.f = !k || (!k.gm && !Automix.tagGenre(t) && this.duet(t)) ? '' : k.rap || /^trap/.test(k.id) ? 'rap' : k.id === 'reggaeton' || k.id === 'dembow' ? 'reggaeton' : '');
+  },
   id(t) { const g = this.of(t); return g ? g.id : 'altro'; },
 
   // ---------- viste: "Reggaeton" di una chiavetta, o di tutto quello che è in uso ----------
