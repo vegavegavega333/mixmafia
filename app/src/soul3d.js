@@ -5,22 +5,25 @@
 // Punti e linee li disegna la scheda video (WebGL); dove manca si disegna lo stesso corpo, più rado, su un canvas normale.
 const Soul3 = {
   WAVE: [4300, 3700], // quanto dura spegnersi, accendersi
-  FOV: 3.17, MIN: 0.3, N: 12, // FOV = 1/tan(17,5°); N: numeri per vertice (x y z, r g b, u = posto lungo il filamento, fase, zona, forza, livello, misura)
+  FOV: 3.17, MIN: 0.3, N: 16, // FOV = 1/tan(17,5°); N: numeri per vertice (x y z, r g b, u = posto lungo il filamento, fase, zona, forza, livello, misura, centro del ciuffo x y z, struttura)
   spine: (w) => [0.36 + 0.15 * Math.sin(w * 4.4) - 0.06 * w, 0.5 + 2.35 * w, 0],
   // il corpo è fatto di tredici pezzi: le sei zone del cervello, le sei parti della spina e quello che le tiene insieme. Ogni pezzo ha linee L e punti D e
   // si rifà da solo (part), con i suoi numeri a caso: cambiando un Nodo il resto non si muove. I nodi ricevono la loro posizione p.
   // hubs: [{ z: parte, n: 0…1, kids: [{ n, kids: [{ n }] }] }]
   CORE: [0.33, 0.36, 0], WH: [226, 232, 255], CUT: [0, 0.25, 0.41, 0.57, 0.73, 0.885, 1.01],
+  // la corrente in cui sta immersa: ogni punto del corpo si sposta piano, e quelli vicini insieme. Gli stessi conti li fa la scheda video (VS): da qui le etichette
+  // sanno dov'è il loro nodo. T = tempo, k = quanto è viva (0 = ferma)
+  flow([x, y, z], T, k) { const A = 0.046 * k, s = clamp(y - 0.3, 0, 2.6) * k; return [x + A * (Math.sin(y * 2.3 + T * 0.9) + 0.6 * Math.sin(z * 3.1 - T * 0.7 + y)) + s * 0.04 * Math.sin(T * 0.6 - y * 1.5), y + A * 0.8 * Math.sin(x * 2.7 + T * 0.8 + z * 1.9), z + A * (Math.sin(x * 2.1 - T * 0.75) + 0.6 * Math.sin(y * 2.9 + T * 1.05)) + s * 0.05 * Math.sin(T * 0.47 - y * 1.2)]; },
   body(P, hubs) { return [...hubs.map((h) => this.part(P, h)), this.rest(P)]; },
   // dentro il cervello? serve a non far uscire orbite, nastri e nebulose dalla corteccia
   within: (p) => (p[0] / 1.02) ** 2 + (p[1] / (p[1] < 0 ? 0.8 : 0.62)) ** 2 + (p[2] / 0.74) ** 2 < 1,
   tools(seed) {
-    const L = [], D = [], rnd = Look.rng(seed), WH = this.WH, mix = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
-    const v = (T, p, c, a, u, ph, z, lv, s) => T.push(p[0], p[1], p[2], c[0] / 255, c[1] / 255, c[2] / 255, u, ph, z, a, lv, s), dot = (p, c, a, s, z = -1, lv = 0, ph = rnd(), u = 1) => v(D, p, c, a, u, ph, z, lv, s), line = (a, b, c, al, z, lv, u0 = 0, u1 = 1, ph = rnd()) => { v(L, a, c, al, u0, ph, z, lv, 1); v(L, b, c, al, u1, ph, z, lv, 1); };
+    let C = [0, 0, 0], K = 0; const L = [], D = [], rnd = Look.rng(seed), WH = this.WH, mix = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
+    const v = (T, p, c, a, u, ph, z, lv, s) => T.push(p[0], p[1], p[2], c[0] / 255, c[1] / 255, c[2] / 255, u, ph, z, a, lv, s, C[0], C[1], C[2], K), dot = (p, c, a, s, z = -1, lv = 0, ph = rnd(), u = 1) => v(D, p, c, a, u, ph, z, lv, s), line = (a, b, c, al, z, lv, u0 = 0, u1 = 1, ph = rnd()) => { v(L, a, c, al, u0, ph, z, lv, 1); v(L, b, c, al, u1, ph, z, lv, 1); };
     // un filamento curvo da a a b, n tratti, piegato di k verso una direzione a caso
-    const wire = (a, b, c, al, z, lv, n = 8, k = 0.12, ph = rnd(), end = 0, c2 = c) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) * k, m = [0, 1, 2].map((i) => (a[i] + b[i]) / 2 + (rnd() - 0.5) * 2 * d); let o = a; for (let i = 1; i <= n; i++) { const u = i / n, w = 1 - u, p = [0, 1, 2].map((j) => w * w * a[j] + 2 * u * w * m[j] + u * u * b[j]); v(L, o, mix(c, c2, (i - 1) / n), al, (i - 1) / n, ph, z, lv, 1); v(L, p, mix(c, c2, u), al, u, ph, z, lv, 1); o = p; } if (end) dot(b, mix(c2, WH, 0.35), 0.75, end, z, lv, ph); };
+    const wire = (a, b, c, al, z, lv, n = 8, k = 0.12, ph = rnd(), end = 0, c2 = c, s = 1) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) * k, m = [0, 1, 2].map((i) => (a[i] + b[i]) / 2 + (rnd() - 0.5) * 2 * d); let o = a; for (let i = 1; i <= n; i++) { const u = i / n, w = 1 - u, p = [0, 1, 2].map((j) => w * w * a[j] + 2 * u * w * m[j] + u * u * b[j]); v(L, o, mix(c, c2, (i - 1) / n), al, (i - 1) / n, ph, z, lv, s); v(L, p, mix(c, c2, u), al, u, ph, z, lv, s); o = p; } if (end) dot(b, mix(c2, WH, 0.35), 0.75, end, z, lv, ph); };
     const ball = () => { const z = rnd() * 2 - 1, f = rnd() * 6.283, q = Math.sqrt(1 - z * z); return [q * Math.cos(f), q * Math.sin(f), z]; }, off = (p, d, r) => p.map((x, i) => x + d[i] * r);
-    return { L, D, rnd, WH, mix, v, dot, line, wire, ball, off, end: () => ({ L: new Float32Array(L), D: new Float32Array(D) }) };
+    return { set: (c = [0, 0, 0], k = 0) => { C = c; K = k; }, L, D, rnd, WH, mix, v, dot, line, wire, ball, off, end: () => ({ L: new Float32Array(L), D: new Float32Array(D) }) };
   },
   part(P, h) { return h.z < 6 ? this.zone(P, h) : this.bone(P, h); },
   // attorno a ogni nodo: i tipi di switch, e attorno a quelli le situazioni
@@ -44,8 +47,8 @@ const Soul3 = {
     if (wild) Look.burst(K, T, o, 0.4 + 0.22 * h.n, (130 + 380 * h.n) * life, c, c2, z, 0, { al: (0.2 + 0.12 * h.n) * life, inside: this.within });
     for (let i = 0; i < 26 + h.n * 40; i++) wire(this.CORE, o, K.off ? c : P.tint, 0.13 * life, z, 0, 9, 0.2, rnd(), 0, c); for (let i = 0; i < 60 + 200 * h.n; i++) dot(off(o, ball(), 0.1 * rnd()), mix(c, WH, rnd() * 0.5), 0.7 * life, 1.6, z); dot(o, c, 0.75 * life, 46 + 54 * h.n, z); dot(o, WH, 0.9, 15 + 9 * h.n, z);
     this.nest(T, K, h, o, c, z);
-    // pensieri: archi da un punto all'altro della corteccia
-    if (skin.length && !K.off) for (let i = 0; i < 40; i++) { const a = skin[(rnd() * skin.length) | 0], b = P.raw[(rnd() * P.raw.length) | 0]; if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1.3) wire(a, b, c, 0.09, z, 0, 12, 0.3, rnd(), 2.4, c2); }
+    // pensieri: archi da un punto all'altro della corteccia, che si allungano, arrivano e si sciolgono (misura 2)
+    if (skin.length && !K.off) for (let i = 0; i < 64; i++) { const a = skin[(rnd() * skin.length) | 0], b = P.raw[(rnd() * P.raw.length) | 0]; if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1.3) wire(a, b, c, 0.3, z, 0, 14, 0.3, rnd(), 0, c2, 2); }
     return T.end();
   },
   // una parte della spina: le sue vertebre a linee, le costole come le barre di un'onda audio, il nodo. Zona = 10 + posto lungo la spina
@@ -86,23 +89,33 @@ const Soul3 = {
   },
   // g = 0: il corpo. g = 1: l'anima, lo stesso corpo disegnato una seconda volta solo durante l'onda: spegnendo si stacca, si allunga, gira e se ne va verso
   // l'alto; accendendo arriva da fuori, si chiude sul corpo e poi si lancia oltre, mentre i filamenti rimbalzano e si assestano
-  VS: `attribute vec3 p,c;attribute vec4 a;attribute vec2 b;uniform vec4 r,q;uniform vec3 t;uniform vec4 s;uniform vec3 f;uniform float m;uniform vec3 v;uniform vec2 j;uniform float g;uniform vec4 u;uniform vec4 en;uniform float ed;varying vec4 k;
-float lit(float o){return o<-1.?1.:o<9.?(abs(a.z-o)<.5?1.35:.2):(a.z>=10.?.22+1.5*exp(-pow((a.z-o)/.07,2.)):.2);}
-void main(){vec3 o=p;
+  VS: `attribute vec3 p,c;attribute vec4 a;attribute vec2 b;attribute vec4 i;uniform vec4 fi[4];uniform vec3 ha;uniform vec4 r,q;uniform vec3 t;uniform vec4 s;uniform vec3 f;uniform float m;uniform vec3 v;uniform vec2 j;uniform float g;uniform vec4 u;uniform vec4 en;uniform float ed;varying vec4 k;
+float lit(float o){return o<-1.?1.:o<9.?(abs(a.z-o)<.5?1.4:.26):(a.z>=10.?.26+1.6*exp(-pow((a.z-o)/.07,2.)):.26);}
+vec3 flow(vec3 p,float T,float k){float A=.046*k,s=clamp(p.y-.3,0.,2.6)*k;return p+vec3(A*(sin(p.y*2.3+T*.9)+.6*sin(p.z*3.1-T*.7+p.y))+s*.04*sin(T*.6-p.y*1.5),A*.8*sin(p.x*2.7+T*.8+p.z*1.9),A*(sin(p.x*2.1-T*.75)+.6*sin(p.y*2.9+T*1.05))+s*.05*sin(T*.47-p.y*1.2));}
+vec3 spin(vec3 q,float w){float c=cos(w),s=sin(w);return vec3(q.x*c-q.z*s,q.y,q.x*s+q.z*c);}
+void main(){float T0=s.x,al=f.z,sm=1.-step(4.,b.y)*m,lf=mix(lit(j.x),lit(s.y),j.y),fl=0.,mv=0.,tk=0.;vec3 o=flow(p,T0,al);
+if(al>0.){if(i.w>.5){vec3 q=p-i.xyz;float R=length(q),F=step(.5,b.x),w=0.,k=i.w;
+if(k<1.5)w=.9*R*sin(T0*.8+i.x*5.+R*3.);else if(k<2.5)q+=.016*(1.-.7*F)*sin(q.yzx*11.+T0*vec3(1.5,1.2,1.7));else if(k<3.5){w=(.35+.75/(1.+R*6.))*sin(T0*.42+i.x*4.)+R*1.4*sin(T0*.3);q*=1.+.1*sin(T0*.9-R*7.);}
+else if(k<4.5)w=mix(.55*sin(T0*.5+i.x*3.+R*6.),T0*.5+R*9.,F);else if(k<5.5){w=.6*sin(T0*.6+q.y*5.+i.x*3.);q*=1.+.07*sin(T0*1.1+q.y*7.);}else if(k<6.5){q*=1.+.11*sin(T0*1.2-R*9.+i.x*4.);w=.25*sin(T0*.5+i.y*4.);}
+else if(k<7.5)q*=1.+.035*sin(T0*1.6-R*16.);else w=sin(q.y*34.)*mix(.8*sin(T0*.45+i.x*3.),T0*.5,F);
+q=spin(q,w*al);o+=i.xyz+q-p;}
+if(m<.5&&a.z<9.&&!(i.w>3.5&&i.w<4.5)&&i.w<6.5)o+=4.*a.x*(1.-a.x)*al*(b.x<.5?.068:b.x<1.5?.022:.008)*vec3(sin(T0*1.3+a.y*40.),sin(T0*1.1+a.y*57.),sin(T0*1.5+a.y*73.));
+for(int n=0;n<4;n++){float g=fi[n].w;if(g<0.)continue;vec3 D=p-fi[n].xyz;float d=length(D),e=d-g*1.05,E=(e>0.?exp(-e*e*260.):exp(e*4.5))*exp(-g*1.15)*smoothstep(0.,.12,g);fl+=E;o+=D/max(d,.05)*E*.075*sm;}
+fl*=al*1.15;o+=normalize(p-vec3(.33,.36,0.)+.001)*max(lf-1.,0.)*.06*sm*step(a.z,9.)*(1.+.5*sin(T0*3.2));}
 float P=a.z>=10.?clamp((3.35-p.y)/2.9,0.,1.)*.5:.5+.5*clamp(length(p-vec3(.33,.36,0.))*.5+a.x*.1,0.,1.),h=P-v.x,L=mix(v.y,v.z,smoothstep(-.025,.025,h)),wv=step(v.x,1.94),on=step(.5,v.y),C=wv*exp(-h*h/mix(.0016,.003,on)),A=1.;
 if(a.z>10.98)o.x+=sin(s.x*1.3+a.y*3.+a.x*6.)*.03*a.x*L;o.xz*=1.+C*.05;o.y-=C*.03;
 if(m>.5&&b.y<4.&&fract(a.y*7.)>.55){if(v.y<v.z||v.y<.5){float R=clamp(-h*3.2,0.,1.);o.y-=R*R*1.1;o.x+=sin(a.y*40.+R*5.)*.16*R;A=1.-R;L=max(L,.8*(1.-R));}else{float R=clamp(1.-(-h*4.),0.,1.);o.y+=R*.45;o.x+=sin(a.y*40.+R*5.)*.12*R;A=1.-R;}}
-if(en.w<1.){float F=fract(a.y*17.),e=clamp(en.w*1.55-F*.55,0.,1.);e=e*e*(3.-2.*e);float Q=1.-e,Y=Q*(1.3+F)*ed;vec3 V=o-en.xyz;V=vec3(V.x*cos(Y)-V.z*sin(Y),V.y,V.x*sin(Y)+V.z*cos(Y))*(1.+Q*(ed>0.?.55+.5*F:-.75));o=en.xyz+V+Q*.09*vec3(sin(p.y*6.+a.y*9.+Q*4.),sin(p.x*6.+a.y*7.-Q*3.),sin(p.z*6.+a.y*11.));A*=e;}
+if(en.w<1.){float F=fract(a.y*17.),e=clamp(en.w*1.55-F*.55,0.,1.);e=e*e*(3.-2.*e);float Q=1.-e,Y=Q*(1.3+F)*ed;vec3 V=o-en.xyz;V=vec3(V.x*cos(Y)-V.z*sin(Y),V.y,V.x*sin(Y)+V.z*cos(Y))*(1.+Q*(ed>0.?.55+.5*F:-.75));o=en.xyz+V+Q*.09*vec3(sin(p.y*6.+a.y*9.+Q*4.),sin(p.x*6.+a.y*7.-Q*3.),sin(p.z*6.+a.y*11.));mv=4.*e*Q;A*=e;}
 if(wv>.5){float T=max(-h,0.),H=max(h,0.),w=(p.y-.5)/2.35,br=1.-step(10.,a.z);vec3 q=br>.5?p:vec3(p.x-.36-.15*sin(w*4.4)+.06*w,0.,p.z);float I=br*g*a.x*3.5,R=length(q),tp=br>.5?.35+.65*a.x:smoothstep(.05,.45,R);vec3 N=q/max(R,.001),W=vec3(sin(p.y*4.+s.x*2.6+a.y*5.+I),sin(p.x*4.5-s.x*2.+a.y*7.-I),sin(p.z*4.5+s.x*2.3+a.y*9.+I));
 if(g<.5){float E=smoothstep(0.,.05,T)*exp(-T*5.5)*tp;if(on>.5)o+=N*.3*E*cos(T*17.)+W*.06*E;else{o+=N*.12*E+W*.08*E;o.y-=.16*E;}}
 else{float K=on>.5?H:T,F=fract(a.y*13.),Z=smoothstep(.6,1.,F)*(br>.5?1.:smoothstep(.3,.5,R)),J=1.-smoothstep(1.4,1.85,v.x),O=br>.5&&m<.5?a.x*a.x:1.;if(on<.5){o+=N*K*(.25+.95*tp*F+3.3*Z*O)+W*K*(.42+1.3*Z*O);o.y-=K*K*(1.3+1.4*F)*(1.-.75*Z);A=smoothstep(0.,.035,T)*exp(-T*mix(3.6,2.,Z))*J;}
 else if(h>0.){o+=N*K*(1.5*(.4+F)+3.6*Z*O)+W*K*(.6+Z);o.y+=K*.9;A=1.-smoothstep(0.,.4+.2*Z,H);A*=A*.6;}else{K=1.-exp(-T*mix(4.5,2.6,Z));o+=N*K*((.15+.6*F)*tp+2.2*Z*O)+W*K*(.16+.5*Z);A=exp(-T*mix(6.,2.8,Z))*J;}
 float Y=K*(on>.5?-1.4:1.9)*(1.-.6*step(0.,-h)*on)*(1.+Z*O),cx=br>.5?0.:p.x-q.x,X=o.x-cx;o.x=cx+X*cos(Y)-o.z*sin(Y);o.z=X*sin(Y)+o.z*cos(Y);}}
-o-=t;float x=o.x*r.x+o.z*r.y,z=o.z*r.x-o.x*r.y,y=o.y*r.z-z*r.w;z=z*r.z+o.y*r.w;float d=q.x-z;gl_Position=vec4(x*q.y/q.z*u.x+u.z*d,-y*q.y*u.y+u.w*d,0.,d);
+o-=t;float x=o.x*r.x+o.z*r.y,z=o.z*r.x-o.x*r.y,y=o.y*r.z-z*r.w;z=z*r.z+o.y*r.w;float d=q.x-z,gr=0.;if(ha.z>0.&&d>.05){vec2 S=vec2(x,-y)*q.y/d,V=vec2(ha.x*q.z,ha.y)-S;gr=ha.z*exp(-dot(V,V)/.075);V*=gr*(.14+.28*fract(a.y*5.))*sm*d/q.y;x+=V.x;y-=V.y;}gl_Position=vec4(x*q.y/q.z*u.x+u.z*d,-y*q.y*u.y+u.w*d,0.,d);
 float l=1.;if(b.x<.5)l=mix(.3,1.,smoothstep(.45,1.7,q.x))*(m<.5?mix(1.,a.z<9.?.78:1.7,smoothstep(1.8,5.5,q.x)):b.y>4.?mix(1.,.8,smoothstep(1.8,5.5,q.x)):mix(1.,1.7,smoothstep(1.8,5.5,q.x)));else if(b.x<1.5)l=1.35*mix(.12,1.,1.-smoothstep(1.5,2.9,q.x))*mix(.45,1.,smoothstep(.35,.8,q.x));else l=1.6*(1.-smoothstep(.75,1.35,q.x));
-float e=(a.x-(fract(s.x*.1+a.y)*3.6-.4))/.1;e=exp(-e*e)*L;float n=m<.5?a.w*(1.+e*3.4):a.w*(.62+.38*L*sin(s.x*(1.+a.y)+a.y*40.)+e*.8);if(a.z>=0.&&a.z<9.&&m>.5&&b.y<4.)n*=.6+.6*L*pow(sin(s.x*(1.1+a.z*.23)-p.x*4.2+p.y*2.6+a.z*1.7),2.);
-n*=mix(lit(j.x),lit(s.y),j.y);
-n*=smoothstep(.04,.3,d/q.x)*mix(1.,.38,clamp((d-q.x)/1.7,0.,1.))*l*(1.+s.z*.4*L)*s.w;if(g>.5)n*=A*(b.y>4.?.35:1.3+(m<.5&&a.z<9.?.5:1.6)*smoothstep(.6,1.,fract(a.y*13.)));else n*=A*(mix(b.y>4.?.22:m<.5&&a.z<9.?.2:.55,1.,L)+C*3.);if(g>.5)L=1.;vec3 G=vec3(dot(c,vec3(.3,.45,.25)))*.4+vec3(.2,.21,.25);k=vec4(mix(mix(G,mix(c,vec3(1.),e*.5),L),vec3(.82,.95,1.),C*.75),n);float w=b.y*q.w;gl_PointSize=clamp(b.y>4.?w*(b.x<.5?mix(.55,1.,clamp(q.x/f.x,0.,1.))*f.y:1.):w*clamp(q.x/d,.6,2.4),1.,220.);}`,
+float e=(a.x-(fract(s.x*.13+a.y)*3.-.4))/.1;if(e<0.&&a.z<10.)e*=.55;e=exp(-e*e)*L*(a.z<10.?1.:.45);if(lf>1.&&m<.5&&a.z<9.){float y=(1.-a.x-fract(s.x*.42+a.y*3.)*1.9+.3)/.09;if(y<0.)y*=.45;e=max(e,exp(-y*y)*L*min(.45,lf-1.)*smoothstep(0.,.35,a.x));}float n=m<.5?a.w*(1.+e*3.8):a.w*(.62+.38*L*sin(s.x*(1.+a.y)+a.y*40.)+e*.8);if(a.z>=0.&&a.z<9.&&m>.5&&b.y<4.)n*=.6+.6*L*pow(sin(s.x*(1.1+a.z*.23)-p.x*4.2+p.y*2.6+a.z*1.7),2.);
+if(m>.5&&b.y<4.){tk=al*pow(.5+.5*sin(T0*(.5+1.6*fract(a.y*19.))+a.y*90.),24.);n*=1.-.12*al+2.6*tk;}n*=lf*(1.+mv*1.3);if(al>0.){if(m<.5&&b.y>1.5){float H=fract(s.x*.055+a.y*7.)*3.2;n*=mix(.3,(1.-smoothstep(H-.12,H,a.x))*smoothstep(H-1.15,H-.5,a.x)*1.25,al);}n*=1.+fl*(m>.5&&b.y>4.?.5:2.3)+gr*(m>.5&&b.y>4.?.25:lf>1.?.35:1.1);e=max(e,min(1.,fl*(lf>1.?.3:.7)));}else if(m<.5&&b.y>1.5)n*=.3;
+n*=smoothstep(.04,.3,d/q.x)*mix(1.,.38,clamp((d-q.x)/1.7,0.,1.))*l*(1.+s.z*.4*L)*s.w;if(g>.5)n*=A*(b.y>4.?.35:1.3+(m<.5&&a.z<9.?.5:1.6)*smoothstep(.6,1.,fract(a.y*13.)));else n*=A*(mix(b.y>4.?.22:m<.5&&a.z<9.?.2:.55,1.,L)+C*3.);if(g>.5)L=1.;vec3 G=vec3(dot(c,vec3(.3,.45,.25)))*.4+vec3(.2,.21,.25);float su=al>0.?clamp(.8+.8*e+fl+gr*.7+2.*tk+mv+step(1.05,lf)*.34,0.,1.):1.;vec3 cs=mix(vec3(dot(c,vec3(.32,.42,.26)))*vec3(.86,.9,1.05),c,su);k=vec4(mix(mix(G,mix(cs,vec3(1.),e*.5),L),vec3(.82,.95,1.),C*.75),n);float w=b.y*q.w;gl_PointSize=(1.+(mv*.5+tk*.55)*step(b.y,4.))*clamp(b.y>4.?w*(b.x<.5?mix(.55,1.,clamp(q.x/f.x,0.,1.))*f.y:1.):w*clamp(q.x/d,.6,2.4),1.,220.);}`,
   FS: `precision mediump float;varying vec4 k;uniform highp float m;void main(){float a=k.a;if(m>.5){float d=length(gl_PointCoord-.5)*2.;a*=(1.-smoothstep(0.,1.,d))*(1.-.6*min(d,1.));}a=clamp(a,0.,1.);gl_FragColor=vec4(k.rgb*a,a);}`,
 
   // vita di una vista: open(canvas, scheda, …) torna i comandi per la camera; each(vista) a ogni fotogramma, per le etichette
@@ -120,8 +133,8 @@ n*=smoothstep(.04,.3,d/q.x)*mix(1.,.38,clamp((d-q.x)/1.7,0.,1.))*l*(1.+s.z*.4*L)
     const cam = (W.cam = { yaw: 0.42, pitch: 0.1, D: 6, t: [0.12, 1, 0] }), to = (W.to = { yaw: 0.42, pitch: 0.1, D: 6, t: [0.12, 1, 0] }); let raf = 0, last = 0, prev = 0, spin = [0, 0], fade = [-2, -2, 1], w = 1, h = 1, k = 1, gl = null, G = null, prog = null, U = null, load = (q) => { if (gl) q.vb = [q.L, q.D].map((x) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, x, gl.STATIC_DRAW); return b; }); }, free = (q) => { if (gl && q.vb) q.vb.forEach((b) => gl.deleteBuffer(b)); q.vb = null; };
     const init = () => {
       gl = cv.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'low-power' }); if (!gl) return false;
-      const sh = (ty, s) => { const x = gl.createShader(ty); gl.shaderSource(x, s); gl.compileShader(x); return x; }; prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, me.VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, me.FS)); ['p', 'c', 'a', 'b'].forEach((n, i) => gl.bindAttribLocation(prog, i, n)); gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn('soul', gl.getProgramInfoLog(prog)); return false; }
-      gl.useProgram(prog); U = {}; for (const n of 'rqtsfmvjgu') U[n] = gl.getUniformLocation(prog, n); U.en = gl.getUniformLocation(prog, 'en'); U.ed = gl.getUniformLocation(prog, 'ed'); SWAP.clear(); B.forEach(load); for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
+      const sh = (ty, s) => { const x = gl.createShader(ty); gl.shaderSource(x, s); gl.compileShader(x); return x; }; prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, me.VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, me.FS)); ['p', 'c', 'a', 'b', 'i'].forEach((n, i) => gl.bindAttribLocation(prog, i, n)); gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn('soul', gl.getProgramInfoLog(prog)); return false; }
+      gl.useProgram(prog); U = {}; for (const n of 'rqtsfmvjgu') U[n] = gl.getUniformLocation(prog, n); U.en = gl.getUniformLocation(prog, 'en'); U.ed = gl.getUniformLocation(prog, 'ed'); U.fi = gl.getUniformLocation(prog, 'fi'); U.ha = gl.getUniformLocation(prog, 'ha'); SWAP.clear(); B.forEach(load); for (let i = 0; i < 5; i++) gl.enableVertexAttribArray(i);
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR); gl.clearColor(0, 0, 0, 0); return true; // le luci si sommano senza bruciare in bianco
     };
     if (!init()) { gl = null; G = cv.getContext('2d'); if (!G) { const n = cv.cloneNode(); cv.replaceWith(n); cv = n; G = cv.getContext('2d'); } } W.gpu = !!gl; W.cv = cv;
@@ -130,12 +143,25 @@ n*=smoothstep(.04,.3,d/q.x)*mix(1.,.38,clamp((d-q.x)/1.7,0.,1.))*l*(1.+s.z*.4*L)
     const view = (p, o = cam) => { const x = p[0] - o.t[0], y = p[1] - o.t[1], z = p[2] - o.t[2], cy = Math.cos(o.yaw), sy = Math.sin(o.yaw), cp = Math.cos(o.pitch), sp = Math.sin(o.pitch), z1 = z * cy - x * sy; return [x * cy + z * sy, y * cp - z1 * sp, z1 * cp + y * sp]; };
     const world = (v, o) => { const cy = Math.cos(o.yaw), sy = Math.sin(o.yaw), cp = Math.cos(o.pitch), sp = Math.sin(o.pitch), y = v[1] * cp + v[2] * sp, z1 = v[2] * cp - v[1] * sp; return [v[0] * cy - z1 * sy, y, z1 * cy + v[0] * sy]; };
     // posizione in pixel CSS, e quanto è lontano rispetto a dove si guarda (0 = lì)
-    W.at = (p) => { const v = view(p), d = cam.D - v[2], f = me.FOV * h / 2 / Math.max(0.01, d); return [w / 2 + v[0] * f, h / 2 + v[1] * f, d > 0.04 ? (d - cam.D) / cam.D : 9]; };
+    W.T = 3; W.at = (p) => { const v = view(still ? p : me.flow(p, W.T, W.k)), d = cam.D - v[2], f = me.FOV * h / 2 / Math.max(0.01, d); return [w / 2 + v[0] * f, h / 2 + v[1] * f, d > 0.04 ? (d - cam.D) / cam.D : 9]; };
+    // i pensieri: un nodo si accende, la luce corre lungo il corpo e poco dopo risponde un'altra zona. Partono più spesso da quello che quel DJ usa di più; con la
+    // musica in onda partono sul tempo; passando su una parte pensa quella. Al massimo quattro insieme
+    const FIRE = []; let due = 0, echo = 0, hit = 0, reach = [0, 0, 0], goal = null, woke = 0; const fires = (now) => { const o = new Float32Array(16).fill(-1); FIRE.forEach((f, i) => { o.set(f.p, i * 4); o[i * 4 + 3] = (now - f.t) / 1000; }); return o; };
+    W.fire = (i, now = performance.now()) => { if (still || !W.k) return; if (FIRE.length > 3) FIRE.shift(); FIRE.push({ p: hubs[i] ? hubs[i].p : me.CORE, t: now }); W.shots = (W.shots || 0) + 1; };
+    const pick = () => { const R = P.R.map((x) => 0.15 + x); let x = Math.random() * R.reduce((a, b) => a + b, 0), i = 0; while (i < 5 && (x -= R[i]) > 0) i++; return i; };
+    const think = (now) => {
+      while (FIRE.length && now - FIRE[0].t > 3600) FIRE.shift(); if (still || W.wv || W.k < 1) return; const on = W.focus >= 9 ? 6 + Soul.NODE.findIndex((x) => Math.abs(10 + x - W.focus) < 0.01) : W.focus >= 0 ? W.focus : -1, b = Soul.live && W.beat > 0.7 && !hit; hit = W.beat > 0.35;
+      if (echo && now > echo) { echo = 0; W.fire(Math.random() < 0.3 ? 6 + ((Math.random() * 6) | 0) : pick(), now); }
+      if (on !== W.was) { W.was = on; if (on >= 0) { W.fire(on, now); due = now + 1300; echo = 0; } }
+      if (now > due && (!Soul.live || b)) { W.fire(on < 0 ? pick() : on, now); due = now + (on >= 0 ? 1300 : Soul.live ? 900 : 1500 + Math.random() * 1400); if (on < 0) echo = now + 550; }
+    };
+    // la mano: i filamenti vicini al puntatore si accendono e si piegano verso di lui. near(null) = se n'è andato
+    W.near = (x, y) => { goal = x == null ? null : [x, y]; if (goal && reach[2] < 0.02) reach = [x, y, reach[2]]; woke = performance.now(); go(); };
     // un Nodo cambia: quella parte si rifà con un altro aspetto (R, K = quanto è accesa e com'è fatta ogni parte), il resto resta dov'è.
     // La struttura di prima gira, si scioglie e se ne va mentre la nuova arriva da fuori e si compone
     W.part = (i, R, K, hub) => {
       const Q = make(R, K), was = SWAP.get(i); if (was) free(was.old); Object.assign(P, { A: Q.A, n: Q.n, R: Q.R, col: Q.col, at: Q.at, pal: Q.pal, looks: Q.looks, skin: Q.skin }); hubs[i] = hub; const old = B[i]; B[i] = me.part(P, hub); load(B[i]);
-      if (still || !gl) { free(old); SWAP.delete(i); } else SWAP.set(i, { old, t0: performance.now(), c: i < 6 ? hub.p : me.spine(Soul.NODE[i - 6]) }); go();
+      if (still || !gl) { free(old); SWAP.delete(i); } else SWAP.set(i, { old, t0: performance.now(), c: i < 6 ? hub.p : me.spine(Soul.NODE[i - 6]) }); W.fire(i); go();
     };
     // la sagoma del cervello sullo schermo: il punto (x, y) è dentro? Con la camera già dentro, sempre sì
     const rim = P.skin.filter((_, i, S) => i % Math.max(1, S.length / 90 | 0) === 0);
@@ -151,18 +177,18 @@ n*=smoothstep(.04,.3,d/q.x)*mix(1.,.38,clamp((d-q.x)/1.7,0.,1.))*l*(1.+s.z*.4*L)
       for (const { D: X } of B) { X0 = X; for (let i = 0; i < X.length; i += N) { const big = X[i + 11] > 4; if (!near(X[i + 10]) || (!big && (i / N) % 3)) continue; const a = W.at([X[i], X[i + 1], X[i + 2]]); if (a[2] > 8) continue; const r = X[i + 11] * s * (big ? 0.5 : 1); G.globalAlpha = Math.min(1, X[i + 9] * dim(X[i + 8])); const col = grey(i); if (big) G.drawImage(Soul.halo(col), a[0] * s - r, a[1] * s - r, r * 2, r * 2); else { G.fillStyle = `rgb(${col})`; G.fillRect(a[0] * s, a[1] * s, r, r); } } }
     };
     const paint = (now) => {
-      const T = still ? 3 : now / 1000 * P.slow, beat = still ? 0 : W.beat || 0; if (!gl) { if (G) paint2d(); return; }
-      gl.viewport(0, 0, cv.width, cv.height); gl.disable(gl.SCISSOR_TEST); gl.clear(gl.COLOR_BUFFER_BIT); gl.uniform4f(U.r, Math.cos(cam.yaw), Math.sin(cam.yaw), Math.cos(cam.pitch), Math.sin(cam.pitch)); gl.uniform4f(U.q, cam.D, me.FOV, w / h, k); gl.uniform3f(U.t, ...cam.t); gl.uniform4f(U.s, T, W.focus, beat, W.lum || 1); gl.uniform3f(U.f, W.D0, Math.min(1, h / 640), 0); gl.uniform3f(U.v, ...W.v); gl.uniform2f(U.j, fade[0], fade[2]); gl.uniform4f(U.u, ...full);
+      const T = (W.T = still ? 3 : now / 1000 * P.slow), beat = still ? 0 : W.beat || 0; if (!gl) { if (G) paint2d(); return; }
+      gl.viewport(0, 0, cv.width, cv.height); gl.disable(gl.SCISSOR_TEST); gl.clear(gl.COLOR_BUFFER_BIT); gl.uniform4f(U.r, Math.cos(cam.yaw), Math.sin(cam.yaw), Math.cos(cam.pitch), Math.sin(cam.pitch)); gl.uniform4f(U.q, cam.D, me.FOV, w / h, k); gl.uniform3f(U.t, ...cam.t); gl.uniform4f(U.s, T, W.focus, beat, W.lum || 1); gl.uniform3f(U.f, W.D0, Math.min(1, h / 640), still ? 0 : W.k); gl.uniform4fv(U.fi, fires(now)); gl.uniform3f(U.ha, reach[0] / w * 2 - 1, 1 - reach[1] / h * 2, W.wv ? 0 : reach[2] * W.k); gl.uniform3f(U.v, ...W.v); gl.uniform2f(U.j, fade[0], fade[2]); gl.uniform4f(U.u, ...full);
       const draw = []; B.forEach((q, i) => { const w = SWAP.get(i), e = w ? clamp((now - w.t0) / MORPH, 0, 1) : 1; if (w && e === 1) { free(w.old); SWAP.delete(i); } if (e < 1) draw.push([w.old, w.c, 1 - e, 1]); draw.push([q, e < 1 ? w.c : me.CORE, e, -1]); });
-      for (const g of W.wv ? [0, 1] : [0]) for (const i of [0, 1]) { gl.uniform1f(U.g, g); if (W.wv && !g) { gl.enable(gl.SCISSOR_TEST); gl.scissor(...room); } else gl.disable(gl.SCISSOR_TEST); gl.uniform1f(U.m, i); draw.forEach(([q, c, e, d]) => { gl.uniform4f(U.en, c[0], c[1], c[2], e); gl.uniform1f(U.ed, d); gl.bindBuffer(gl.ARRAY_BUFFER, q.vb[i]); const s = me.N * 4; gl.vertexAttribPointer(0, 3, gl.FLOAT, false, s, 0); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, s, 12); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, s, 24); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, s, 40); gl.drawArrays(i ? gl.POINTS : gl.LINES, 0, (i ? q.D : q.L).length / me.N); }); }
+      for (const g of W.wv ? [0, 1] : [0]) for (const i of [0, 1]) { gl.uniform1f(U.g, g); if (W.wv && !g) { gl.enable(gl.SCISSOR_TEST); gl.scissor(...room); } else gl.disable(gl.SCISSOR_TEST); gl.uniform1f(U.m, i); draw.forEach(([q, c, e, d]) => { gl.uniform4f(U.en, c[0], c[1], c[2], e); gl.uniform1f(U.ed, d); gl.bindBuffer(gl.ARRAY_BUFFER, q.vb[i]); const s = me.N * 4; gl.vertexAttribPointer(0, 3, gl.FLOAT, false, s, 0); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, s, 12); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, s, 24); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, s, 40); gl.vertexAttribPointer(4, 4, gl.FLOAT, false, s, 48); gl.drawArrays(i ? gl.POINTS : gl.LINES, 0, (i ? q.D : q.L).length / me.N); }); }
     };
     // un fotogramma: mentre la si muove a pieno ritmo, da ferma 30 al secondo (gli impulsi corrono, la camera no)
     const frame = (now) => {
-      raf = 0; if (!W.alive) return; wave(now); const calm = still || (!W.k && !W.wv); const dt = Math.min(50, now - (last || now)); last = now;
+      raf = 0; if (!W.alive) return; wave(now); think(now); const calm = still || (!W.k && !W.wv); const dt = Math.min(50, now - (last || now)); last = now;
       // da un punto all'altro la luce passa morbida: fade = [da dove, verso dove, quanto manca all'arrivo 0…1]
-      if (W.focus !== fade[1]) fade = [fade[2] < 0.5 && W.focus !== fade[0] ? fade[0] : fade[1], W.focus, W.focus === fade[0] ? 1 - fade[2] : 0]; const soft = fade[2] < 1 || SWAP.size > 0; fade[2] = still ? 1 : Math.min(1, fade[2] + dt / 200); if (!W.hold && (spin[0] || spin[1])) { to.yaw += spin[0] * dt; to.pitch += spin[1] * dt; const f = Math.exp(-dt / 260); spin = spin.map((x) => (Math.abs(x * f) < 2e-5 ? 0 : x * f)); limit(); }
-      const e = still ? 1 : 1 - Math.exp(-dt / 70); let mv = 0; for (const n of ['yaw', 'pitch', 'D']) { const d = (to[n] - cam[n]) * e; cam[n] += d; mv += Math.abs(d); } for (let i = 0; i < 3; i++) { const d = (to.t[i] - cam.t[i]) * e; cam.t[i] += d; mv += Math.abs(d); } W.moving = mv > 1e-4 || !!spin[0];
-      if (W.moving || soft || W.wv || now - prev > (gl ? 31 : 90) || calm) { prev = now; if (!still) try { const b = Soul.pulse(now); W.beat = Soul.live ? (1 - b) ** 3 : 0; } catch (x) { W.beat = 0; } paint(now); if (each) each(W); } if (!calm || W.moving || fade[2] < 1 || SWAP.size) raf = requestAnimationFrame(frame);
+      if (W.focus !== fade[1]) fade = [fade[2] < 0.5 && W.focus !== fade[0] ? fade[0] : fade[1], W.focus, W.focus === fade[0] ? 1 - fade[2] : 0]; const soft = fade[2] < 1 || SWAP.size > 0; fade[2] = still ? 1 : Math.min(1, fade[2] + dt / 130); if (!W.hold && (spin[0] || spin[1])) { to.yaw += spin[0] * dt; to.pitch += spin[1] * dt; const f = Math.exp(-dt / 260); spin = spin.map((x) => (Math.abs(x * f) < 2e-5 ? 0 : x * f)); limit(); }
+      const e = still ? 1 : 1 - Math.exp(-dt / 48); let mv = 0; for (const n of ['yaw', 'pitch', 'D']) { const d = (to[n] - cam[n]) * e; cam[n] += d; mv += Math.abs(d); } for (let i = 0; i < 3; i++) { const d = (to.t[i] - cam.t[i]) * e; cam.t[i] += d; mv += Math.abs(d); } W.moving = mv > 1e-4 || !!spin[0]; if (!still) { const q = 1 - Math.exp(-dt / 55); if (goal) { reach[0] += (goal[0] - reach[0]) * q; reach[1] += (goal[1] - reach[1]) * q; } reach[2] += ((goal ? 1 : 0) - reach[2]) * q; }
+      if (W.moving || soft || W.wv || now - woke < 500 || now - prev > (gl ? 31 : 90) || calm) { prev = now; if (!still) try { const b = Soul.pulse(now); W.beat = Soul.live ? (1 - b) ** 3 : 0; } catch (x) { W.beat = 0; } paint(now); if (each) each(W); } if (!calm || W.moving || fade[2] < 1 || SWAP.size) raf = requestAnimationFrame(frame);
     }, go = (W.go = () => { if (!raf && W.alive) { if (still) last = 0; raf = requestAnimationFrame(frame); } });
     W.size = (a, b) => { const was = W.D0; w = a; h = b; k = Math.min(gl ? 1.5 : 1, devicePixelRatio || 1); cv.width = Math.round(a * k); cv.height = Math.round(b * k); fit(true); const low = b < 480, half = low ? 1.24 : 2.12; W.home = low ? [0.05, 0.12, 0] : [0.12, 0.98, 0]; W.D0 = half * me.FOV * Math.max(1, 1.15 / (a / b) * (low ? 1 : 0.62)); if (W.wv) wide(true); if (!W.turned) W.reset(true); else to.D *= W.D0 / was; go(); };
     W.reset = (now) => { spin = [0, 0]; W.turned = false; Object.assign(to, { yaw: 0.42, pitch: 0.1, D: W.D0, t: [...W.home] }); cam.yaw = Math.atan2(Math.sin(cam.yaw), Math.cos(cam.yaw)); if (now) Object.assign(cam, to, { t: [...to.t] }); go(); };

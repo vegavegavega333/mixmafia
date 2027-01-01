@@ -38,7 +38,7 @@ const Look = {
 
   // un ciuffo attorno a un punto, grande R, con circa n fili o punti: la stessa struttura a ogni ingrandimento. T: { wire, line, dot } di soul3d.js
   burst(L, T, o, R, n, c, c2, z, lv, { al = 0.3, inside = null, wh = [226, 232, 255] } = {}) {
-    const { wire, line, dot, rnd } = T, at = (d, r) => [o[0] + d[0] * r, o[1] + d[1] * r, o[2] + d[2] * r], ball = () => { const v = rnd() * 2 - 1, f = rnd() * 6.283, q = Math.sqrt(1 - v * v); return [q * Math.cos(f), q * Math.sin(f), v]; }, ok = (p) => !inside || inside(p), big = R > 0.25, s = L.sz, pick = () => (rnd() < 0.3 ? c2 : c); n = Math.round(n * L.den);
+    const { wire, line, dot, rnd } = T, at = (d, r) => [o[0] + d[0] * r, o[1] + d[1] * r, o[2] + d[2] * r], ball = () => { const v = rnd() * 2 - 1, f = rnd() * 6.283, q = Math.sqrt(1 - v * v); return [q * Math.cos(f), q * Math.sin(f), v]; }, ok = (p) => !inside || inside(p), big = R > 0.25, s = L.sz, pick = () => (rnd() < 0.3 ? c2 : c); n = Math.round(n * L.den); if (T.set) T.set(o, L.k); // da qui ogni punto sa a quale ciuffo appartiene: la scheda video lo muove secondo la struttura
     // tratto spezzato lungo una serie di punti, saltando quelli fuori
     const path = (P, k, a, ph = rnd()) => { for (let i = 1; i < P.length; i++) if (ok(P[i - 1]) && ok(P[i])) line(P[i - 1], P[i], k, a, z, lv, (i - 1) / (P.length - 1), i / (P.length - 1), ph); };
     if (L.k === 2) { // rete: punti a distanze simili, ognuno unito ai più vicini
@@ -59,6 +59,7 @@ const Look = {
     } else if (L.k === 8) { // strati: fette orizzontali, come una scansione
       const m = big ? 11 : 6; for (let i = 0; i < m; i++) { const y = 1.9 * ((i + 0.5) / m - 0.5), q = Math.sqrt(1 - y * y), k = i % 3 ? c : c2; for (const e of big ? [1, 0.8, 0.58, 0.34] : [1, 0.55]) { const N = Math.max(10, Math.round((big ? 46 : 18) * q * e)), P = []; for (let j = 0; j <= N; j++) { const f = j / N * 6.283, w = 1 + 0.09 * Math.sin(f * 3 + i); P.push([o[0] + Math.cos(f) * q * e * w * R, o[1] + y * R * 0.9, o[2] + Math.sin(f) * q * e * w * R]); } const ph = rnd(); for (let j = 1; j <= N; j++) if (ok(P[j]) && ok(P[j - 1])) { if (j % 4) line(P[j - 1], P[j], k, al * 0.8, z, lv, (j - 1) / N, j / N, ph); else dot(P[j], rnd() < 0.15 ? wh : k, 0.85, 1.9 * s, z, lv); } } }
     } else for (let i = 0; i < n; i++) { const p = at(ball(), R * (0.25 + 0.75 * rnd())); if (ok(p)) wire(o, p, c, al, z, lv, big ? 8 : 4, 0.12, rnd(), 2 * s, rnd() < 0.25 ? c2 : c); }
+    if (T.set) T.set();
   },
 
   // un campione piccolo della struttura, per l'elenco dei Nodi
