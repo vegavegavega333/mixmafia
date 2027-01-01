@@ -425,11 +425,11 @@ class Channel {
     const now = ctx.currentTime, hp = this.autoHP.frequency.value, lp = this.autoLP.frequency.value, lo = this.autoLow.gain.value, g0 = this.autoGain.gain.value;
     const shut = hp > 40 || lp < 15000 || lo < -3;
     if (shut && !live) { this._quiet = now + 0.4; const q = this.pfl.gain; q.cancelScheduledValues(now); q.setValueAtTime(0, now); q.setValueAtTime(0, this._quiet); q.linearRampToValueAtTime(1, this._quiet + 0.01); }
-    for (const p of [this.autoGain.gain, this.autoLow.gain, this.autoMid.gain, this.autoHi.gain, this.autoHP.frequency, this.autoLP.frequency, this.echoSend.gain, this.revSend.gain, this.gate.gain, this.autoHP.Q, this.echoFb.gain]) p.cancelScheduledValues(now);
+    for (const p of [this.autoGain.gain, this.autoLow.gain, this.autoMid.gain, this.autoHi.gain, this.autoHP.frequency, this.autoLP.frequency, this.echoSend.gain, this.revSend.gain, this.gate.gain, this.autoHP.Q, this.echoFb.gain, this.revWet.gain]) p.cancelScheduledValues(now);
     this.gate.gain.setValueAtTime(1, now); this.autoHP.Q.setValueAtTime(1, now); this.echoFb.gain.setValueAtTime(this.manualEcho ? 0.45 : 0.5, now);
     this.autoMid.gain.setValueAtTime(0, now); this.autoHi.gain.setValueAtTime(0, now);
     for (const p of this.shares) { const v = p.value; p.cancelScheduledValues(now); p.setValueAtTime(live ? v : 0, now); if (live) p.linearRampToValueAtTime(0, now + 0.25); }
-    this.revSend.gain.setValueAtTime(0, now); this.fxIn.gain.cancelScheduledValues(now); this.fxIn.gain.setValueAtTime(1, now); this.fxHP.frequency.cancelScheduledValues(now); this.fxHP.frequency.setValueAtTime(10, now);
+    this.revSend.gain.setValueAtTime(0, now); { const w = this.revWet.gain; if (w.value < 0.5) { w.setValueAtTime(0, now); w.setValueAtTime(0.9, now + 3.5); } else w.setValueAtTime(0.9, now); } /* chiuso da Effect Lab: si riapre quando la stanza è spenta */ this.fxIn.gain.cancelScheduledValues(now); this.fxIn.gain.setValueAtTime(1, now); this.fxHP.frequency.cancelScheduledValues(now); this.fxHP.frequency.setValueAtTime(10, now);
     this.autoGain.gain.setValueAtTime(1, now); this.autoLow.gain.setValueAtTime(0, now); this.autoHP.frequency.setValueAtTime(10, now); this.autoLP.frequency.setValueAtTime(22000, now);
     if (!this.manualEcho) this.echoSend.gain.setValueAtTime(0, now);
     if (shut && live) {
@@ -2668,7 +2668,7 @@ const Automix = {
     if (sel && sel !== 'random' && sel !== 'auto' && fxById(sel)) return sel;
     // voti del DJ su questo passaggio: col cuore si rifà lo stesso switch, quelli col pollice giù non tornano
     const no = (ctx2 && ctx2.no) || new Set(), yes = ctx2 && ctx2.yes;
-    if (yes && Settings.fxEnabled(yes) && (!STEM_STYLES.includes(yes) || Stems.ok)) return yes;
+    if (yes && fxById(yes) && Settings.fxEnabled(yes) && (!STEM_STYLES.includes(yes) || Stems.ok)) return yes;
     const fast = ctx2 && ctx2.pace === 'fast', clash = ctx2 && ctx2.keyS < 0.4 && diff <= 0.08;
     const suit = (x) => this.fresh(x) * this.fit(x, ctx2 && ctx2.tr) * Sign.lean(x), usable = (x) => (!STEM_STYLES.includes(x) || (Stems.ok && diff <= 0.1)) && Settings.fxEnabled(x) && (!clash || CUT_STYLES.includes(x)), genre = ctx2 && ctx2.genre;
     if (Styles.cur) { const x = Styles.choose(diff, genre, fast, (s) => s !== this.lastStyle && !no.has(s) && usable(s), suit); if (x) return x; }
@@ -2692,7 +2692,7 @@ const Automix = {
     const P = fast ? FAST_POOLS : RANDOM_POOLS;
     // tonalità che si scontrano: niente blend lunghi (due armonie insieme suonano male), meglio tagli ed effetti
     const base = diff <= 0.08 ? P.near : diff <= 0.2 ? P.mid : P.far, pool = base.concat(Taste.liked(diff, genre).filter(x => !base.includes(x))).filter(x => x !== this.lastStyle && !no.has(x) && usable(x));
-    if (!pool.length) { const any = FX.filter(f => Settings.fxEnabled(f.id) && !no.has(f.id) && (!STEM_STYLES.includes(f.id) || (Stems.ok && diff <= 0.1))).map(f => f.id); if (any.length) return Taste.pick(any, diff, genre, suit); }
+    if (!pool.length) { const any = FX.filter(f => !f.my && Settings.fxEnabled(f.id) && !no.has(f.id) && (!STEM_STYLES.includes(f.id) || (Stems.ok && diff <= 0.1))).map(f => f.id); if (any.length) return Taste.pick(any, diff, genre, suit); }
     // tra i tipi adatti si sceglie a sorte, più spesso quelli col cuore (taste.js), quelli che stanno bene a questi due brani e quelli non appena sentiti
     return Taste.pick(pool, diff, genre, suit);
   },
@@ -2782,7 +2782,7 @@ const Automix = {
   },
   makePlan(O, I, mode, styleSel, wait) {
     const a = O.a, b = I.a;
-    const sel = styleSel || $('#amSwitch').value;
+    let sel = styleSel || $('#amSwitch').value; const asked = sel; // asked = quello scelto nel riquadro: resta scritto nel piano
     const curBeat = O.beatOf(O.pos);
     // il brano in uscita si adatta al BPM ORIGINALE del nuovo (metà/doppio se più vicino)
     const t = bestTempoRatio(b.bpm, a.bpm), rO = t.r, diff = Math.abs(rO - 1);
@@ -2790,6 +2790,8 @@ const Automix = {
     const kr = compat({ bpm: b.bpm, key: a.key, energy: a.energy }, { bpm: b.bpm, key: b.key, energy: b.energy }).key;
     const iFull = (b.introEnd - b.mixIn) < 8;
     const pace = this.pace(O, I), genre = this.genreOf(a, O.track), vote = Votes.plan(O.track, I.track), sctx = { pace, keyS: kr.s, genre, no: vote.no, yes: vote.how && vote.how.style };
+    // Effect Lab: uno switch creato dal DJ, scelto a mano o uscito a sorte. Con un deck del socio suona il suo gemello, che conoscono tutti e due
+    const duo2 = O.remote || I.remote; if (duo2) { sel = Lab.twin(sel); sctx.yes = Lab.twin(sctx.yes); } else sel = Lab.draw(sel, O, I, vote, mode) || sel;
     let drop = this.dropOf(b);
     const base = a.phraseOffset % 16;
     const ceil16 = (k) => base + Math.ceil((k - base) / 16) * 16, floor16 = (k) => base + Math.floor((k - base) / 16) * 16;
@@ -2797,8 +2799,9 @@ const Automix = {
     // Tutti gli switch hanno la stessa forma: per L beat i due brani suonano insieme (il nuovo entra piano senza bassi, il vecchio
     // se ne va con l'effetto scelto) e il vecchio è GIÀ uscito quando il nuovo droppa. "m" = beat del vecchio dove entra il nuovo.
     let style = this.chooseStyle(sel, diff, false, iFull, sctx);
-    let own = Moves.owns(O, I, rO, vote.how, sel); // salto troppo grande: il vecchio chiude al suo tempo e con la sua nota
-    const far = diff > 0.1 || own ? 'loop' : null; // tempi lontani: le ultime battute del vecchio vanno in loop già al tempo del nuovo, senza cambiare nota
+    const my = Lab.get(style);
+    let own = !my && Moves.owns(O, I, rO, vote.how, sel); // salto troppo grande: il vecchio chiude al suo tempo e con la sua nota
+    const far = diff > 0.1 || own || my && Lab.pulls(O, rO) ? 'loop' : null; // tempi lontani: le ultime battute del vecchio vanno in loop già al tempo del nuovo, senza cambiare nota
     let R = far || Math.abs(rO - O.rate) < 1e-4 ? 0 : Math.abs(rO / O.rate - 1) < 0.005 ? 4 : Math.abs(rO / O.rate - 1) > 0.03 && mode !== 'now' && !vote.how ? 32 : 16;     // beat di rincorsa del vecchio prima dell'ingresso
     const ent = this.entryOf(I.track), clampB = (k) => Math.max(0, k);
     let land = drop, inBeat = null; // land = beat del nuovo in cui arrivano i suoi bassi
@@ -2807,7 +2810,7 @@ const Automix = {
     const Lsel = this.L, first = clampB(b.mixIn);
     // questo passaggio ha un cuore: stessa durata e stesso punto dell'altra volta, se griglia e ingresso sono gli stessi
     const H = vote.how, again = H && H.style === style && H.ent === ent && !!H.far === !!far && Votes.same(H.gO, a) && Votes.same(H.gI, b) ? H : null; if (again && again.drop != null && again.inBeat != null) drop = land = again.drop;
-    let L = Lsel === 'auto' && again ? again.L : Lsel === 'auto' ? this.autoLen({ keyS: kr.s, diff: own ? 1 : diff, pace, genre, intro: drop - first, bl: b.beatLen }) : far ? Math.min(Lsel, 16) : Lsel;
+    let L = Lsel === 'auto' && again ? again.L : Lsel === 'auto' && my ? Math.min(my.len, far ? 16 : 32) : Lsel === 'auto' ? this.autoLen({ keyS: kr.s, diff: own ? 1 : diff, pace, genre, intro: drop - first, bl: b.beatLen }) : far ? Math.min(Lsel, 16) : Lsel;
     if (mode === 'now') L = Math.min(L, 32); else if (mode === 'end') L = Math.min(L, 16); // "Lascia finire": il brano resta da solo il più possibile
     const short = far || again ? null : this.lastBeats(O, { L, R, rO, bl: b.beatLen, curBeat, endBeat, sel, style }); if (short) { L = short.L; R = short.R; }
     if (inBeat != null) {
@@ -2932,11 +2935,11 @@ const Automix = {
       }
     }
     // BPM lontani e il vecchio sta cantando: niente loop di due battute, che taglia la frase a metà. Continua a cantare sopra l'intro del nuovo
-    const cont = far && inBeat != null && mode !== 'end' && !(own && rO > 1) ? this.carryOn(O, { m, room, L, D: drop - first, rO, style, sel, ent, again, H, no: vote.no, oBeats, minStart, last, endBeat, free: Lsel === 'auto', now: mode === 'now' }) : null;
+    const cont = far && !my && inBeat != null && mode !== 'end' && !(own && rO > 1) ? this.carryOn(O, { m, room, L, D: drop - first, rO, style, sel, ent, again, H, no: vote.no, oBeats, minStart, last, endBeat, free: Lsel === 'auto', now: mode === 'now' }) : null;
     if (cont) { own = false; L = cont.L; m = cont.m; style = cont.style; inBeat = drop - L; land = drop; loopIn = null; room = cont.room; if (!kept && mode !== 'now') where = 'finisce la frase'; }
     const oBreak = a.lowBeats ? a.lowBeats[Math.min(a.nBeats - 1, m)] < 120 : false;
     // ora si sa dove escono ed entrano: la scelta si rifà guardando quei due pezzi. Uno switch col cuore resta quello
-    if ((sel === 'auto' || sel === 'random') && !H && !hook && !cont && style !== 'weave') { sctx.tr = this.traits(O, I, { m, L, rO, inBeat, loopIn, land, brk: oBreak, genre }); style = this.chooseStyle(sel, diff, oBreak, iFull, sctx); }
+    if ((sel === 'auto' || sel === 'random') && !H && !my && !hook && !cont && style !== 'weave') { sctx.tr = this.traits(O, I, { m, L, rO, inBeat, loopIn, land, brk: oBreak, genre }); style = this.chooseStyle(sel, diff, oBreak, iFull, sctx); }
     if (own) { style = Moves.pick(style, sel, vote.no, H, diff, genre); if (!kept && mode !== 'end' && m - 8 >= minStart) m -= 8; } // il gesto finisce con la frase, non dopo
     const oLoop = again ? !!again.oLoop : Moves.wants(O, I, { style, sel, far, L, loopIn, pact: I.remote || O.remote });
     const pair = Moves.duo(O.track, I.track) && !Jam.on && ['random', 'auto'].includes(sel) && !(vote.no && vote.no.has('looproll')) ? Moves.duoPlan(O, I, { a, b, m, R, rO, drop, endBeat, curBeat, minStart }) : null;
@@ -2950,9 +2953,9 @@ const Automix = {
       where += ` · ${L} beat insieme` + (genre === 'club' ? ' · house/techno' : genre === 'trap' ? ' · trap' : genre === 'reggaeton' ? ' · reggaeton' : genre === 'rap' ? ' · rap' : '');
       if (ent === 'intro') where += ' · intro fusa';
     }
-    const sg = again ? again.sg || null : own || pair ? null : Sign.pass(O, I, { style, far, cont, sel, L, genre });
+    const sg = my ? null : again ? again.sg || null : own || pair ? null : Sign.pass(O, I, { style, far, cont, sel, L, genre });
     return this.noRepeat(I, { ...(sg ? { sg } : {}), m, L, R, E: 0, genre, hook, inBeat, land, loopIn, far, cont: !!cont,
-      rO, mult: t.mult, oBpm, iBpm: b.bpm, diff, style, kind: f.kind, where, keyLabel: kr.label, mode, sel, keyS: kr.s, share: !again || !!again.share, flow: !again || !!again.flow, liked: !!again, wait: !!wait, ib: ent === 'intro' && !loopIn, pace, drop, ...(own ? { own: true } : {}), ...(oLoop ? { oLoop: true } : {}), ...(again && again.bed ? { bed: true } : {}), ...(pair || {}) });
+      rO, mult: t.mult, oBpm, iBpm: b.bpm, diff, style, kind: f.kind, where, keyLabel: kr.label, mode, sel: asked, keyS: kr.s, share: !again || !!again.share, flow: !again || !!again.flow, liked: !!again, wait: !!wait, ib: ent === 'intro' && !loopIn, pace, drop, ...(own ? { own: true } : {}), ...(oLoop ? { oLoop: true } : {}), ...(again && again.bed ? { bed: true } : {}), ...(pair || {}) });
   },
   // il brano in onda sta per finire e non basta per tutto il passaggio: la rincorsa si accorcia e, se serve, anche lo switch, così il vecchio
   // resta fino in fondo invece di sparire a metà. null = basta così com'è
@@ -3102,6 +3105,7 @@ const Automix = {
     const lbI = I.a.lowBeats; let swapK = L;
     if (p.kind === 'blend' && lbI && !p.loopIn && !p.far) { let kb = null; for (let k = Math.max(0, Math.round(p.inBeat)); k < Math.min(lbI.length, p.inBeat + L); k++) if (lbI[k] >= 120) { kb = k - p.inBeat; break; } if (kb != null) { const mid = Math.ceil(L * (hand && hand.bass != null ? clamp(hand.bass, 0.25, 0.9) : 0.5) / 4) * 4; swapK = clamp(kb > mid ? Math.floor(kb / 4) * 4 : mid, 4, L); } } // mai dopo il suo primo basso
     if (weave) swapK = weave === 'new' ? L : Math.floor(L / 8) * 4;
+    const my = !O.remote && !I.remote && Lab.get(p.style); if (my) swapK = Lab.swap(my, p);
     // un basso in levare o una battuta prima del drop: è già il primo colpo, e deve essere pieno
     const early = swapK === L && !p.own ? Moves.pickup(I.a, p) : 0; swapK -= early;
     p.swapK = swapK; if (p.own) swapK = Moves.ownLow(O, I, p, u);
@@ -3118,11 +3122,12 @@ const Automix = {
     if (style === 'vocalswap' && !this.vocalSwap(base)) { style = p.style = 'bassswap'; }
     if (weave) this.weaveOut(base, weave);
     if (style === 'hook' && !this.hookOut(base)) style = p.style = 'echo';
-    if (p.own) Moves.ownExit(this, base, style);
+    if (my) { if (my.main !== 'voice') this.voiceGuard(base, p.far ? { c1: !!(guard && guard.c1) } : guard); Lab.exit(this, base, my); }
+    else if (p.own) Moves.ownExit(this, base, style);
     else if (p.far) { if (!p.cont && p.flow && guard && guard.c1) this.voiceGuard(base, { c1: true }); this.farExit(base, style); } // il loop canta: la voce del nuovo entra quando lui se ne va
     else if (style !== 'vocalswap' && style !== 'hook' && !weave) { this.voiceGuard(base, guard); this.exitWith(base, style); }
-    if (p.share && !weave && !p.own) this.share(base, p.style);
-    if (p.far && !p.own && !p.cont && p.sg && p.sg.hand) Sign.clear(base);
+    if (p.share && !weave && !p.own && !my) this.share(base, p.style);
+    if (p.far && !my && !p.own && !p.cont && p.sg && p.sg.hand) Sign.clear(base);
     this.lastStyle = p.style; this.recent = this.recent.slice(-5).concat(p.style); I._amFrom = p.land;
     // brani dal vivo: il vecchio segue il tempo del nuovo, ma non mentre frena
     const lockEnd = ['brake', 'tapestop'].includes(style) ? tB(L - 4) - 0.1 : tD;
@@ -3876,7 +3881,7 @@ const SetMemory = {
   // stile preferito per questa distanza di BPM (pesato sulle volte che l'hai usato)
   pick(diff, avoid) {
     if (!this.on || Styles.cur) return null;
-    const m = this.data[this.bucket(diff)] || {}; let tot = 0; let ent = Object.entries(m).filter(([k]) => fxById(k) && !Styles.of(k)); if (ent.length > 1) ent = ent.filter(([k]) => k !== avoid);
+    const m = this.data[this.bucket(diff)] || {}; let tot = 0; let ent = Object.entries(m).filter(([k]) => fxById(k) && !fxById(k).my && !Styles.of(k)); if (ent.length > 1) ent = ent.filter(([k]) => k !== avoid);
     for (const [, n] of ent) tot += n;
     if (tot < 2) return null;
     let r = Math.random() * tot; for (const [k, n] of ent) { r -= n; if (r <= 0) return k; }
@@ -5010,12 +5015,11 @@ function init() {
   $$('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
   // banco effetti
   const fxGrid = $('#fxGrid');
-  fxGrid.innerHTML = [['blend', 'Fusi'], ['fx', 'A effetto']].map(([k, h]) => `<div class="fxh">${h}</div>` + FX.filter(f => f.kind === k).map(f => `<button class="fxcard${f.id === Automix.fxChoice ? ' on' : ''}" data-fx="${f.id}" title="${f.desc}">${AutomixUI.fxGlyph(f.id)}<b>${f.name}</b></button>`).join('')).join('');
-  fxGrid.onclick = (e) => { const b = e.target.closest('[data-fx]'); if (!b) return; Automix.fxChoice = b.dataset.fx; $$('.fxcard').forEach(x => x.classList.toggle('on', x === b)); };
+  Lab.init();
+  fxGrid.onclick = (e) => { if (Lab.click(e)) return; const b = e.target.closest('[data-fx]'); if (!b) return; Automix.fxChoice = b.dataset.fx; $$('.fxcard').forEach(x => x.classList.toggle('on', x === b)); };
   $('#fxGo').onclick = () => Automix.fxSwitch(Automix.fxChoice);
   $('#fxUse').onclick = () => { $('#amSwitch').value = Automix.fxChoice; $('#amSwitch').onchange(); toast('Automix: userà sempre "' + STYLE_NAMES[Automix.fxChoice] + '" finché non rimetti Casuale'); };
   { const ck = $('#amAuto'), lb = $('#amAutoLbl'); ck.onchange = () => { lb.textContent = ck.checked ? 'Completo' : 'Parziale'; if (Automix.on && !Automix.plan && !Automix.trans) Automix.prepareNext(); }; }
-  $('#amSwitch').innerHTML = '<option value="random">Casuale</option><option value="auto">Scelto dall\'Automix</option>' + FX.map(f => `<option value="${f.id}">${f.name}</option>`).join('');
   $('#amSwitch').onchange = () => { Automix.replan(true); Automix.status(); };
   // viste
   $$('#viewSeg button').forEach(b => b.onclick = () => { document.body.classList.toggle('browse', b.dataset.view !== 'mix'); $$('#viewSeg button').forEach(x => x.classList.toggle('on', x === b)); Friends.show(b.dataset.view === 'friends'); setTimeout(() => { for (const d of Jam.decks()) d.renderOverview(); }, 50); });
@@ -5120,7 +5124,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { Moves, AppUpdate, DjSoul, Galaxy, Kit, AudioOut, Genres, Quality, SQLiteRO, Sign, Learn, Look, Soul, Soul3, Styles, Pairs, Assist, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, AudioOut, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Moves, Lab, LabUI, LabSound, LabOrg, FX, AppUpdate, DjSoul, Galaxy, Kit, AudioOut, Genres, Quality, SQLiteRO, Sign, Learn, Look, Soul, Soul3, Styles, Pairs, Assist, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, AudioOut, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; const s = Jam.deck(d.id); for (const x of Object.values(decks)) x.el.classList.toggle('focus', x === s); }

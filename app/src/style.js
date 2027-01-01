@@ -34,10 +34,10 @@ const Styles = {
     const num = (x, a, b) => (typeof x === 'number' && isFinite(x) ? clamp(x, a, b) : null), int = (x, b) => Math.round(num(x, 0, b) || 0), by = o.by.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '').trim().slice(0, 40); if (!by) return null;
     const w = {}; let tot = 0;
     for (const f of FX) { const r = o.w && Object.hasOwn(o.w, f.id) && o.w[f.id]; if (!r || typeof r !== 'object') continue; for (const k of Object.keys(r).slice(0, 40)) { if (!/^(near|mid|far|-)\|(club|trap|reggaeton|-)$/.test(k) || !Array.isArray(r[k])) continue; const u = int(r[k][0], 200), d = int(r[k][1], 200); if (u + d) { (w[f.id] = w[f.id] || {})[k] = [u, d]; tot += u + d; } } }
-    const soul = Learn.card(o.soul); if (!tot && !soul) return null;
+    const soul = Learn.card(o.soul), fx = Lab.fromCard(o.fx); if (!tot && !soul) return null;
     const h = o.hand && typeof o.hand === 'object' ? { inn: num(o.hand.inn, 0, 1), out: num(o.hand.out, 0, 1), bass: num(o.hand.bass, 0, 1), n: Math.max(3, int(o.hand.n, 40)) } : null;
     return { v: this.V, id: o.id, name: 'Automix Soul by ' + by, by, photo: typeof o.photo === 'string' && o.photo.length <= 16000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(o.photo) ? o.photo : '', at: int(o.at, 4e12), look: Look.ok(o.look),
-      n: Array.isArray(o.n) ? [int(o.n[0], 9999), int(o.n[1], 9999)] : [0, 0], w, len: [8, 16, 32, 64].includes(o.len) ? o.len : 0, hand: h && (h.inn != null || h.out != null || h.bass != null) ? h : null, air: o.air > 0 ? num(o.air, 45, 360) || 0 : 0, soul };
+      n: Array.isArray(o.n) ? [int(o.n[0], 9999), int(o.n[1], 9999)] : [0, 0], w, len: [8, 16, 32, 64].includes(o.len) ? o.len : 0, hand: h && (h.inn != null || h.out != null || h.bass != null) ? h : null, air: o.air > 0 ? num(o.air, 45, 360) || 0 : 0, soul, ...(fx.length ? { fx } : {}) };
   },
 
   // ---------- la mia scheda ----------
@@ -55,7 +55,7 @@ const Styles = {
     for (const x of Taste.list()) { const g = x.g && Automix.family(Taste.genre(x)); put(x.st, (x.b || '-') + '|' + (F.includes(g) ? g : '-'), x.v > 0 ? 0 : 1, 1); }
     for (const b of ['near', 'mid', 'far']) for (const [st, n] of Object.entries(d[b] || {})) if (fxById(st)) put(st, b + '|-', 0, n);
     const p = Profile.get();
-    return { v: this.V, id: this.id || '0'.repeat(12), by: p.name || 'te', photo: this.small(p.photo), at: Date.now(), look: this.look, n: [Taste.n, Math.max(d.n, Pairs.list.length)], w, len: this.lenOf(), hand: SetMemory.hand(true), air: this.airOf(), soul: Learn.soul() };
+    return { v: this.V, id: this.id || '0'.repeat(12), by: p.name || 'te', photo: this.small(p.photo), at: Date.now(), look: this.look, n: [Taste.n, Math.max(d.n, Pairs.list.length)], w, len: this.lenOf(), hand: SetMemory.hand(true), air: this.airOf(), soul: Learn.soul(), fx: Lab.forCard() };
   },
   med(L) { return L.sort((x, y) => x - y)[L.length >> 1]; },
   // quanto durano i suoi mix: prima quelli che ha scelto di ricordare, poi gli altri fatti a mano, poi gli switch col cuore, ma solo se
@@ -219,10 +219,10 @@ const Styles = {
     const kids = P.slice(0, 6).flatMap((p) => p.kids), s = c.soul || {}, know = [[s.n, 'scelta', 'scelte'], [s.ev, 'serata', 'serate'], [c.n[0], 'voto', 'voti'], [c.n[1], 'mix a mano', 'mix a mano'], [kids.length, 'tipo di switch', 'tipi di switch'], [kids.reduce((s, x) => s + x.kids.length, 0), 'situazione', 'situazioni']].filter((x) => x[0]).map(([n, a, b]) => `<li><b>${n}</b>${n === 1 ? a : b}</li>`).join('');
     ov.className = 'overlay so-ov'; ov.innerHTML = `<div class="so-box" role="dialog" aria-modal="true" aria-label="Automix Soul di ${escapeHtml(c.by)}"><canvas class="so-cv" aria-hidden="true"></canvas>
       ${N.map(dotEl).join('')}<div class="so-bk" hidden></div>
-      <div class="so-h">${this.face(c)}<div><small>Automix Soul</small><b>${escapeHtml(c.by)}</b></div></div><ul class="so-n">${know}</ul><div class="so-t" aria-live="polite">${rest()}</div><div class="so-a">${mine ? (few ? '' : act('ear', 'Senti come suona a chi la riceve') + (this.chat ? act('send', 'Manda a un amico') : '') + act('save', 'Salva il file da passare a un amico')) : ''}<button class="so-go"></button></div>
+      <div class="so-h">${this.face(c)}<div><small>Automix Soul</small><b>${escapeHtml(c.by)}</b></div></div><ul class="so-n">${know}${Lab.inSoul(c)}</ul><div class="so-t" aria-live="polite">${rest()}</div><div class="so-a">${mine ? (few ? '' : act('ear', 'Senti come suona a chi la riceve') + (this.chat ? act('send', 'Manda a un amico') : '') + act('save', 'Salva il file da passare a un amico')) : ''}<button class="so-go"></button></div>
       <div class="so-z">${act('in', 'Entra')}${act('out', 'Vedi tutta')}</div><button class="so-x" aria-label="Chiudi" title="Chiudi">${AutomixUI.svg(this.I.rm)}</button></div>`;
     document.body.append(ov); const q = (x) => ov.querySelector(x), box = q('.so-box'), T = q('.so-t'), pts = [...ov.querySelectorAll('.so-p')], go = q('.so-go'), out = q('[data-so=out]'), zin = q('[data-so=in]');
-    const sel = () => this.chosen(c, mine, from), label = () => { const s = sel(), t = !s ? 'Accendi' : V.k > 0.5 ? 'Accesa' : 'Spenta'; if (go.textContent !== t) go.textContent = t; go.classList.toggle('on', s); go.setAttribute('aria-pressed', s && SetMemory.on); go.title = !s ? '' : SetMemory.on ? 'Spegni la Soul: resta lo stile di MixMafia' : 'Riaccendi la Soul'; box.style.setProperty('--life', V.k.toFixed(3)); const e = q('[data-so=ear]'); if (e) { e.classList.toggle('on', !!this.trial); e.disabled = !SetMemory.on; } };
+    Lab.soulTie(ov, c, mine); const sel = () => this.chosen(c, mine, from), label = () => { const s = sel(), t = !s ? 'Accendi' : V.k > 0.5 ? 'Accesa' : 'Spenta'; if (go.textContent !== t) go.textContent = t; go.classList.toggle('on', s); go.setAttribute('aria-pressed', s && SetMemory.on); go.title = !s ? '' : SetMemory.on ? 'Spegni la Soul: resta lo stile di MixMafia' : 'Riaccendi la Soul'; box.style.setProperty('--life', V.k.toFixed(3)); const e = q('[data-so=ear]'); if (e) { e.classList.toggle('on', !!this.trial); e.disabled = !SetMemory.on; } };
     let lk = -1, lo = 0; const V = Soul3.open(q('.so-cv'), c, look().rays, hubs, { looks: look().looks, ripe: mine ? this.ripe() : 1, life: !sel() || SetMemory.on, each: () => { labels(); if (V.k !== lk) { lk = V.k; label(); } if ((V.out || 0) !== lo) { lo = V.out || 0; ov.style.setProperty('--out', lo.toFixed(3)); } } }), at = { get: (i) => (N[i].at ? N[i].at.p : hubs[N[i].z].p) }; Soul.data.set(V.cv, V); ov.style.setProperty('--tint', V.P.tint.map(Math.round).join(' ')); label(); let hold = -1, hover = -1, turn = 0;
     // attorno a ogni punto e alla sua scritta c'è un raggio che non si vede: vale il più vicino. Una volta preso si lascia solo più lontano, e dopo un attimo.
     // Dentro il cervello si è sempre su un punto: torna tutta accesa solo quando si esce

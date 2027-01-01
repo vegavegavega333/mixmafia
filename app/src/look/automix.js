@@ -18,7 +18,7 @@ const AutomixUI = {
     filter: ['M2 18C24 18 34 14 42 3', 'M2 22c30 0 34-14 52-14'], reverb: ['M2 7c20 0 30 3 42 12M2 7c18 0 24 5 32 12M2 7c12 0 17 6 22 12', 'M34 19c8 0 8-13 20-13'],
     slam: ['M2 6h12v12h14', 'M30 20V4h24'], silence: ['M2 6h18v13', 'M36 19V6h18']
   },
-  fxGlyph(id) { const g = this.FXG[id]; return g ? `<svg class="fxg" viewBox="0 0 56 24" preserveAspectRatio="xMinYMid" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="o" d="${g[0]}"/><path class="i" d="${g[1]}"/></svg>` : ''; },
+  fxGlyph(id) { const g = this.FXG[id] || this.FXG[Lab.twin(id)]; return g ? `<svg class="fxg" viewBox="0 0 56 24" preserveAspectRatio="xMinYMid" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="o" d="${g[0]}"/><path class="i" d="${g[1]}"/></svg>` : ''; },
 
   init() {
     this.seg('#amLen', (o) => this.SHORT[o.value] || o.text);
