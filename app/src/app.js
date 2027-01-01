@@ -4837,8 +4837,9 @@ const SetHistory = {
   log(d, at) {
     const t = d.track, s = this.cur(true), v = trackView(t);
     s.items.push({ at: Math.round(at), key: t.key, name: t.name, title: t.title || parseName(t.name).title, artist: t.artist || '', bpm: v ? Math.round(v.bpm) : 0, tone: v && v.key ? (v.key.camelot || v.key.name || String(v.key)) : '', g: (genreView(t) || {}).name, deck: d.id, auto: !!Automix.on, sw: d._sw && d._sw.b.key === t.key ? { a: d._sw.a.key, how: d._sw.how } : undefined });
-    s.end = Date.now(); this.save(); Smart.soon(); if (!$('#history').hidden) this.render();
+    s.end = Date.now(); this.save(); Smart.soon(); if (!$('#history').hidden) this.writing() ? (this._late = true) : this.render(); // chi sta scrivendo una nota non va interrotto
   },
+  writing() { const f = document.activeElement && document.activeElement.closest('#history .vn'); return !!f; },
   recStart(at) { const s = this.cur(true); s.rec.push({ start: at || Date.now(), dur: 0, name: '' }); s.end = Date.now(); this.save(); },
   recStop(name) { const s = this.cur(false); const r = s && s.rec[s.rec.length - 1]; if (r && !r.dur) { r.dur = Math.round((Date.now() - r.start) / 1000); r.name = name; this.save(); } },
   // --- esportazioni ---
@@ -4883,7 +4884,17 @@ const SetHistory = {
   },
   voteHtml(s, i) {
     const p = this.pair(s, i); if (!p) return ''; const v = Votes.of(p.a.key, p.b.key, p.how && p.how.style), n = p.how && STYLE_NAMES[p.how.style];
-    return `<span class="hs-v${v ? ' on' : ''}" data-hv="${i}" title="Da ${escapeHtml(p.a.title)} a ${escapeHtml(p.b.title)}${n ? ' · ' + escapeHtml(n) : ''}">${VoteUI.html(v)}</span>`;
+    return `<span class="hs-v${v ? ' on' : ''}" data-hv="${i}" title="Da ${escapeHtml(p.a.title)} a ${escapeHtml(p.b.title)}${n ? ' · ' + escapeHtml(n) : ''}">${VoteUI.html(v)}<button type="button" class="hs-w" title="Scrivi cosa migliorare" aria-label="Scrivi cosa migliorare in questo switch">${AutomixUI.svg('M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.9z')}</button></span>`;
+  },
+  // la nota sta all'inizio della riga, subito sotto i tasti: si apre con la matita, se c'è già si vede
+  noteRow(h, p, open) {
+    const li = h.parentNode, k = p.how && p.how.style, t = Votes.noteOf(p.a.key, p.b.key, k), on = !!Votes.of(p.a.key, p.b.key, k); let f = li.querySelector('.vn');
+    if (f && (!on || (!t && !open && !f.busy()))) { f.remove(); f = null; } else if (f) f.set(t);
+    if (!f && on && (t || open)) {
+      f = VoteUI.field(t, { shared: VoteSync.on, save: (x) => { Votes.note(p.a.key, p.b.key, p.how, x); }, out: () => setTimeout(() => { if (this.writing() || $('#history').hidden) return; if (this._late) this.render(); else this.votes(); }, 250) });
+      li.prepend(f); if (open && !VoteUI.still) f.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: VoteUI.OUT });
+    }
+    h.classList.toggle('nt', !!f); if (f && open) f.focus();
   },
   vote(b) {
     const s = this.data.find(x => x.id === this.sel), h = b.closest('[data-hv]'), p = s && this.pair(s, +h.dataset.hv); if (!p) return;
@@ -4892,13 +4903,13 @@ const SetHistory = {
   // rimette a posto i tasti già sullo schermo (lo stesso passaggio può esserci più volte), con l'animazione
   votes() {
     const s = this.data.find(x => x.id === this.sel); if (!s) return;
-    for (const h of $$('#history [data-hv]')) { const p = this.pair(s, +h.dataset.hv); if (!p) continue; const v = Votes.of(p.a.key, p.b.key, p.how && p.how.style); h.classList.toggle('on', !!v); VoteUI.set(h.firstChild, v, true); }
+    for (const h of $$('#history [data-hv]')) { const p = this.pair(s, +h.dataset.hv); if (!p) continue; const v = Votes.of(p.a.key, p.b.key, p.how && p.how.style); h.classList.toggle('on', !!v); VoteUI.set(h.firstChild, v, true); this.noteRow(h, p); }
   },
   // --- pannello ---
   open() { $('#history').hidden = false; const s = this.data[this.data.length - 1]; this.sel = this.sel && this.data.some(x => x.id === this.sel) ? this.sel : s && s.id; this.render(); Motion.opened(); },
   close() { $('#history').hidden = true; },
   render() {
-    const ov = $('#history'), nav = ov.querySelector('.hs-list'), body = ov.querySelector('.st-body');
+    this._late = false; const ov = $('#history'), nav = ov.querySelector('.hs-list'), body = ov.querySelector('.st-body');
     const list = this.data.slice().reverse(); if (list[0] && !this.data.some(x => x.id === this.sel)) this.sel = list[0].id;
     nav.innerHTML = list.length ? list.map(s => `<button data-hs="${s.id}" class="${s.id === this.sel ? 'on' : ''}"><b>${new Date(s.start).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}</b><span>${this.hm(s.start)} · ${brani(s.items.length)}${s.rec.length ? ' · Rec' : ''}</span></button>`).join('') : '';
     const s = this.data.find(x => x.id === this.sel);
@@ -4908,6 +4919,7 @@ const SetHistory = {
       <div class="hs-sub">${this.hm(s.start)}–${this.hm(s.end)} · ${this.ts(dur)} · ${brani(s.items.length)}${rt ? ` · ${rt.recs.length > 1 ? rt.recs.length + ' registrazioni, ' + this.ts(rt.dur) : `registrazione ${this.ts(rt.r.dur || 0)}`}${rt.r.name && rt.recs.length < 2 ? ' (' + escapeHtml(rt.r.name) + ')' : ''}` : ''}</div>
       <div class="hs-acts"><button data-ha="copy" class="primary">Copia scaletta</button>${rt ? '<button data-ha="copyrec" title="Scaletta con i minuti della registrazione (Mixcloud, YouTube, SoundCloud)">Con i minuti del Rec</button>' : ''}<button data-ha="txt">Testo</button><button data-ha="m3u">M3U</button><button data-ha="csv">CSV</button><button data-ha="pl" title="Crea una playlist con questi brani">Playlist</button><button data-ha="soul" title="Rivedi questa serata nella tua DJ Soul, brano dopo brano">Rivedi</button><div class="spacer"></div><button data-ha="del" class="ghost ib" title="Elimina questo set dallo storico" aria-label="Elimina"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></div>
       <ol class="hs-items">${s.items.map((it, i) => `<li style="--i:${Math.min(i, 20)}"><span class="hs-t">${rmap.has(it) ? `<em>${rmap.get(it)}</em>` : ''}${this.hm(it.at)}</span><span class="hs-n">${i + 1}</span><span class="hs-tt"><b>${escapeHtml(it.title)}</b>${it.artist ? `<small>${escapeHtml(it.artist)}</small>` : ''}</span><span class="hs-m">${it.bpm || ''}${it.tone ? ' · ' + escapeHtml(it.tone) : ''}</span><span class="dotc" style="background:var(--${it.deck === 'A' ? 'a' : 'b'})" title="Deck ${it.deck}${it.auto ? ' · Automix' : ''}"></span>${this.voteHtml(s, i)}</li>`).join('') || '<li class="hint">Nessun brano ancora</li>'}</ol>`;
+    this.votes();
   },
   act(a) {
     const s = this.data.find(x => x.id === this.sel); if (!s) return;
@@ -4931,6 +4943,7 @@ const SetHistory = {
       if (e.target === ov || e.target.closest('.st-close')) return this.close();
       const h = e.target.closest('[data-hs]'); if (h) { this.sel = h.dataset.hs; this.render(); return; }
       const v = e.target.closest('.vb'); if (v) return this.vote(v);
+      const w = e.target.closest('.hs-w'); if (w) { const h = w.parentNode, s = this.data.find(x => x.id === this.sel), p = s && this.pair(s, +h.dataset.hv); if (p) this.noteRow(h, p, true); return; }
       const a = e.target.closest('[data-ha]'); if (a) this.act(a.dataset.ha);
     });
     this.load();

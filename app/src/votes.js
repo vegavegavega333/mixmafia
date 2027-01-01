@@ -2,9 +2,10 @@
 // Il voto è del passaggio da A a B, in quel verso e con quel tipo di switch: B dopo A non dice niente su A dopo B, né sulle due canzoni.
 // Col cuore si salva anche com'era fatto (tutto il piano), così l'Automix lo rifà uguale. Primo pollice giù: altro tipo di switch.
 // Pollice giù su due tipi diversi: la coppia, in quel verso, si evita. Sta tutto sul PC, in IndexedDB.
+// Sotto al voto si può scrivere cosa migliorare (note): resta col voto, la leggono le persone, l'Automix da solo non la usa.
 // Cosa se ne impara per gli altri brani: taste.js. La copia nell'account: vote-sync.js.
 const Votes = {
-  from: new Map(), SHOW: 15000, AFTER: 1800, CALM: 1600, cur: null, n: 0, recent: [], rev: 0, // rev: cambia a ogni voto
+  from: new Map(), SHOW: 15000, AFTER: 5000, DONE: 1600, IDLE: 20000, CALM: 1600, cur: null, n: 0, recent: [], rev: 0, // rev: cambia a ogni voto
   // stesso file anche se copiato altrove: nome e dimensione, senza la data
   id(key) { const p = String(key || '').split('|'); return p.length > 2 && /^\d+$/.test(p[p.length - 1]) ? p.slice(0, -1).join('|') : p.join('|'); },
   load() { return (this.ready = this.read()); },
@@ -12,16 +13,36 @@ const Votes = {
   async save() { await this.ready; const L = []; for (const [a, m] of this.from) for (const [b, r] of m) L.push([a, b, r]); DB.put('meta', '__votes', L); },
   get(a, b) { const m = this.from.get(a); return m && m.get(b); },
   put(a, b, r) { this.rev++; let m = this.from.get(a); if (!m) this.from.set(a, m = new Map()); if (r) m.set(b, r); else { m.delete(b); if (!m.size) this.from.delete(a); } },
-  // r = { s: { tipo: 1 | -1 }, how: com'era lo switch col cuore, f: { tipo: situazione, vedi taste.js }, at, u: account }. Tipo '' = set vecchi, quando non si segnava
+  // r = { s: { tipo: 1 | -1 }, how: com'era lo switch col cuore, f: { tipo: situazione, vedi taste.js }, note: { tipo: testo }, at, u: account }. Tipo '' = set vecchi, quando non si segnava
   cast(a, b, how, v) {
-    a = this.id(a); b = this.id(b); const st = (how && how.style) || '', r = this.get(a, b) || { s: {} }, f = Taste.feat(how);
-    if (v) { r.s[st] = v; if (f) (r.f = r.f || {})[st] = f; } else { delete r.s[st]; if (r.f) delete r.f[st]; }
+    a = this.id(a); b = this.id(b); const st = (how && how.style) || '', r = this.get(a, b) || { s: {} }, f = Taste.feat(how), k = [a, b, st].join('\n');
+    if (v) { r.s[st] = v; if (f) (r.f = r.f || {})[st] = f; if (this.cut.has(k)) { (r.note = r.note || {})[st] = this.cut.get(k); this.cut.delete(k); } }
+    else { delete r.s[st]; if (r.f) delete r.f[st]; if (r.note && r.note[st]) { this.cut.set(k, r.note[st]); this.jot(r, st, ''); } }
     if (v > 0) r.how = how || null; else if (r.how && r.how.style === st) r.how = null;
     r.at = Date.now(); r.u = VoteSync.tag() || undefined; const left = Object.keys(r.s).length > 0; this.put(a, b, left ? r : null); this.save(); if (!left) VoteSync.gone(a, b); VoteSync.soon(); SetMemory.render();
     // proprio la coppia che sta per suonare: si rifà il piano
     const O = Automix.lead, I = Automix.to; if (Automix.on && Automix.plan && O && I && O.track && I.track && this.id(O.track.key) === a && this.id(I.track.key) === b) Automix.replan(true);
   },
   of(a, b, st) { const r = this.get(this.id(a), this.id(b)); return (r && r.s[st || '']) || 0; },
+  // ---------- nota: cosa migliorare ----------
+  cut: new Map(), // note di voti appena tolti: rimettendo il voto tornano
+  jot(r, st, t) { if (t) (r.note = r.note || {})[st] = t; else if (r.note) { delete r.note[st]; if (!Object.keys(r.note).length) delete r.note; } },
+  noteOf(a, b, st) { const r = this.get(this.id(a), this.id(b)), t = r && r.note && r.note[st || '']; return typeof t === 'string' ? t : ''; },
+  // solo su un passaggio votato: la nota viaggia col suo voto. Non tocca il piano né lo stile
+  note(a, b, how, t) {
+    a = this.id(a); b = this.id(b); const st = (how && how.style) || '', r = this.get(a, b); if (!r || !r.s[st]) return false;
+    t = VoteUI.text(t); if (t === this.noteOf(a, b, st)) return true;
+    this.jot(r, st, t); r.at = Date.now(); r.u = VoteSync.tag() || undefined; this.save(); VoteSync.soon(); return true;
+  },
+  // nota alla domanda numero n, dal computer o dal telefono
+  remark(n, t) {
+    const c = this.recent.find((x) => x.n === n); if (!c || typeof t !== 'string' || !this.note(c.a.key, c.b.key, c.how, t)) return false;
+    if (this.cur === c) { c.end = Math.max(c.end, Date.now() + this.AFTER); this.wait(); this.paint(c); }
+    if (!$('#history').hidden) SetHistory.votes();
+    return true;
+  },
+  // qualcuno sta scrivendo: la domanda non se ne va. Campo lasciato lì senza toccare niente: dopo un po' si chiude lo stesso
+  writing(c) { const f = this.el && this.el.querySelector('.vn'); return !!f && (f.busy() || f.matches(':hover')) && Date.now() - (c.typed || 0) < this.IDLE; },
   downs(a, b) { const r = this.get(this.id(a), this.id(b)); return r ? Object.values(r.s).filter((x) => x < 0).length : 0; },
   // quanto la coppia va cercata (1) o evitata (-1), in questo verso
   value(a, b) {
@@ -57,23 +78,24 @@ const Votes = {
       requestAnimationFrame(() => requestAnimationFrame(() => { if (this.cur !== c || this.el) return; if (!c.v) c.end = Date.now() + this.SHOW; this.show(c); this.wait(); }));
     }, 60);
   },
-  wait() { clearTimeout(this._t); this._t = setTimeout(() => { const c = this.cur; if (!c) return; if (!c.v && this.el && this.el.matches(':hover')) c.end = Math.max(c.end, Date.now() + 1200); if (Date.now() < c.end) return this.wait(); this.shut(); }, Math.max(60, this.cur.end - Date.now())); },
+  wait() { clearTimeout(this._t); this._t = setTimeout(() => { const c = this.cur; if (!c) return; if (!c.v && this.el && this.el.matches(':hover')) c.end = Math.max(c.end, Date.now() + 1200); if (c.v && this.writing(c)) c.end = Math.max(c.end, Date.now() + 1200); if (Date.now() < c.end) return this.wait(); this.shut(); }, Math.max(60, this.cur.end - Date.now())); },
   // voto alla domanda numero n, dal computer o dal telefono (anche se è appena sparita)
   answer(n, v) {
     const c = this.recent.find((x) => x.n === n); if (!c || ![1, 0, -1].includes(v)) return false;
-    c.v = v; this.cast(c.a.key, c.b.key, c.how, v);
+    c.v = v; c.typed = Date.now(); this.cast(c.a.key, c.b.key, c.how, v);
     if (this.cur === c) { c.end = Date.now() + (v ? this.AFTER : 8000); this.wait(); this.paint(c); }
     if (!$('#history').hidden) SetHistory.votes();
     return true;
   },
   said(c) { return VoteUI.said(c.v, this.downs(c.a.key, c.b.key) > 1); },
   // per il telefono
-  state() { const c = this.cur; return c ? { n: c.n, a: c.a.title, b: c.b.title, ia: c.a.id, ib: c.b.id, o: c.o, v: c.v, t: this.said(c) } : undefined; },
+  state() { const c = this.cur; return c ? { n: c.n, a: c.a.title, b: c.b.title, ia: c.a.id, ib: c.b.id, o: c.o, v: c.v, t: this.said(c), nt: this.noteOf(c.a.key, c.b.key, c.how.style), ns: VoteSync.on ? 1 : 0 } : undefined; },
 
   show(c) {
     const el = this.el = document.createElement('div'); el.className = 'am-vote'; el.style.setProperty('--va', `var(--${c.a.deck.toLowerCase()})`); el.style.setProperty('--vb', `var(--${c.b.deck.toLowerCase()})`); c.o = c.a.deck;
     el.innerHTML = `<span class="av-c">${covHtml(byId(c.a.id) || c.a)}${covHtml(byId(c.b.id) || c.b)}</span><div class="av-t"><b>${this.said(c)}</b><span title="Da ${escapeHtml(c.a.title)} a ${escapeHtml(c.b.title)}"><i>${escapeHtml(c.a.title)}</i>${AutomixUI.svg('M4 12h15M13 6l6 6-6 6')}<i>${escapeHtml(c.b.title)}</i></span></div>${VoteUI.html(c.v)}`;
     el.onclick = (e) => { const b = e.target.closest('.vb'); if (b) this.answer(c.n, VoteUI.next(b)); };
+    if (c.v) el.append(this.field(c));
     // sopra lo stato, non sotto: così quando lo stato cambia altezza i tasti restano fermi
     $('#amState').before(el); this.slide(el, 1);
     if (VoteUI.still) return;
@@ -81,8 +103,23 @@ const Votes = {
     el.animate([{ opacity: 0, transform: 'scale(.8)' }, { opacity: 1, transform: 'none' }], { duration: 520, easing: VoteUI.SPRING });
     VoteUI.enter(el.querySelector('.vt'), 40);
   },
-  paint(c) { if (!this.el) return; VoteUI.set(this.el.querySelector('.vt'), c.v, true); VoteUI.swap(this.el.querySelector('.av-t b'), this.said(c)); },
+  paint(c) { if (!this.el) return; VoteUI.set(this.el.querySelector('.vt'), c.v, true); VoteUI.swap(this.el.querySelector('.av-t b'), this.said(c)); this.noted(c); },
+  field(c) {
+    return VoteUI.field(this.noteOf(c.a.key, c.b.key, c.how.style), {
+      shared: VoteSync.on, save: (t) => this.remark(c.n, t), type: () => { c.typed = Date.now(); },
+      done: () => { if (this.cur !== c) return; if (this.noteOf(c.a.key, c.b.key, c.how.style)) VoteUI.swap(this.el.querySelector('.av-t b'), VoteUI.thanks); c.typed = 0; c.end = Date.now() + this.DONE; this.wait(); },
+    });
+  },
+  // il campo compare sotto i tasti dopo il voto e va via se il voto si toglie
+  noted(c) {
+    const el = this.el, f = el.querySelector('.vn'); if (f && c.v) return f.set(this.noteOf(c.a.key, c.b.key, c.how.style)); if (!f === !c.v) return;
+    const y = el.nextElementSibling, at = () => (y ? y.offsetTop : 0), y0 = at(); if (f) f.remove(); else el.append(this.field(c));
+    if (VoteUI.still || !el.offsetParent) return; const d = y0 - at(); // chi sta sotto scivola, non salta
+    if (d) for (let x = y; x; x = x.nextElementSibling) if (x.offsetHeight) x.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 420, easing: VoteUI.OUT });
+    if (!f) el.lastChild.animate([{ opacity: 0, transform: 'translateY(-8px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 460, delay: 120, easing: VoteUI.OUT, fill: 'backwards' });
+  },
   shut(now) {
+    const w = this.el && this.el.querySelector('.vn'); if (w) w.commit();
     clearTimeout(this._t); this.cur = null; const el = this.el; if (!el) return; this.el = null;
     if (now || VoteUI.still || !el.offsetParent) { el.remove(); return; }
     el.style.pointerEvents = 'none'; VoteUI.leave(el.querySelector('.vt'));
