@@ -99,6 +99,13 @@ jobs:
           test ! -e app/electron/dist/win-unpacked/resources/app-update.yml   # la prova non si aggiorna da sola
           ls "$APPDATA" | grep -i mixmafia
           test -d "$APPDATA/mixmafia-anteprima" && test ! -e "$APPDATA/mixmafia"   # dati suoi, non quelli di MixMafia vera
+      - name: Driver delle console
+        shell: bash
+        run: node app/electron/test/driver.js
+      - name: Driver sui siti dei produttori (informativo, un sito fermo non blocca la proposta)
+        continue-on-error: true
+        shell: bash
+        run: node app/electron/test/driver.js siti
       # due versioni di prova, la seconda servita da questo computer: dal tasto Aggiorna alla riapertura
       - name: Si aggiorna da dentro
         shell: bash
