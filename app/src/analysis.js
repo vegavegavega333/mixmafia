@@ -591,7 +591,7 @@ var DJAnalysis = (function () {
     };
   }
 
-  // canali sommati in uno solo
+  // canali sommati in uno solo. Scrive sul primo per non tenere un'altra copia del brano in memoria: chi chiama passa copie sue
   function mono(ch) { const x = ch[0]; for (let c = 1; c < ch.length; c++) { const d = ch[c]; for (let i = 0; i < x.length; i++) x[i] += d[i]; } if (ch.length > 1) for (let i = 0; i < x.length; i++) x[i] /= ch.length; return x; }
 
   return { analyze, mono, detectKey, camelotOf, keyName, NOTE, fft, decimate };

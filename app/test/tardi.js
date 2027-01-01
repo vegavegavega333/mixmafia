@@ -38,6 +38,10 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log(c ? 'ok  ' : '
     ok('SYNC spento: a fine brano l\'altro tiene il suo tempo', r.spento[0] !== 1 && r.spento[0] === r.spento[1], r.spento);
     ok('SYNC acceso: torna al suo BPM come sempre', r.acceso[0] !== 1 && r.acceso[1] === 1, r.acceso);
     const g = await p.evaluate(async () => { const src = new Uint8Array(9e6).map((_, i) => i * 7), N = []; window.mmUsb = { read: async (r, f, s, e) => { N.push(e - s); return src.slice(s, e); } }; const f = await __dj.Usb.fromDesktop('D:\\', 'X').file('a.wav', { size: src.length, mtime: 1 }), u = new Uint8Array(await f.arrayBuffer()); return { same: u.length === src.length && u.every((v, i) => v === src[i]), pezzi: N }; });
-    ok('i file grandi della chiavetta si leggono a pezzi, e tornano identici', g.same && g.pezzi.length === 3, g.pezzi); await p.close(); }
+    ok('i file grandi della chiavetta si leggono a pezzi, e tornano identici', g.same && g.pezzi.length === 3, g.pezzi);
+    const z = await p.evaluate(async () => {
+      const { decks: { A, B }, lib, Analyzer: N } = __dj, src = lib.tracks[0].file, f = new File([src, new Uint8Array(4)], 'mai aperto.wav'), h = N.hush; N.hush = () => true; A.play(undefined, 5); // momento delicato per tutta la prova
+      const [t] = await __dj.addFiles([f], { usb: 'X', quiet: true, lazy: new Set([f]) }), era = t.lazy; await B.load(t); const t0 = performance.now(); while (!t.a && performance.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 100)); N.hush = h; A.pause(); return { era, fatto: !!t.a }; });
+    ok('un brano mai aperto, messo sul deck mentre si suona, si analizza subito', z.era && z.fatto, z); await p.close(); }
   ok('nessun errore', !errs.length, errs.slice(0, 3)); await b.close(); console.log(bad ? bad + ' errori' : 'TUTTO OK'); process.exit(bad ? 1 : 0);
 })();

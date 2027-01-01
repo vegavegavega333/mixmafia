@@ -121,7 +121,7 @@ const Tags = {
   read(t) { return new Promise((ok) => { this.q.push({ t, ok }); this.pump(); }); },
   first(t) { const i = this.q.findIndex((x) => x.t === t); if (i > 0) this.q.unshift(...this.q.splice(i, 1)); },
   pump() {
-    clearTimeout(this.t); if (!this.q.length) return;
+    if (!this.q.length) return;
     const load = decks.A && (decks.A.loading || decks.B.loading), max = load ? 1 : Analyzer.live() ? 2 : 8;
     while (this.busy < max && this.q.length) { const { t, ok } = this.q.shift(); this.busy++; readTags(t.file).then(ok).finally(() => { this.busy--; this.pump(); }); }
   }
@@ -290,7 +290,7 @@ const Stems = {
       const w = this.fx = new Worker(URL.createObjectURL(new Blob([$('#stems-src').textContent], { type: 'text/javascript' }))); w._cb = new Map(); w._n = 1;
       w.onmessage = (e) => { const c = w._cb.get(e.data.id); w._cb.delete(e.data.id); c && c(e.data); }; w.onerror = (e) => { for (const c of w._cb.values()) c({ error: e.message || 'worker error' }); w._cb.clear(); w.terminate(); if (this.fx === w) this.fx = null; };
     }
-    const w = this.fx; clearTimeout(w._rest); w._rest = setTimeout(() => { w.terminate(); if (this.fx === w) this.fx = null; }, this.REST);
+    const w = this.fx; clearTimeout(w._rest); w._rest = setTimeout(() => { if (w._cb.size) return; w.terminate(); if (this.fx === w) this.fx = null; }, this.REST);
     return new Promise((res, rej) => { const id = w._n++; w._cb.set(id, (d) => d.error ? rej(new Error(d.error)) : res(d)); w.postMessage({ id, op: 'shift', x, semis }, [x.buffer]); });
   },
   ready(d) { return !!(d && d.buffer && d.buffer._voice); },
@@ -588,7 +588,8 @@ class Deck {
     // titolo e waveform vecchi sfumano, quelli nuovi entrano quando il brano è pronto; la scritta compare solo se ci mette un po'
     const fade = (on) => { for (const e of [this.el, $('#wave' + this.id)]) if (e) e.classList.toggle('loading', on); }; fade(true);
     setTimeout(() => { if (token === this.loadToken && this.el.classList.contains('loading')) { this.el.querySelector('.title').textContent = 'Caricamento…'; this.el.classList.add('slow'); } }, 350);
-    if (t.lazy) prepTrack(t); else Tags.first(t);
+    // mai aperto prima (chiavetta): entra in fila adesso, quindi va portato davanti quando c'è
+    if (t.lazy) prepTrack(t).then(() => { Tags.first(t); if (!t.a) Analyzer.bump(t); }); else Tags.first(t);
     try {
       if (t.peer) await Jam.pull(t, this); else if (!t.a) Analyzer.bump(t);
       const buf = await decodeTrack(t);
@@ -1737,7 +1738,7 @@ const Analyzer = {
       }
     } catch (e) { console.warn('Worker non disponibile, analisi nel thread principale', e); this.workers = null; }
   },
-  enqueue(t) { t.status = 'in coda'; if (!this.q.includes(t)) this.q.push(t); renderRow(t); this.pump(); },
+  enqueue(t) { t.status = 'in coda'; if (!this.q.includes(t)) this.q.push(t); if (['A', 'B'].some(k => decks[k] && decks[k].track === t)) this.rush.add(t); renderRow(t); this.pump(); },
   // prima i brani che servono subito: sul deck, in coda all'Automix, nella playlist aperta
   bump(list) {
     const want = (Array.isArray(list) ? list : [list]).filter(t => t && !t.a && this.q.includes(t));
