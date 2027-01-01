@@ -20,7 +20,8 @@ const Assist = {
   jog(d) { return !!(d._jogBase || d._jogLoop || d._nudgeBase || d.scr); },
   held(d) { return !!(this.jog(d) || d.el.querySelector('.pitchSl').matches(':active')); },
   free(d) { return !!d.track && this.st(d).free === d.track; },
-  say(t, ms = 3500) { this.msg = t; this.until = performance.now() + ms; },
+  // keep: l'ha fatto da solo e il DJ deve saperlo. Se il posto è occupato ("Ti è riuscito?") aspetta che si liberi
+  say(t, ms = 3500, keep = false) { if (this.keep && !keep && ms < 1000) return; this.msg = t; this.until = performance.now() + ms; this.keep = keep; },
 
   // ---------- nodi: bassi e volume dell'ausilio, tra il canale e il fader. A riposo sono trasparenti; la cuffia non li sente ----------
   node(d) {
@@ -35,7 +36,7 @@ const Assist = {
   level(d, db, tc = 0.05) { const s = this.node(d); if (Math.abs(s.lev - db) < 0.1) return; s.lev = db; s.g.gain.cancelScheduledValues(ctx.currentTime); s.g.gain.setTargetAtTime(Math.pow(10, db / 20), ctx.currentTime, tc); },
   // spento, o comincia l'Automix: si lascia tutto com'era, senza scalini
   release() {
-    this.L = this.own = this.F = this.far = this.key = null; this.until = 0;
+    this.L = this.own = this.F = this.far = this.key = null; this.until = 0; this.keep = false;
     for (const d of [decks.A, decks.B]) { const s = this.S[d.id]; if (!s) continue; if (s.low) { this.duck(d, 0, 0, 0.05); this.level(d, 0, 0.8); } s.set = null; s.corr = 0; s.fix = false; if (s.kl && !this.odd(d)) this.unlock(d); }
   },
 
@@ -129,8 +130,8 @@ const Assist = {
       }
       const T = ctx.currentTime, k = d.a && d.playing ? d.beatOf(d.pos) : null, solo = this.L === d && !this.aud(d.other), fk = H.fx.on ? [H.fx.sel, H.fx.beat, H.fx.amt].join() : null;
       const len = (x) => (T - x.t) * d.rate / d.a.beatLen, old = (x) => solo && k != null && len(x) >= this.KEEP && ((k - d.a.phraseOffset) % 16 + 16) % 16 < 1; // a fine frase
-      if (!fk) s.fx = null; else if (!s.fx || s.fx.v !== fk) s.fx = { v: fk, t: T }; else if (!H.t && old(s.fx)) { off(); this.say(`Effetto spento su ${d.id}: era rimasto acceso`); }
-      if (!d.ch.manualEcho) s.ec = null; else if (!s.ec) s.ec = { t: T }; else if (old(s.ec)) { dry(); this.say(`Echo spento su ${d.id}: era rimasto acceso`); }
+      if (!fk) s.fx = null; else if (!s.fx || s.fx.v !== fk) s.fx = { v: fk, t: T }; else if (!H.t && old(s.fx)) { off(); this.say(`Effetto spento su ${d.id}: era rimasto acceso`, 3500, true); }
+      if (!d.ch.manualEcho) s.ec = null; else if (!s.ec) s.ec = { t: T }; else if (old(s.ec)) { dry(); this.say(`Echo spento su ${d.id}: era rimasto acceso`, 3500, true); }
       // le manopole restano al DJ: se una è rimasta giù glielo si dice
       const m = mixerState[d.id] || {}, w = !solo || k == null ? '' : (m.low || 0) < -0.5 ? `I bassi di ${d.id} sono ancora giù` : Math.abs(m.filter || 0) > 0.35 ? `Il filtro di ${d.id} è ancora chiuso` : (m.mid || 0) < -0.5 || (m.hi || 0) < -0.5 ? `Medi o alti di ${d.id} ancora giù` : '';
       if (!w) s.eq = null; else if (!s.eq || s.eq.w !== w) s.eq = { w, t: T }; else if (len(s.eq) > 16 && len(s.eq) < 48) this.say(w, 400);
@@ -153,9 +154,10 @@ const Assist = {
   // ---------- riquadro sulle onde: dice cosa sta facendo, così si impara ----------
   hud(now) {
     const el = this.el; if (!el) return; const L = this.L, F = this.F, both = L && F && this.aud(L) && this.aud(F);
+    const busy = !Pairs.el.hidden || !$('#mixHud').hidden; if (this.keep) { if (busy) this.until = now + 3500; else if (now >= this.until) this.keep = false; }
     let t = this.live && now < this.until ? this.msg : '', n = '';
     if (this.live && both) { if (!t) t = 'A tempo'; n = this.cutLow(L) || this.cutLow(F) ? '' : `bassi su ${(this.own || L).id}`; if (this.far) n = `${(L.a.bpm * L.rateNow).toFixed(0)} BPM` + (n ? ' · ' + n : ''); }
-    if (!t || !Pairs.el.hidden || !$('#mixHud').hidden) { if (!el.hidden) el.hidden = true; return; }
+    if (!t || busy) { if (!el.hidden) el.hidden = true; return; }
     const T = (e, v) => { if (e._v !== v) { e._v = v; e.textContent = v; } }, dir = both ? `${L.id} → ${F.id}` : '';
     if (dir) { el.style.setProperty('--from', deckVar(L.id)); el.style.setProperty('--to', deckVar(F.id)); }
     T(this.h[0], dir); T(this.h[1], t); T(this.h[2], n); if (el.hidden) el.hidden = false;
