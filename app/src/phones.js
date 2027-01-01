@@ -203,9 +203,10 @@ const Phones = {
   },
   // lasciati stare, i comandi si richiudono da soli (Vega, 31/12). Ogni tocco, anche dalla console, fa ripartire il tempo
   IDLE: 8000,
-  alive() {
+  // se aspetta che tu scelga l'uscita resta aperta quattro volte tanto, poi si chiude lo stesso
+  alive(again) { if (!again) this.wait = 0;
     clearTimeout(this.idle); if (!this.box) return;
-    this.idle = setTimeout(() => { const m = this.box; if (!m) return; if (this.want || this._con || m.querySelector('.drag') || (AutomixUI.close && m.contains(AutomixUI.close.a))) return this.alive(); this.close(); }, this.IDLE);
+    this.idle = setTimeout(() => { const m = this.box; if (!m) return; if ((this.want && ++this.wait < 4) || this._con || m.querySelector('.drag') || (AutomixUI.close && m.contains(AutomixUI.close.a))) return this.alive(true); this.close(); }, this.IDLE);
   },
   open(auto) {
     if (this.box) return this.paint();

@@ -218,7 +218,7 @@ const Remote = {
           if (Automix.on) { if (Automix.trans) { ok = false; msg = 'Transizione già in corso'; } else if (!Automix.plan) { ok = false; msg = 'Sto ancora preparando il prossimo brano'; } else { Automix.mixNow(); msg = 'Switch in arrivo'; } }
           else { ok = false; msg = 'Accendi prima l\'Automix'; }
           break;
-        case 'play': { const d = decks[p.d]; if (!d || !d.track) { ok = false; msg = 'Deck vuoto'; break; } resumeAudio(); const mix = Automix.on && !Automix.trans && Automix.to === d && Automix.lead.playing; d.toggle(); msg = mix ? 'Switch in arrivo' : `Deck ${d.id}: ${d.playing && !Hold.on ? 'play' : 'pausa'}`; break; }
+        case 'play': { const d = decks[p.d]; if (!d || !d.track) { ok = false; msg = 'Deck vuoto'; break; } resumeAudio(); const mix = Automix.on && !Automix.trans && Automix.to === d && !d.playing && Automix.lead.playing; d.toggle(); msg = mix ? 'Switch in arrivo' : `Deck ${d.id}: ${d.playing && !Hold.on ? 'play' : 'pausa'}`; break; }
         case 'load': {
           const d = decks[p.d], t = tr(p.id);
           if (!d || !t) { ok = false; msg = 'Brano non trovato'; break; }
