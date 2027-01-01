@@ -91,10 +91,10 @@ const Genres = {
   },
   of(t) {
     const k = this.known(t); if (k && k.id) return k;
-    const a = t.a, b = a ? trackBpm(t) : 0, rap = () => ({ id: this.ITA.test(this.txt(t.title)) ? 'trapita' : 'trapusa', est: true });
+    const a = t.a, b = a ? trackBpm(t) : 0, club = () => ({ id: b >= 129.5 && b < 160 ? 'techno' : 'house', est: true }), rap = () => ({ id: this.ITA.test(this.txt(t.title)) ? 'trapita' : 'trapusa', est: true });
     if (k && k.rap) return rap(); if (!a) return null;
-    if (k && k.club) return { id: b >= 129.5 && b < 160 ? 'techno' : 'house', est: true };
-    const g = Automix.genreOf(a); return g === 'club' ? { id: b >= 129.5 ? 'techno' : 'house', est: true } : g === 'reggaeton' ? { id: 'reggaeton', est: true } : g === 'rap' || g === 'trap' ? rap() : null;
+    if (k && k.club) return club();
+    const g = Automix.genreOf(a); return g === 'club' ? club() : g === 'reggaeton' ? { id: 'reggaeton', est: true } : g === 'rap' || g === 'trap' ? rap() : null;
   },
   fam(t) { const k = this.known(t); return !k ? '' : k.rap || /^trap/.test(k.id) ? 'rap' : k.id === 'reggaeton' || k.id === 'dembow' ? 'reggaeton' : ''; },
   id(t) { const g = this.of(t); return g ? g.id : 'altro'; },
@@ -120,7 +120,7 @@ const Genres = {
   },
   set(t, gen) {
     if (!t || t.peer || !this.name(gen) || (t.gm === gen)) return; t.gm = gen; saveTrackMeta(t); renderRow(t); this.draw(); if (/^gen:/.test(lib.view || '')) { updateLibHeader(); renderLibrary(true); }
-    toast(gen === 'altro' ? `"${t.title}" fuori dai generi` : `"${t.title}" ora sta in ${this.name(gen)}`);
+    toast(`"${t.title}" ora sta in ${this.name(gen)}`);
   },
   // arrivano analisi, titoli e playlist: i numeri si aggiornano con calma, la lista aperta una volta sola quando l'analisi è finita
   soon() { if (!this._t) this._t = setTimeout(() => { this._t = 0; this.work(); }, 1500); },
