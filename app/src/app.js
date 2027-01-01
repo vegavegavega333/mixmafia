@@ -3838,7 +3838,7 @@ const BG_THEMES = [
 
 const Settings = {
   K: 'mmSettings',
-  def: { logo: 'classic', word: 'classic', pal: 'classic', a: '', b: '', bg: 'night', deckBg: 'glass', wave: 'deck', layout: 'standard', density: 'comfort', motion: 'full', rec: 'wav', replay: '10', fxOff: [], guard: true, cutEcho: true },
+  def: { logo: 'classic', word: 'classic', pal: 'classic', a: '', b: '', bg: 'night', deckBg: 'glass', wave: 'deck', layout: 'standard', density: 'comfort', motion: 'full', rec: 'wav', replay: '10', fxOff: [], guard: true, cutEcho: true, assist: false },
   s: null, bgUrl: null,
   load() {
     try { this.s = Object.assign({}, this.def, JSON.parse(localStorage.getItem(this.K) || '{}')); } catch (e) { this.s = Object.assign({}, this.def); }
@@ -3937,6 +3937,7 @@ const Settings = {
         [['blend', 'Fusi'], ['fx', 'A effetto']].map(([k, t]) => `<div class="st-sub">${t}</div><div class="st-fx">${FX.filter(f => f.kind === k).map(f => `<label class="st-fxi toggle" title="${f.desc}">${AutomixUI.fxGlyph(f.id)}<b>${f.name}</b><input type="checkbox" data-fxon="${f.id}" ${s.fxOff.includes(f.id) ? '' : 'checked'}><span class="sw"></span></label>`).join('')}</div>`).join('');
     } else if (this.sec === 'live') {
       h += `<h3>Set</h3>`;
+      h += this.row('Ausilio al set', `<label class="toggle"><input type="checkbox" id="stAssist" ${s.assist ? 'checked' : ''}><span class="sw"></span></label>`, 'Mixi tu, lui copre gli errori: tiene i brani a tempo, non fa scontrare i bassi, spegne gli effetti dimenticati. Con Automix e back to back sta fermo');
       h += this.row('Protezione del set', `<label class="toggle"><input type="checkbox" id="stGuard" ${s.guard !== false ? 'checked' : ''}><span class="sw"></span></label>`, 'Sul deck in onda CUE e caricamento aspettano la pausa. In Automix il crossfader resta al centro');
       h += this.row('Eco sui tagli secchi', `<label class="toggle"><input type="checkbox" id="stCutEcho" ${s.cutEcho !== false ? 'checked' : ''}><span class="sw"></span></label>`, 'Se passi di colpo da un deck all\'altro, una coda a tempo copre il vuoto');
       h += this.row('Consigli', `<label class="toggle"><input type="checkbox" id="stCoach" ${Coach.on ? 'checked' : ''}><span class="sw"></span></label>`, 'Illumina il comando che ci starebbe adesso');
@@ -4000,6 +4001,7 @@ const Settings = {
       const t = e.target;
       if (t.dataset.fxon) { const off = new Set(this.s.fxOff); t.checked ? off.delete(t.dataset.fxon) : off.add(t.dataset.fxon); if (off.size >= FX.length) { t.checked = true; toast('Lascia acceso almeno un effetto'); return; } this.s.fxOff = [...off]; return this.save(); }
       if (t.id === 'stGuard') { this.s.guard = t.checked; return this.save(); }
+      if (t.id === 'stAssist') { this.s.assist = t.checked; return this.save(); }
       if (t.id === 'stCutEcho') { this.s.cutEcho = t.checked; return this.save(); }
       if (t.id === 'stCoach') { if (Coach.on !== t.checked) Coach.toggle(); }
       if (t.id === 'stVoteOn') { const v = t.checked; t.disabled = true; VoteSync.set(v).then((ok) => { t.disabled = false; if (!ok) toast('Server non raggiungibile, riprova'); VoteSync.paint(); }); return; }
@@ -4049,8 +4051,8 @@ const Coach = {
       const out = (A.buffer.duration - A.pos) < (B.buffer.duration - B.pos) ? A : B;
       const k = this.knob(out, 'low'), lv = k ? +k.dataset.v || 0 : 0;
       const bt = out.beatOf(out.pos), toP = 16 - (((bt - out.a.phraseOffset) % 16) + 16) % 16;
-      if (lv > -0.6 && toP <= 4) return { el: k, why: `togli i bassi di ${out.id} sul cambio frase` };
-      if (lv <= -0.6) { const f = out.ch && $(`.ch[data-ch="${out.id}"] .fader`); if (f && +f.value > 0.05) return { el: f, why: `abbassa ${out.id}` }; }
+      if (lv > -0.6 && toP <= 4 && !Assist.live) return { el: k, why: `togli i bassi di ${out.id} sul cambio frase` };
+      if (lv <= -0.6 || (Assist.live && toP <= 4)) { const f = out.ch && $(`.ch[data-ch="${out.id}"] .fader`); if (f && +f.value > 0.05) return { el: f, why: `abbassa ${out.id}` }; }
       return null;
     }
     const L = Automix.on && Automix.lead && Automix.lead.playing ? Automix.lead : live[0], O = L.other, a = L.a;
@@ -4814,7 +4816,7 @@ function init() {
   Settings.init(); SetHistory.bind(); Usb.init(); Phones.init();
   { const q = $('#quantize'), setQ = (on) => { q.checked = on; q.classList.toggle('on', on); q.setAttribute('aria-pressed', on); localStorage.setItem('mmQuantize', on ? '1' : '0'); }; setQ(localStorage.getItem('mmQuantize') !== '0'); q.onclick = () => setQ(!q.checked); }
   $('#coachBtn').classList.toggle('on', Coach.on); $('#coachBtn').onclick = () => Coach.toggle();
-  OnTime.init(); Replay.init(); Pairs.init(); Learn.init(); Styles.init();
+  OnTime.init(); Replay.init(); Pairs.init(); Assist.init(); Learn.init(); Styles.init();
   Tidy.init(); setTimeout(() => Phone.init()); // dopo Tidy.tabs
   document.addEventListener('keydown', (e) => {
     if (e.target.matches('input[type=search],input[type=text],input:not([type]),select,textarea')) return;
@@ -4880,7 +4882,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { AppUpdate, Sign, Learn, Soul, Soul3, Styles, Pairs, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { AppUpdate, Sign, Learn, Soul, Soul3, Styles, Pairs, Assist, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; const s = Jam.deck(d.id); for (const x of Object.values(decks)) x.el.classList.toggle('focus', x === s); }
