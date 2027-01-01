@@ -16,7 +16,9 @@ let bad = 0; const ok = (n, c, x) => { console.log(c ? 'ok  ' : 'NO  ', n, x ===
       if (q.action === 'mark') R.list.find((x) => x.id === q.id).status = q.status; return J({ ok: true });
     };
   });
-  await p.goto('file://' + HTML); await p.waitForFunction(() => window.__dj && __dj.Requests);
+  // da un indirizzo vero e non da file://: lì, a macchina carica, Chromium ricaricando dava una memoria (localStorage) vuota
+  await p.route('http://app.localhost/**', (r) => r.request().url().endsWith('/app') ? r.fulfill({ path: HTML, contentType: 'text/html' }) : r.fulfill({ status: 404, body: '' }));
+  await p.goto('http://app.localhost/app'); await p.waitForFunction(() => window.__dj && __dj.Requests);
   await p.evaluate(() => { const T = [['La La La', 'Naughty Boy'], ['Кукушка', 'Цой'], ['Perché', 'Marco'], ['Altro', 'Altri']]; T.forEach(([title, artist], i) => __dj.lib.tracks.push({ id: 9000 + i, key: 'k' + i, name: title + '.mp3', title, artist, status: 'pronto', a: null, dirs: [], file: { size: 1 } })); });
   await p.click('[data-tab="requests"]');
   await p.evaluate(() => { __rq.off = true; }); await p.click('[data-rq="open"]'); await p.waitForTimeout(200);

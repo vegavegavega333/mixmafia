@@ -19,12 +19,24 @@ async function userFromDevice(req: Request) {
 }
 // "c'è una novità": un colpetto vuoto sulla stanza segreta di chi deve saperlo. Cosa c'è di nuovo lo chiede poi la sua app, con il suo accesso.
 // Se non arriva non si perde niente: l'app ricontrolla comunque da sola.
-function poke(inbox: string) {
-  const p = fetch(URL_ + '/realtime/v1/api/broadcast', {
+// ev e p servono solo ai DJ vicini ("near" = è cambiato chi c'è, "play…" = invito a suonare): lì il nome lo scrive il server, non chi invita.
+function poke(to: string | string[], ev = 'new', p: unknown = {}) {
+  const list = [to].flat(); if (!list.length) return;
+  const job = fetch(URL_ + '/realtime/v1/api/broadcast', {
     method: 'POST', headers: { 'content-type': 'application/json', apikey: KEY, authorization: 'Bearer ' + KEY }, signal: AbortSignal.timeout(4000),
-    body: JSON.stringify({ messages: [{ topic: 'mmu-' + inbox, event: 'm', payload: { ev: 'new', p: {}, from: 'server', to: '' }, private: false }] }),
+    body: JSON.stringify({ messages: list.map((x) => ({ topic: 'mmu-' + x, event: 'm', payload: { ev, p, from: 'server', to: '' }, private: false })) }),
   }).then((r) => { if (!r.ok) console.error('avviso', r.status); return r.body?.cancel(); }).catch((e) => console.error('avviso', e));
-  (globalThis as any).EdgeRuntime?.waitUntil?.(p);
+  (globalThis as any).EdgeRuntime?.waitUntil?.(job);
+}
+// "stessa Wi-Fi" = stesso indirizzo visto da fuori. Lo scrive la rete davanti alla funzione (come in "api"); x-forwarded-for, che chiunque può mandare, non si guarda.
+// Esce solo un'impronta. Con IPv6 ogni apparecchio ha il suo indirizzo: conta la parte della rete, le prime quattro cifre.
+let hk: Promise<CryptoKey> | null = null;
+async function netOf(req: Request) {
+  let ip = (req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') || '').trim().toLowerCase(); if (!ip) return '';
+  const v4 = /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/.exec(ip); if (v4) ip = v4[1];
+  else { const [a, b] = ip.split('::'), l = a ? a.split(':') : [], r = b ? b.split(':') : []; ip = [...l, ...(b === undefined ? [] : Array(Math.max(0, 8 - l.length - r.length)).fill('0')), ...r].slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':'); }
+  const k = await (hk ??= crypto.subtle.importKey('raw', enc.encode(KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']));
+  return [...new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode('mm-near|' + ip)))].slice(0, 16).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-Deno.serve(makeHandler({ db, userFromDevice, poke }));
+Deno.serve(makeHandler({ db, userFromDevice, poke, netOf }));
