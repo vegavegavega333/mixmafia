@@ -130,8 +130,34 @@ const ConsoleUI = {
     // si accende ciò che la console ha già insegnato: a fine giro il disegno è tutto acceso
     const done = new Set(Object.keys(G.done).map((i) => this.spot(G.steps[i].a, G.steps[i].d)));
     for (const g of el.querySelectorAll('.ck')) { const k = g.dataset.k; g.classList.toggle('m', done.has(k)); g.classList.toggle('ask', k === key); }
+    if (moved) this.gesture(s.a, key);
     if (moved) { const t = document.createElement('b'); t.textContent = s.t; t.className = back ? 'p' : 'n'; q('.mg-t').replaceChildren(t); }
     q('#midiCapN').textContent = Midi.inputs.size ? 'Se la tua console non ce l\'ha, premi Salta.' : 'Collega la console via USB.';
+  },
+  // il gesto da fare, disegnato sul comando: cerchi per premere, frecce per il verso in cui muovere. Va avanti finché non lo fai, il resto si abbassa
+  gesture(a, k) {
+    const svg = this.root.querySelector('.cs-svg'), g = this.el(k); if (!svg) return; const old = svg.querySelector('.gs'); if (old) old.remove(); svg.classList.toggle('asking', !!g); if (!g) return;
+    const turn = a === 'jog' || MIDI_ABS.has(a) && a !== 'brake' || MIDI_ENC.has(a), b = (g.classList.contains('fd') ? g : g.querySelector('.f')).getBBox(), x = b.x + b.width / 2, y = b.y + b.height / 2, N = (v) => v.toFixed(1); let p = '';
+    g.classList.toggle('tap', !turn);
+    if (!turn) p = [0, 1].map((i) => `<rect class="rip" style="transform-origin:${N(x)}px ${N(y)}px;animation-delay:${i * 0.55}s" x="${N(b.x - 3)}" y="${N(b.y - 3)}" width="${N(b.width + 6)}" height="${N(b.height + 6)}" rx="${N(Math.min(b.width, b.height) / 2 + 3)}"/>`).join('');
+    else if (g.classList.contains('xf')) p = `<path class="l" d="M${N(b.x - 5)} ${N(y - 4)}l-5 4l5 4"/><path class="r" d="M${N(b.x + b.width + 5)} ${N(y - 4)}l5 4l-5 4"/>`;
+    else if (g.classList.contains('fd')) p = `<path class="u" d="M${N(x - 5)} ${N(b.y - 4)}l5-5l5 5"/><path class="d" d="M${N(x - 5)} ${N(b.y + b.height + 4)}l5 5l5-5"/>`;
+    else { // manopole, rotelle e piatto: un arco con la punta
+      const r = b.width / 2 + 5, c = r * 0.77, s = r * 0.64;
+      p = `<path class="${a === 'jog' ? 'cw' : 'tw'}" style="transform-origin:${N(x)}px ${N(y)}px" d="M${N(x - c)} ${N(y - s)}A${N(r)} ${N(r)} 0 0 1 ${N(x + c)} ${N(y - s)}m-6.2 -.6l6.2 .6l.6 -6.2"/>`;
+    }
+    const e = document.createElementNS('http://www.w3.org/2000/svg', 'g'); e.setAttribute('class', 'gs'); e.innerHTML = p; svg.append(e);
+    if (this.view === 'guide') this.zoom(svg, b);
+  },
+  // nella guida lo spazio è poco: il disegno si avvicina al comando da muovere, quanto basta per vederlo bene, e scorre da uno all'altro
+  zoom(svg, b) {
+    const w = svg.clientWidth, h = svg.clientHeight; if (!w || !h) return;
+    const H = Math.min(168, Math.max(b.height + 30, h / 1.3)), W = Math.min(372, Math.max(b.width + 40, H * w / h)), at = (v, V, M) => Math.max(0, Math.min(M - V, v - V / 2));
+    const to = [at(b.x + b.width / 2, W, 372), at(b.y + b.height / 2, H, 168), W, H], V = svg.viewBox.baseVal, from = [V.x, V.y, V.width, V.height], t0 = performance.now(), id = this.zid = (this.zid || 0) + 1;
+    const set = (k) => svg.setAttribute('viewBox', to.map((v, i) => (from[i] + (v - from[i]) * k).toFixed(2)).join(' '));
+    if (matchMedia('(prefers-reduced-motion:reduce)').matches) return set(1);
+    const go = (t) => { if (id !== this.zid || !svg.isConnected) return; const k = Math.min(1, Math.max(0, (t - t0) / 380)); set(1 - (1 - k) ** 3); if (k < 1) requestAnimationFrame(go); };
+    requestAnimationFrame(go);
   },
   main(el, msg) {
     this.view = 'main'; el.className = 'cs-main'; el.style.removeProperty('--c');
@@ -142,7 +168,7 @@ const ConsoleUI = {
     else {
       // una sola console e tutto a posto: il nome è già nella testata
       if (L.length > 1 || L[0].busy || un) for (const d of L) h += `<div class="cs-dev mdev"><b>${escapeHtml(d.preset ? d.preset.name : d.name)}</b><span class="${d.busy ? 'bad' : ''}">${d.busy ? 'La sta usando un altro programma: chiudilo e ricollega la console' : d.preset ? 'Mappata in automatico' : d.own ? 'Configurata da te' : 'Non la conosco ancora: configurala in pochi minuti'}</span></div>`;
-      h += this.svg() + `<div class="cs-now" id="midiLast"><span>${learn ? this.ask(learn) : 'Muovi un comando: lo vedi qui'}</span><b id="${learn ? 'midiCapN' : ''}"></b></div>`;
+      h += AudioOut.html() + this.svg() + `<div class="cs-now" id="midiLast"><span>${learn ? this.ask(learn) : 'Muovi un comando: lo vedi qui'}</span><b id="${learn ? 'midiCapN' : ''}"></b></div>`;
       h += this.duo(L);
       h += `<button id="midiGuide" class="${un ? 'primary' : 'cs-wide'}">Configura passo per passo</button>`;
       h += `<div class="seg am-seg" id="csTabs" role="group" aria-label="Comandi">${this.TABS.map(([k, t]) => `<button data-t="${k}" class="${k === this.tab ? 'on' : ''}" aria-pressed="${k === this.tab}">${t}</button>`).join('')}</div>${this.list()}`;
@@ -156,7 +182,7 @@ const ConsoleUI = {
       h += '</div>';
     }
     el.innerHTML = h; this.marks(L.length ? this.bound() : new Map()); this.sync();
-    if (learn) { const g = this.el(this.spot(learn.a, learn.d)); if (g) g.classList.add('ask'); }
+    if (learn) { const k = this.spot(learn.a, learn.d), g = this.el(k); if (g) g.classList.add('ask'); this.gesture(learn.a, k); }
     this.wire(el);
   },
   ask(l) { return `${l.a === 'jog' ? 'Gira il piatto in avanti di un giro' : MIDI_ABS.has(l.a) && l.a !== 'brake' ? 'Muovi da un estremo all\'altro' : 'Premi sulla console'}: ${escapeHtml(l.label)}`; },

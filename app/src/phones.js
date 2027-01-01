@@ -13,7 +13,7 @@ const Phones = {
       const v = JSON.parse(localStorage.getItem(this.K) || '{}');
       for (const k of ['mode', 'dev', 'devName', 'main', 'mainName', 'card']) if (typeof v[k] === 'string') this.s[k] = v[k];
       for (const k of ['mix', 'vol']) if (v[k] >= 0 && v[k] <= 1) this.s[k] = +v[k];
-      for (const k of ['soft', 'seen']) this.s[k] = v[k] === true; if ([4, 6].includes(v.pair)) this.s.pair = v.pair;
+      for (const k of ['soft', 'seen', 'asked']) this.s[k] = v[k] === true; if ([4, 6].includes(v.pair)) this.s.pair = v.pair;
     } catch (e) { }
     if (!['off', 'con', 'dev', 'ch34', 'split'].includes(this.s.mode)) this.s.mode = 'off';
     const c = audio(), G = (v) => { const g = c.createGain(); g.gain.value = v; return g; };
@@ -25,7 +25,7 @@ const Phones = {
     $('#hpBtn').innerHTML = this.ICON;
     document.addEventListener('click', (e) => { const b = e.target.closest('[data-pfl]'); if (b) this.toggle(b.dataset.pfl, null, b); });
     $('#hpBtn').onclick = () => this.box ? this.close() : this.open();
-    const md = navigator.mediaDevices; if (md && md.addEventListener) md.addEventListener('devicechange', () => { this.tried = false; this.find().then(() => this.route()).then(() => again(0)); });
+    const md = navigator.mediaDevices; if (md && md.addEventListener) md.addEventListener('devicechange', () => { this.tried = false; this.find().then(() => this.route()).then(() => { again(0); AudioOut.meet(); }); });
     this.levels(); this.find().then(() => this.route());
   },
   save() { try { localStorage.setItem(this.K, JSON.stringify(this.s)); } catch (e) { } },
@@ -96,13 +96,15 @@ const Phones = {
     const c = this.card(), s = this.s, old = [s.mode, s.card]; if (!c || this._con) return false; this._con = true; this.tried = performance.now(); this.want = id || null;
     try {
       await this.find(); if (!this.plan(c)) await this.find(true);
-      if (!this.plan(c)) { toast(`Non trovo l'uscita audio della ${c.name}. ${this.NOTE.nocon}`, 9000); return false; }
-      s.mode = 'con'; s.card = c.name; await this.route();
+      if (!this.plan(c)) { AudioOut.show(true); return false; } // il riquadro dice cosa manca e come rimediare
+      if (s.mode !== 'con') this.back = s.mode; s.mode = 'con'; s.card = c.name; await this.route();
       if (!this.live) { await new Promise((r) => setTimeout(r, 350)); await this.route(); } // appena collegata la scheda può metterci un attimo
       const why = this.why; this.fix = why === 'con2';
+      // Windows dà solo due canali: la musica esce lo stesso dalla console, manca soltanto la cuffia
+      if (why === 'con2') { s.seen = s.asked = true; toast(`La musica esce dalla ${c.name}. ${this.NOTE.con2}`, 14000); this.open(true); return true; }
       if (!this.live) { [s.mode, s.card] = old; await this.route(); toast(this.NOTE[why] || this.NOTE.fail, 14000); return false; }
-      s.seen = true; toast(`Casse e cuffia ora escono dalla ${c.name}`, 4000); return true;
-    } finally { this._con = false; this.save(); this.paint(); }
+      s.seen = s.asked = true; toast(`Casse e cuffia ora escono dalla ${c.name}`, 4000); return true;
+    } finally { this._con = false; this.save(); this.paint(); AudioOut.paint(); }
   },
   mainDev() { if (this.s.mode === 'con') { const p = this.plan(); return p && p.main; } return this.pick(this.s.main, this.s.mainName) || this.sys(); },
   route() { return this._r = (this._r || Promise.resolve()).then(() => this.wire()).catch((e) => console.warn('Cuffia:', e)); },
@@ -259,7 +261,7 @@ const Phones = {
   // per la segnalazione: cosa vede davvero il browser delle uscite audio
   report() { const D = ctx.destination; return [`Cuffia: ${this.s.mode}${this.s.card ? ' ' + this.s.card : ''} | attiva: ${this.live ? 'sì' : 'no'}${this.why ? ' (' + this.why + ')' : ''} | canali: ${this.layout}, massimo ${D.maxChannelCount} | A ${this.cue.A ? 1 : 0} B ${this.cue.B ? 1 : 0} | mix ${this.s.mix} volume ${this.s.vol}${this.hw() ? ' (li fa la console)' : ''}`, ...this.outs().map((d) => `Uscita: ${d.label || 'senza nome'}${d.deviceId === ctx.sinkId ? ' (casse)' : ''}`)]; },
   NONE: 'Il browser non mostra altre uscite. Usa il cavo a Y o l\'app per Windows.',
-  NOTE: { nocon: 'Controlla che sia collegata e in modalità computer.', con2: 'Windows usa solo due canali della console. Apri il Pannello di controllo audio, scegli la console, premi Configura e poi Quadrifonico. Poi riprova.', gone: 'Cuffia scollegata. Riprende da sola quando la ricolleghi.', same: 'Casse e cuffia sono la stessa uscita: cambiane una, o il pubblico sente tutto.', two: 'Questa scheda audio ha solo due canali.', fail: 'Non riesco a usare questa uscita. Provane un\'altra.', main: 'Uscita delle casse non disponibile: uso quella del computer.' },
+  NOTE: { nocon: 'La console non è collegata, o a Windows manca il suo driver audio.', con2: 'Per la cuffia ne servono quattro canali e Windows ne usa due. Apri il Pannello di controllo audio, scegli la console, premi Configura e poi Quadrifonico. Poi riprova.', gone: 'Cuffia scollegata. Riprende da sola quando la ricolleghi.', same: 'Casse e cuffia sono la stessa uscita: cambiane una, o il pubblico sente tutto.', two: 'Questa scheda audio ha solo due canali.', fail: 'Non riesco a usare questa uscita. Provane un\'altra.', main: 'Uscita delle casse non disponibile: uso quella del computer.' },
   paint() {
     const { A, B } = this.cue, c = A && B ? 'ab' : A ? 'a' : B ? 'b' : '';
     for (const b of $$('[data-pfl]')) { const on = this.cue[b.dataset.pfl]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
@@ -271,7 +273,66 @@ const Phones = {
     q('.cup.l').classList.toggle('on', s.mix < 0.4); q('.cup.r').classList.toggle('on', s.mix > 0.4);
     for (const x of m.querySelectorAll('.cup.l text')) x.textContent = A === B ? 'AB' : A ? 'A' : 'B';
     const ix = q('[data-hp=mix]'); ix.value = s.mix; ix.setAttribute('aria-valuetext', s.mix < 0.03 ? 'Solo il deck' : s.mix > 0.97 ? 'Solo il master' : Math.round(s.mix * 100) + '% master'); q('[data-hp=vol]').value = s.vol;
-    const d = this.pick(s.dev, s.devName), name = this.live ? { con: s.card, ch34: `Canali ${s.pair + 1} e ${s.pair + 2}`, split: 'Cavo a Y', dev: d ? d.label : s.devName }[s.mode] : s.mode === 'off' ? 'Collega la cuffia' : { nocon: 'Console scollegata', gone: 'Cuffia scollegata', same: 'Uguale alle casse' }[this.why] || 'Cambia uscita';
+    const d = this.pick(s.dev, s.devName), name = this.live ? { con: s.card, ch34: `Canali ${s.pair + 1} e ${s.pair + 2}`, split: 'Cavo a Y', dev: d ? d.label : s.devName }[s.mode] : s.mode === 'off' ? 'Collega la cuffia' : { nocon: 'Console senza audio', con2: 'Cuffia da sistemare', gone: 'Cuffia scollegata', same: 'Uguale alle casse' }[this.why] || 'Cambia uscita';
     const out = q('[data-hp=out]'); out.querySelector('b').textContent = name; out.title = this.NOTE[this.why] || 'Dove è collegata la cuffia: ' + name; out.classList.toggle('ask', !this.live);
   }
 };
+
+// ======================= Da dove esce la musica: computer o console =======================
+// Tasti e audio di una console viaggiano separati: senza il driver audio Windows riceve i tasti ma non ha un'uscita su cui suonare.
+// La scelta sta in Collega › Console MIDI e in un riquadro che compare quando colleghi la console, solo se c'è qualcosa da decidere o da sistemare.
+const AudioOut = {
+  el: null, t: 0, shut: false,
+  win: /Windows/i.test(navigator.userAgent),
+  can() { return !!ctx && !!ctx.setSinkId && !!Phones.card(); },
+  // la musica adesso esce dalla console? Vale anche se è lei l'uscita di Windows
+  now() { const c = Phones.card(), p = c && Phones.plan(c), m = Phones.mainDev(); return p && m && m.deviceId === p.main.deviceId ? 'con' : 'pc'; },
+  named() { return Phones.outs().some((d) => d.label); }, // senza permesso il browser non dice i nomi: non si può sapere se manca
+  // la console ha una scheda audio sua ma il sistema non la mostra
+  lacks() { const c = Phones.card(); return !!(c && c.re && this.named() && !Phones.plan(c)); },
+  meet() { clearTimeout(this.t); this.t = setTimeout(async () => {
+    if (!Phones.n || !this.can()) return this.hide(); await Phones.find(); this.paint();
+    if (Phones.plan(Phones.card())) { if (this.el && this.el.dataset.k === 'no') this.hide(); if (!Phones.s.asked && this.now() !== 'con' && !this.shut) this.show(); }
+    else if (this.lacks() && !this.shut) this.show();
+  }, 900); },
+  gone() { clearTimeout(this.t); this.shut = false; this.hide(); }, // staccata: la prossima volta si ricomincia
+  async pick(v) {
+    const s = Phones.s, c = Phones.card();
+    if (v === 'con') { const ok = await Phones.console(); if (ok) this.hide(); return this.paint(); }
+    // il computer: la sua uscita, o la prima che non è la console se Windows ha scelto lei come predefinita
+    s.seen = s.asked = true; if (s.mode === 'con') s.mode = Phones.back && Phones.back !== 'con' ? Phones.back : 'off';
+    const p = c && Phones.plan(c), con = new Set(p ? [p.main, p.cue, p.alt].filter(Boolean).map((d) => d.deviceId) : []), sy = Phones.sys(), m = Phones.pick(s.main, s.mainName);
+    if (m && con.has(m.deviceId)) s.main = s.mainName = '';
+    if (!s.main && sy && con.has(sy.deviceId)) { const o = Phones.outs().filter((d) => !con.has(d.deviceId)), d = o.find((x) => /altoparlant|speaker|realtek/i.test(x.label)) || o[0]; if (d) { s.main = d.deviceId; s.mainName = d.label; } }
+    Phones.save(); this.shut = true; this.hide(); await Phones.route(); toast('La musica esce dal computer'); this.paint();
+  },
+  // cosa fare quando la scheda audio non c'è
+  fix() {
+    const c = Phones.card(); if (this.win && c.driver) return `<p>I tasti funzionano, ma a Windows manca il driver audio Denon.</p><ol><li>Scarica il driver e installalo.</li><li>Spegni e riaccendi la console, poi rimettila in Computer Mode.</li><li>Torna qui: la trovo da sola.</li></ol>`;
+    return '<p>I tasti funzionano, ma il computer non vede la sua scheda audio. Controlla che sia in Computer Mode, poi stacca e riattacca il cavo USB.</p>';
+  },
+  seg() { const n = this.now(); return `<div class="seg am-seg ao-seg" role="group" aria-label="Da dove esce la musica">${[['pc', 'Computer'], ['con', 'Console']].map(([k, t]) => `<button data-ao="${k}" class="${n === k ? 'on' : ''}" aria-pressed="${n === k}">${t}</button>`).join('')}</div>`; },
+  acts() { const c = Phones.card(); return `${this.win && c.driver ? '<button class="primary" data-ao="drv">Scarica il driver</button>' : ''}<button data-ao="try">Riprova</button>${Phones.outs().length ? '<button data-ao="list">Scegli dall\'elenco</button>' : ''}`; },
+  // sezione dentro Collega › Console MIDI
+  html() {
+    if (!Phones.n || !this.can()) return ''; const no = this.lacks();
+    return `<div class="ao"><div class="cs-dt">Da dove esce la musica</div>${this.seg()}${no ? `<div class="ao-no">${this.fix()}<div class="ao-b">${this.acts()}</div></div>` : ''}</div>`;
+  },
+  paint() { const e = $('#midiPanel .ao'); if (e) { const h = this.html(); if (e._h !== h) { const t = document.createElement('div'); t.innerHTML = h; const n = t.firstElementChild; if (n) { n._h = h; e.replaceWith(n); } else e.remove(); } } if (this.el && this.el.dataset.k === 'no' && !this.lacks()) this.hide(); },
+  // riquadro in basso, sopra la libreria: mai su onde e deck
+  show(asked) {
+    const c = Phones.card(); if (!c) return; const no = asked ? !Phones.plan(c) : this.lacks(); let e = this.el;
+    if (!e) { e = this.el = document.createElement('section'); e.className = 'aocard'; e.setAttribute('role', 'dialog'); document.body.append(e); if (!Motion.still) e.animate([{ transform: 'translate(-50%,24px)', opacity: 0 }, { transform: 'translate(-50%,0)', opacity: 1 }], { duration: 340, easing: 'cubic-bezier(.16,1,.3,1)' }); }
+    e.dataset.k = no ? 'no' : 'ask'; const h = no ? `La musica non può ancora uscire dalla ${escapeHtml(c.name)}` : 'Da dove esce la musica?'; e.setAttribute('aria-label', h);
+    e.innerHTML = `<button class="xclose" data-ao="x" title="Chiudi" aria-label="Chiudi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><h3>${h}</h3>${no ? this.fix() + `<div class="ao-b">${this.acts()}</div>` : `<div class="ao-two"><button data-ao="pc"><b>Computer</b><span>Le casse del PC</span></button><button data-ao="con"><b>Console</b><span>Le casse attaccate alla ${escapeHtml(c.name)}, con la cuffia</span></button></div>`}`;
+  },
+  hide() { const e = this.el; if (!e) return; this.el = null; if (Motion.still) return e.remove(); e.animate([{ opacity: 1 }, { transform: 'translate(-50%,16px)', opacity: 0 }], { duration: 180, fill: 'forwards' }); setTimeout(() => e.remove(), 180); },
+  click(v, b) {
+    if (v === 'pc' || v === 'con') return this.pick(v);
+    if (v === 'x') { this.shut = true; return this.hide(); }
+    if (v === 'drv') return window.open(Phones.card().driver, '_blank', 'noopener');
+    if (v === 'list') { this.shut = true; this.hide(); Phones.open(); return Phones.menuMain(); }
+    Phones.find(true).then(() => { if (Phones.plan(Phones.card())) return this.pick('con'); toast('Ancora niente: la scheda audio della console non compare', 4000); });
+  }
+};
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-ao]'); if (b) AudioOut.click(b.dataset.ao, b); });

@@ -3953,7 +3953,7 @@ const Settings = {
     } else if (this.sec === 'live') {
       h += `<h3>Set</h3>`;
       h += this.row('Ausilio al set', `<label class="toggle"><input type="checkbox" id="stAssist" ${s.assist ? 'checked' : ''}><span class="sw"></span></label>`, 'Mixi tu, lui copre gli errori: tiene i brani a tempo, non fa scontrare i bassi, spegne gli effetti dimenticati. Con Automix e back to back sta fermo');
-      h += this.row('Protezione del set', `<label class="toggle"><input type="checkbox" id="stGuard" ${s.guard !== false ? 'checked' : ''}><span class="sw"></span></label>`, 'Sul deck in onda CUE e caricamento aspettano la pausa. In Automix il crossfader resta al centro');
+      h += this.row('Protezione del set', `<label class="toggle"><input type="checkbox" id="stGuard" ${s.guard !== false ? 'checked' : ''}><span class="sw"></span></label>`, 'Sul deck in onda CUE e caricamento aspettano la pausa. In Automix il crossfader fa partire il prossimo switch');
       h += this.row('Eco sui tagli secchi', `<label class="toggle"><input type="checkbox" id="stCutEcho" ${s.cutEcho !== false ? 'checked' : ''}><span class="sw"></span></label>`, 'Se passi di colpo da un deck all\'altro, una coda a tempo copre il vuoto');
       h += this.row('Consigli', `<label class="toggle"><input type="checkbox" id="stCoach" ${Coach.on ? 'checked' : ''}><span class="sw"></span></label>`, 'Illumina il comando che ci starebbe adesso');
       const rg = $('#bpmRange'); h += this.row('Intervallo BPM', `<div class="seg am-seg st-seg" data-k="bpm">${[...rg.options].sort((x, y) => x.value - y.value).map(o => `<button data-v="${o.value}" class="${o.value === rg.value ? 'on' : ''}">${o.textContent}</button>`).join('')}</div>`, 'Per la drum & bass 88–176. Se lo cambi, i brani si rianalizzano');
@@ -4215,11 +4215,18 @@ function mixerSet(id, key, v) {
   const k = chEl.querySelector(`[data-k="${key}"]`);
   if (k) { if (k.classList.contains('knob')) { k.dataset.v = v; knobRender(k); } else k.value = v; }
 }
-let xfVal = 0.5, xfMsg = 0;
+let xfVal = 0.5, xfMsg = 0; const xfGo = { l: null, arm: false };
+// Automix acceso: il volume del crossfader resta al centro (sfiorarlo spegnerebbe il brano in onda), ma portarlo tutto verso l'altro deck fa partire lo switch.
+// Serve la corsa vera: se era già da quella parte, un tremolio non basta
+function xfAutomix(x) {
+  const L = Automix.lead, n = performance.now(); if (!L || L.remote || Automix.trans || Automix.oneShot) return;
+  const far = L.id === 'A' ? x : 1 - x; if (xfGo.l !== L) { xfGo.l = L; xfGo.arm = false; } if (far < 0.6) xfGo.arm = true;
+  if (far >= 0.92 && xfGo.arm) { xfGo.arm = false; xfMsg = n; if (Automix.plan) { Automix.mixNow(); toast(`Passo al deck ${L.other.id}`); } else toast('Il prossimo brano non è ancora pronto'); return; }
+  if (xfGo.arm && n - xfMsg > 4000) { xfMsg = n; toast(`Automix acceso: porta il crossfader tutto verso ${L.other.id} per passare al prossimo brano`); }
+}
 function setXfader(v) {
-  // in Automix il crossfader sta al centro: spostarlo (anche solo sfiorandolo sulla console) spegnerebbe il brano in onda
   if (v !== 0.5 && Guard.on && Automix.on && (!Automix.oneShot || Automix.trans)) {
-    v = 0.5; const n = performance.now(); if (n - xfMsg > 4000) toast('In Automix il crossfader resta al centro'); xfMsg = n;
+    if (!Jam.on) xfAutomix(v); v = 0.5;
   }
   xfVal = v; $('#xfader').value = v;
   const gA = v <= 0.5 ? 1 : Math.cos((v - 0.5) * Math.PI), gB = v >= 0.5 ? 1 : Math.cos((0.5 - v) * Math.PI);
@@ -4898,7 +4905,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { AppUpdate, DjSoul, Galaxy, Kit, Sign, Learn, Look, Soul, Soul3, Styles, Pairs, Assist, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { AppUpdate, DjSoul, Galaxy, Kit, AudioOut, Sign, Learn, Look, Soul, Soul3, Styles, Pairs, Assist, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, AudioOut, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; const s = Jam.deck(d.id); for (const x of Object.values(decks)) x.el.classList.toggle('focus', x === s); }
