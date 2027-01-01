@@ -6,7 +6,7 @@ const LabOrg = {
   Y: [0.62, 0, -0.78], NP: 5200, NL: 1500, // Y = quanto è alto l'arco di ogni fascio
   yaw: -0.18, pitch: 0.1, zoom: 1, pan: [0, 0, 0], D: 1.45, cx: 0, cy: 0, sh: 1, morph: 1, v: { fade: 0.5, hi: 0, mid: 0.5, low: 1, amt: 0.5, sec: 0, rate: 1, la: 1, lb: 1, fx: 0.6, flash: 0, kick: 0, beat: -1, len: 16, fin: 0 },
   // mouse: x, y (−1…1 sullo schermo, x già per il lato lungo) e quanto tira; ring: l'onda di un clic; lit: gruppo in evidenza e quanto; born: 0…1 i punti si radunano
-  mouse: [0, 0, 0], ring: [0, 0, 9, 0], echo: [0, 0, 9, 0], lit: [0, 0], born: 1, q: 1,
+  mouse: [0, 0, 0], ring: [0, 0, 9, 0], echo: [0, 0, 9, 0], lit: [0, 0], foc: [0, 8, 0], born: 1, q: 1,
   // dai pixel della tela al posto usato da mouse e onde
   spot(x, y) { return [(x - this.w / 2) / this.h * 2, 1 - y / this.h * 2]; },
   // due onde insieme: la nuova prende il posto della più vecchia
@@ -23,7 +23,7 @@ const LabOrg = {
   start(cv) {
     this.cv = cv; const gl = (this.gl = cv.getContext('webgl', { antialias: true, alpha: false, powerPreference: 'low-power' })); if (!gl) return false;
     const vs = `precision highp float;attribute vec3 aP,aQ;attribute vec4 aC,aM;varying vec4 vC;varying float vS;
-uniform vec4 uCam,uView;uniform vec3 uPan,uT;uniform vec4 uA,uB,uE,uM,uR,uQ;uniform vec3 uH;uniform float uD,uTime,uDpr,uLine;
+uniform vec4 uCam,uView;uniform vec3 uPan,uT;uniform vec4 uA,uB,uE,uM,uR,uQ;uniform vec3 uH,uF;uniform float uD,uTime,uDpr,uLine;
 const vec3 BL=vec3(.25,.64,1.),OR=vec3(1.,.48,.24),VI=vec3(.68,.56,1.);
 float sq(float x){return x*x;} // pow con base negativa non è definito
 float G=1.;vec2 wv(vec2 S,vec4 R){vec2 r=S-R.xy;float l=length(r),h=R.w*exp(-sq((l-R.z*.5)*5.))*exp(-R.z*.9);G+=h*.9;return S+r/(l+.01)*h*.012;}
@@ -40,7 +40,7 @@ else if(g<6.5){float r=.6+u*(.02+.09*amt);p*=r;p+=normalize(aP)*.008*sin(uTime*.
 else if(g>8.5){p+=.16*vec3(sin(uTime*.05+f*50.),cos(uTime*.04+f*70.),sin(uTime*.045+f*90.));c.a*=.65+.3*sin(uTime*.25+f*60.);}
 else{if(f<.5){p.x-=uD;c.a*=.25+.75*la;}else if(f<1.5){p.x+=uD;c.a*=.3+.7*lb+flash;sz*=1.+flash*.7;}else c.a*=.45+.6*fx;}
 float born=smoothstep(min(f,1.)*.35,min(f,1.)*.35+.65,uA.w);if(born<1.){float e=1.-born;float h=f*61.+aP.y*7.;p=p*(1.+e*e*1.4)+vec3(cos(h),sin(h*1.3),sin(h))*e*e*1.1;c.a*=.35+.65*born;}
-if(uH.y>.01&&g<8.5){float gr=g>6.5&&g<7.5?aP.x+2.:g>7.5?(f<.5?0.:f<1.5?1.:5.):g;float same=step(abs(gr-uH.x),.3);c.a*=mix(1.,mix(.5,1.55,same),uH.y);}
+if(g<8.5){float gr=g>6.5&&g<7.5?aP.x+2.:g>7.5?(f<.5?0.:f<1.5?1.:5.):g;float same=step(abs(gr-uH.x),.3);float in_=step(uF.x-.5,gr)*step(gr,uF.y+.5);c.a*=mix(1.,mix(.34,1.12,in_),uF.z)*mix(1.,mix(.5,1.55,same),uH.y);}
 float cy=cos(uCam.x),sy=sin(uCam.x),cp=cos(uCam.y),sp=sin(uCam.y);p-=uPan;p=vec3(cy*p.x+sy*p.z,p.y,cy*p.z-sy*p.x);p=vec3(p.x,cp*p.y-sp*p.z,sp*p.y+cp*p.z);float z=uCam.z-p.z;
 if(z<.12){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;vC=vec4(0.);vS=0.;return;}
 vec2 S=vec2(p.x*uCam.w/z+uView.z/uView.x,p.y*uCam.w/z+uView.w);if(g<7.5){vec2 d=uM.xy-S;float e=uM.z*exp(-dot(d,d)/.05);if(g<1.5)S+=d*e*(.1+.14*f)*(g<1.5&&u>0.?u:1.);else if(g<4.5)S-=d*e*.07;else S+=d*e*.06;G+=e*.7;
@@ -51,13 +51,13 @@ S=wv(wv(S,uR),uQ);}c.a*=G;if(g<9.5)c.rgb=mix(vec3(dot(c.rgb,vec3(.3,.5,.2))),c.r
   },
   finish() {
     const gl = this.gl, pr = this.pr; if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr) || gl.getAttachedShaders(pr).map((s) => gl.getShaderInfoLog(s)).join()); gl.useProgram(pr);
-    this.U = {}; for (const n of ['uCam', 'uView', 'uPan', 'uT', 'uA', 'uB', 'uE', 'uM', 'uR', 'uQ', 'uH', 'uD', 'uTime', 'uDpr', 'uLine']) this.U[n] = gl.getUniformLocation(pr, n);
+    this.U = {}; for (const n of ['uCam', 'uView', 'uPan', 'uT', 'uA', 'uB', 'uE', 'uM', 'uR', 'uQ', 'uH', 'uF', 'uD', 'uTime', 'uDpr', 'uLine']) this.U[n] = gl.getUniformLocation(pr, n);
     this.at = ['aP', 'aQ', 'aC', 'aM'].map((n) => gl.getAttribLocation(pr, n)); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.clearColor(0.0275, 0.0314, 0.047, 1);
     this.build();
   },
   rnd: (() => { let s = 77; return () => (s = (s * 16807) % 2147483647) / 2147483647; })(),
   // alla chiusura si libera la scheda grafica
-  close() { Soul.letGo(this.gl, this.cv); this.gl = this.cv = this.N = this.L = this.Dt = this.seed = null; Object.assign(this, { zoom: 1, pan: [0, 0, 0], yaw: -0.18, pitch: 0.1, D: 1.45, time: 0, t0: 0, morph: 1, mouse: [0, 0, 0], ring: [0, 0, 9, 0], echo: [0, 0, 9, 0], lit: [0, 0] }); },
+  close() { Soul.letGo(this.gl, this.cv); this.gl = this.cv = this.N = this.L = this.Dt = this.seed = null; Object.assign(this, { zoom: 1, pan: [0, 0, 0], yaw: -0.18, pitch: 0.1, D: 1.45, time: 0, t0: 0, morph: 1, mouse: [0, 0, 0], ring: [0, 0, 9, 0], echo: [0, 0, 9, 0], lit: [0, 0], foc: [0, 8, 0] }); },
   // i puntini si calcolano una volta sola e restano da parte (circa 2,6 MB)
   data() {
     if (this.geo) return this.geo; const R = this.rnd, L = { a: new Float32Array(38000 * 14), i: 0 }, D = { a: new Float32Array(10500 * 14), i: 0 }, G = () => (R() + R() + R() - 1.5) / 1.5, mix = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k), put = (T, p, c, a, sz, g, u, f, q = p) => { const A = T.a; let i = T.i; A[i++] = p[0]; A[i++] = p[1]; A[i++] = p[2]; A[i++] = q[0]; A[i++] = q[1]; A[i++] = q[2]; A[i++] = c[0]; A[i++] = c[1]; A[i++] = c[2]; A[i++] = a; A[i++] = sz; A[i++] = g; A[i++] = u; A[i++] = f; T.i = i; }, ball = () => { const z = R() * 2 - 1, f = R() * 6.283, q = Math.sqrt(1 - z * z); return [q * Math.cos(f), q * Math.sin(f), z]; };
@@ -123,7 +123,7 @@ S=wv(wv(S,uR),uQ);}c.a*=G;if(g<9.5)c.rgb=mix(vec3(dot(c.rgb,vec3(.3,.5,.2))),c.r
   draw(dt) {
     const gl = this.gl, U = this.U, v = this.v; this.time += dt; this.ring[2] += dt; this.echo[2] += dt; this.morph = Math.min(1, this.morph + dt / 1.1); const { f, z } = this.cam(); gl.viewport(0, 0, this.cv.width, this.cv.height); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.uniform4f(U.uCam, this.yaw, this.pitch, z, f); gl.uniform4f(U.uView, this.h / this.w, z * this.zoom * Math.min(1.15, Math.max(0.5, this.fw / 1000)), 2 * this.cx / this.w, -2 * this.cy / this.h); gl.uniform3f(U.uPan, this.pan[0], this.pan[1], this.pan[2]); gl.uniform3f(U.uT, v.hi, v.mid, v.low);
-    gl.uniform4f(U.uM, this.mouse[0], this.mouse[1], this.mouse[2], 0); gl.uniform4f(U.uR, ...this.ring); gl.uniform4f(U.uQ, ...this.echo); gl.uniform3f(U.uH, this.lit[0], this.lit[1], v.kick); gl.uniform4f(U.uA, v.la, v.lb, v.fx, this.born); gl.uniform4f(U.uB, v.amt, v.sec, v.beat, v.len); gl.uniform4f(U.uE, v.fade, this.morph, v.flash, 1); gl.uniform1f(U.uD, this.D); gl.uniform1f(U.uDpr, this.dpr);
+    gl.uniform4f(U.uM, this.mouse[0], this.mouse[1], this.mouse[2], 0); gl.uniform4f(U.uR, ...this.ring); gl.uniform4f(U.uQ, ...this.echo); gl.uniform3f(U.uH, this.lit[0], this.lit[1], v.kick); gl.uniform3f(U.uF, this.foc[0], this.foc[1], this.foc[2]); gl.uniform4f(U.uA, v.la, v.lb, v.fx, this.born); gl.uniform4f(U.uB, v.amt, v.sec, v.beat, v.len); gl.uniform4f(U.uE, v.fade, this.morph, v.flash, 1); gl.uniform1f(U.uD, this.D); gl.uniform1f(U.uDpr, this.dpr);
     const go = (o, line, t) => { gl.bindBuffer(gl.ARRAY_BUFFER, o.b); this.at.forEach((a, i) => { if (a < 0) return; gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, i < 2 ? 3 : 4, gl.FLOAT, false, 56, [0, 12, 24, 40][i]); }); gl.uniform1f(U.uTime, t); gl.uniform1f(U.uLine, line ? 1 : 0); };
     go(this.L, true, this.time); gl.drawArrays(gl.LINES, 0, this.L.n); go(this.N, true, this.time - this.t0); gl.drawArrays(gl.LINES, this.NP, this.NL * 2); go(this.N, false, this.time - this.t0); gl.drawArrays(gl.POINTS, 0, this.NP); go(this.Dt, false, this.time); gl.drawArrays(gl.POINTS, 0, this.Dt.n);
   }
