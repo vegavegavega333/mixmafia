@@ -4282,7 +4282,7 @@ function xfAutomix(x) {
 }
 function setXfader(v) {
   if (v !== 0.5 && Guard.on && Automix.on && (!Automix.oneShot || Automix.trans)) {
-    if (!Jam.on) xfAutomix(v); v = 0.5;
+    if (!Jam.on) xfAutomix(v); else if (performance.now() - xfMsg > 4000) { xfMsg = performance.now(); toast('In Automix il crossfader resta al centro'); } v = 0.5;
   }
   xfVal = v; $('#xfader').value = v;
   const gA = v <= 0.5 ? 1 : Math.cos((v - 0.5) * Math.PI), gB = v >= 0.5 ? 1 : Math.cos((0.5 - v) * Math.PI);

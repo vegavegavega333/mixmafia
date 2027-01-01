@@ -89,7 +89,7 @@ const DIR = process.argv[2] || '/tmp/sim', sleep = (ms) => new Promise((r) => se
   ok('console staccata: casse sul computer, ricollegata riprende', r.every(Boolean), r);
   r = await E(async () => { LAB = [LAB[0], ['h', 'PRIME 2 3|4 (PRIME 2)'], ['m', 'PRIME 2 1|2 (PRIME 2)']]; CH = {}; await P.find(); await P.route(); return [P.live, SINK, P.el && P.el._s, P.layout]; });
   ok('uscite a coppie: casse su 1-2, cuffia su 3-4', r.join() === 'true,m,h,st', r);
-  r = await E(async () => { await P.choose('off'); Object.assign(P.s, { seen: false, card: '' }); P.tried = false; LAB = [LAB[0], ['p2', 'Altoparlanti (PRIME 2)']]; CH = { p2: 2 }; P.cue.A = P.cue.B = false; hit(0x90, 13); await fin(); const t = document.body.innerText; return [!P.live, P.s.mode === 'con', SINK === 'p2', P.layout === 'st', /Quadrifonico/.test(t)]; });
+  r = await E(async () => { await P.choose('off'); Object.assign(P.s, { seen: false, card: '' }); P.tried = false; LAB = [LAB[0], ['p2', 'Altoparlanti (PRIME 2)']]; CH = { p2: 2 }; P.cue.A = P.cue.B = false; hit(0x90, 13); await fin(); const t = document.body.innerText; return [!P.live, P.s.mode === 'con', SINK === 'p2', P.layout === 'st', /Quadrifonico/.test(t), !P.want]; });
   ok('Windows in stereo: la musica esce lo stesso dalla console, e spiega cosa serve per la cuffia', r.every(Boolean), r);
   r = await E(async () => { const o = [P.fix]; CH = { p2: 4 }; P.tried = performance.now() - 5000; hit(0x90, 13); hit(0x91, 13); await fin(); o.push(P.live, P.cue.A, P.cue.B); return o; });
   ok('sistemato Windows basta ripremere CUE, e due CUE insieme valgono tutti e due', r.every(Boolean), r);
@@ -103,9 +103,12 @@ const DIR = process.argv[2] || '/tmp/sim', sleep = (ms) => new Promise((r) => se
     LAB = L; O.meet(); await zz(1300); o.via = !C(); return o; });
   ok('scelta computer o console, anche se Windows ha la console come predefinita', r.pc.join() === ',off,false,pc' && r.con.join() === 'p2,con,true,con' && r.sys === 'pc' && r.chiede === 'ask' && r.scelto.join() === 'p2,true', r);
   ok('manca la scheda audio: dice del driver, lo fa scaricare e sparisce quando arriva', r.manca.join() === 'no,true,true' && /^https:\/\/cdn\.inmusicbrands\.com\/.*PRIME-2/.test(r.url) && r.via, r);
+  // il cambio d'uscita non riesce: deve dire computer, non console
+  r = await E(async () => { const O = __dj.AudioOut, c = P.n.out.context, real = c.setSinkId; await O.pick('con'); await fin(); const a = O.now(); c.setSinkId = async (id) => { if (id) throw new Error('no'); return real.call(c, id); }; await real.call(c, ''); await P.route(); const b = [P.s.mode, O.now()]; c.setSinkId = real; await P.route(); return [a, ...b, O.now()]; });
+  ok('se la console non accetta la musica, non dice che esce da lì', r.join() === 'con,con,pc,con', r);
   // Automix acceso: il crossfader della console fa partire lo switch, ma solo con la corsa intera
-  r = await E(async () => { const X = __dj.Automix, o = [], real = X.mixNow; let n = 0; X.mixNow = () => { n++; }; const st = [X.on, X.lead, X.plan, X.trans]; M.soft = true; Object.assign(X, { on: true, lead: A, plan: {}, trans: null, oneShot: false }); const x = (v) => S(0xBF, 14, v);
-    x(127); x(126); x(127); o.push(n); x(70); x(100); o.push(n); x(20); x(126); o.push(n); x(127); o.push(n); X.lead = B; x(127); x(125); o.push(n); x(60); x(2); o.push(n, +document.querySelector('#xfader').value); X.mixNow = real; [X.on, X.lead, X.plan, X.trans] = st; return o; });
+  r = await E(async () => { const X = __dj.Automix, o = [], real = X.mixNow; let n = 0; X.mixNow = () => { n++; }; const st = [X.on, X.lead, X.plan, X.trans]; const sf = M.soft; M.soft = true; Object.assign(X, { on: true, lead: A, plan: {}, trans: null, oneShot: false }); const x = (v) => S(0xBF, 14, v);
+    x(127); x(126); x(127); o.push(n); x(70); x(100); o.push(n); x(20); x(126); o.push(n); x(127); o.push(n); X.lead = B; x(127); x(125); o.push(n); x(60); x(2); o.push(n, +document.querySelector('#xfader').value); X.mixNow = real; M.soft = sf; [X.on, X.lead, X.plan, X.trans] = st; return o; });
   ok('crossfader in Automix: tutto verso l\'altro deck fa partire lo switch', r.join() === '0,0,1,1,1,2,0.5', r);
   ok('la segnalazione dice le uscite', await E(() => /Uscita: Altoparlanti \(PRIME 2\)/.test(M.report())));
   ok('nessun errore', !errs.length, errs); await b.close(); console.log(bad.length ? bad.length + ' prove fallite' : 'tutte a posto'); process.exit(bad.length ? 1 : 0);
