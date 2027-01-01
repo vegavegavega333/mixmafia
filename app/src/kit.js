@@ -1,14 +1,14 @@
 // ======================= Suoni: 8 pad da suonare sopra il mix =======================
 // Inserito da build.js dentro app.js. I suoni pronti sono calcolati qui (nessun file, nessuna licenza); quelli del DJ stanno in IndexedDB
 // "meta": '__pads' = i set, '__padsnd:<id>' = il file, così entrano da soli nel backup. Escono nel master: si sentono in cuffia col master e finiscono nella registrazione.
-// Regole di Vega (31/12/2026): colpi subito, riser che finisce sulla frase dopo, stessi 8 suoni sui due lati della console, tasto SLICER.
+// Regole di Vega (31/12/2026): colpi subito, riser che finisce sulla frase dopo, stessi 8 suoni sui due lati della console, tasto SLICER. 1/1/2027: horn, sirena e sparo rifatti sulle misure dei video che ha mandato (non sono ritagli).
 const Kit = (() => {
-  const N = 8, MAX = 60, BIG = 40e6, LONG = 3; // LONG: oltre questi secondi una seconda pressione ferma invece di ripartire
+  const N = 8, MAX = 60, BIG = 40e6, LONG = 3; // LONG: oltre questi secondi, sui file del DJ, una seconda pressione ferma invece di ripartire
   const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const LIB = {
-    horn: ['Horn', '<path d="M3 10v4l11 4V6zM14 9a3 3 0 0 1 0 6M6 15v4h3v-3"/>'], sirena: ['Sirena', '<path d="M6 18v-5a6 6 0 0 1 12 0v5zM4 21h16M12 4V2M4.5 6.500L3 5M19.5 6.500L21 5"/>'],
-    spari: ['Spari', '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>'], rewind: ['Rewind', '<path d="M11 6l-7 6 7 6zM20 6l-7 6 7 6z"/>'],
-    riser: ['Riser', '<path d="M3 20C11 20 17 14 20 4M15 7l5-3 1 6"/>'], impact: ['Impact', '<path d="M12 3v11M7 10l5 5 5-5M4 20h16"/>'], crash: ['Crash', '<path d="M3 9c5-3 13-3 18 0-5 3-13 3-18 0zM12 11v10M8 21h8"/>']
+    horn: ['Horn', '<path d="M3 10v4l11 4V6zM6 15v4h3v-3M17 7l3-2M18 12h3M17 17l3 2"/>'], horn2: ['Horn lungo', '<path d="M3 10v4l11 4V6zM6 15v4h3v-3M14 9a3 3 0 0 1 0 6M17.500 6.500a7 7 0 0 1 0 11"/>'], horn3: ['Horn secco', '<path d="M3 10v4l11 4V6zM6 15v4h3v-3M14 9a3 3 0 0 1 0 6"/>'],
+    sirena: ['Sirena', '<path d="M6 18v-5a6 6 0 0 1 12 0v5zM4 21h16M12 4V2M4.5 6.500L3 5M19.5 6.500L21 5"/>'], riser: ['Riser', '<path d="M3 20C11 20 17 14 20 4M15 7l5-3 1 6"/>'],
+    spari: ['Sparo', '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>'], boom: ['Esplosione', '<path d="M12 2l2.200 5.500L20 5l-2.500 5.500L22 14l-5.500.8L16 21l-4-4-4 4-.5-6.200L2 14l4.500-3.500L4 5l5.800 2.500z"/>']
   };
   const I = { own: svg('<path d="M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4"/>'), add: svg('<path d="M12 5v14M5 12h14"/>'), edit: svg('<path d="M4 20l1-4L16.5 4.500a2 2 0 0 1 3 3L8 19z"/>'), down: svg('<path d="M7 10l5 5 5-5"/>'),
     tab: '<rect x="3" y="4" width="7" height="7" rx="2"/><rect x="14" y="4" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>' };
@@ -23,8 +23,6 @@ const Kit = (() => {
     if (kind === 'lp') { b0 = b2 = (1 - c) / 2 / a0; b1 = (1 - c) / a0; } else if (kind === 'hp') { b0 = b2 = (1 + c) / 2 / a0; b1 = -(1 + c) / a0; } else { b0 = al / a0; b1 = 0; b2 = -b0; } a1 = -2 * c / a0; a2 = (1 - al) / a0;
     return (x) => { const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; return y; };
   }
-  let SAW = null; // dente di sega con 14 armoniche (niente fischi da campionamento), da una tabella: calcolarlo ogni volta fermava lo schermo
-  const saw = (p) => { if (!SAW) { SAW = new Float32Array(4097); for (let i = 0; i < 4097; i++) for (let k = 1; k <= 14; k++) SAW[i] += Math.sin(T2 * k * i / 4096) / k * 0.6; } p = (p - Math.floor(p)) * 4096; const i = p | 0; return SAW[i] + (SAW[i + 1] - SAW[i]) * (p - i); };
   function room(x, sr, wet, sec, seed) { // stanza: quattro ritardi che si richiamano, diversi a destra e a sinistra
     return [0, 1].map((ch) => {
       const o = Float32Array.from(x), D = [0.0297, 0.0371, 0.0411, 0.0437].map((d) => Math.round((d + ch * 0.0013 + seed * 0.0002) * sr)), s = new Float32Array(x.length);
@@ -33,50 +31,64 @@ const Kit = (() => {
       for (let i = 0; i < o.length; i++) o[i] += s[i] * wet * 0.3; return o;
     });
   }
+  // squilli: `B` = quando partono (l'ultimo dura fino a `end`), `f` = nota d'arrivo, `D` e `g` = ogni quanto torna l'eco e quanto ne resta
+  let BRASS = null;
+  function trumpet(sr, sec, B, end, f, D, g, seed, fall = 0.085) {
+    if (!BRASS) { BRASS = new Float32Array(4097); const A = [0.4, 0.9, 0.45, 0.8, 0.5, 0.7, 0.5, 0.65, 0.5, 0.35, 0.3, 0.25, 0.2, 0.17, 0.12, 0.12, 0.1, 0.1, 0.06, 0.05]; for (let i = 0; i < 4097; i++) A.forEach((a, k) => { BRASS[i] += a * Math.sin(T2 * (k + 1) * i / 4096 + k * k * 0.35) * 0.3; }); }
+    const n = Math.round(sec * sr), x = new Float32Array(n), R = rnd(40 + seed), hp = band(sr, 230, 0.7, 'hp'), air = band(sr, 2600, 0.6, 'bp'), top = f * 0.46; let p = 0, p2 = 0, k = 0;
+    for (let i = 0; i < n && i < (end + 0.15) * sr; i++) {
+      const t = i / sr; if (k + 1 < B.length && t >= B[k + 1]) k++; const u = t - B[k], stop = k + 1 < B.length ? B[k + 1] - 0.018 : end, e = Math.min(1, u / 0.012) * (t > stop ? Math.max(0, 1 - (t - stop) / (k + 1 < B.length ? 0.018 : 0.11)) : 1);
+      const F = (f + top * Math.exp(-u / fall)) * (1 + 0.0012 * Math.sin(T2 * 5.3 * t)) / sr; p += F; p2 += F * 1.0035; const a = (p - Math.floor(p)) * 4096 | 0, b = (p2 - Math.floor(p2)) * 4096 | 0;
+      x[i] = hp(Math.tanh((BRASS[a] + BRASS[b] * 0.45 + air(R()) * (0.05 + 0.3 * Math.exp(-u * 30))) * 1.5)) * e;
+    }
+    if (D) { const d = Math.round(D * sr); for (let i = d; i < n; i++) x[i] += x[i - d] * g; const c = Math.round(0.25 * sr); for (let i = n - c; i < n; i++) x[i] *= (n - i) / c; }
+    return room(x, sr, 0.1, 0.45, seed);
+  }
+  // rumore a fasce, ognuna col suo andamento in dB: spari ed esplosioni. `crack` = detriti che schioccano
+  function burst(sr, sec, seed, L, wet, crack) {
+    const n = Math.round(sec * sr), C = [0, 1].map(() => new Float32Array(n)), M = rnd(seed);
+    const mid = new Float32Array(n); for (let i = 0; i < n; i++) mid[i] = M();
+    C.forEach((x, ch) => {
+      const R = rnd(seed * 31 + ch);
+      for (const [lo, hi, ...E] of L) {
+        const a = band(sr, lo, 0.7, 'hp'), b = band(sr, hi, 0.7, 'lp'), w = lo < 100 ? 0.1 : 0.75, full = Math.sqrt(sr / 2 / (hi - lo)) * 1.7; let k = 0, g = 0;
+        for (let i = 0; i < n; i++) { if (!(i & 31)) { const t = i / sr; while (k + 2 < E.length && t >= E[k + 1][0]) k++; const [t0, d0] = E[k], [t1, d1] = E[k + 1]; g = Math.pow(10, (d0 + (d1 - d0) * Math.min(1, (t - t0) / (t1 - t0))) / 20) * full; } x[i] += b(a(mid[i] * (1 - w) + R() * w)) * g; }
+      }
+      if (crack) { const r = rnd(seed + 5 + ch); for (let c = 0; c < 46; c++) { const at = Math.round((0.12 + (r() + 1) * 0.55) * sr), f = 2200 + (r() + 1) * 3600, l = Math.round(0.03 * sr), v = crack * 0.16 * (1 + r()); for (let i = 0; i < l && at + i < n; i++) x[at + i] += Math.sin(T2 * f * i / sr) * Math.exp(-i / l * 5) * v; } }
+      for (let i = 0; i < n; i++) x[i] = Math.tanh(x[i] * 1.6);
+    });
+    const A = room(C[0], sr, wet, 1.1, 3), B = room(C[1], sr, wet, 1.1, 4); return [A[0], B[1]];
+  }
   const make = {
-    // tre squilli corti e uno lungo, la tromba da dancehall
-    horn(sr) {
-      const n = Math.round(2.1 * sr), x = new Float32Array(n), lp = band(sr, 3800, 0.8, 'lp'), hp = band(sr, 260, 0.7, 'hp'), B = [[0, 0.1], [0.145, 0.1], [0.29, 0.1], [0.435, 0.95]], F = [466, 587, 349]; const ph = [0, 0.3, 0.6, 0.1, 0.5, 0.8];
-      for (let i = 0; i < n; i++) {
-        const t = i / sr, b = B.find(([a, l]) => t >= a && t < a + l + 0.05); let v = 0;
-        if (b) { const u = t - b[0], e = Math.min(1, u / 0.008) * (u > b[1] ? Math.max(0, 1 - (u - b[1]) / 0.05) : 1), bend = (1 - 0.09 * Math.exp(-u * 60)) * (u > b[1] - 0.06 ? 1 - 0.5 * (u - b[1] + 0.06) : 1); F.forEach((f, k) => { for (const z of [0, 1]) { ph[k * 2 + z] += f * bend * (z ? 1.006 : 0.997) / sr; v += saw(ph[k * 2 + z]) * (k ? 0.7 : 1); } }); v = Math.tanh(v * 1.5) * e; }
-        x[i] = hp(lp(v));
-      }
-      return room(x, sr, 0.35, 0.9, 1);
-    },
+    // la tromba da dancehall: ogni squillo parte alto e cade in un attimo sulla sua nota
+    horn: (sr) => trumpet(sr, 4.4, [0, 0.29, 0.46, 0.63, 0.8, 0.97], 1.95, 302, 0.34, 0.48, 1),
+    horn2: (sr) => trumpet(sr, 4.7, [0], 1.8, 297, 0.44, 0.66, 6, 0.045),
+    horn3: (sr) => trumpet(sr, 2.6, [0, 0.28, 0.45, 0.62, 0.8, 0.97], 2.34, 302, 0, 0, 1),
+    // sale di colpo e resta lì, poi torna due volte più lontana
     sirena(sr) {
-      const n = Math.round(3 * sr), x = new Float32Array(n), lp = band(sr, 3200, 0.9, 'lp'), D = Math.round(0.28 * sr); let p = 0;
-      for (let i = 0; i < n; i++) { const t = i / sr, e = t < 1.7 ? Math.min(1, t / 0.01) : Math.max(0, 1 - (t - 1.7) / 0.06), l = (t * 3.4) % 1; p += (540 + 620 * (l < 0.75 ? l / 0.75 : (1 - l) / 0.25)) / sr; x[i] = lp(Math.tanh(Math.sin(T2 * p) * 2.6) * 0.8 + saw(p) * 0.25) * e; }
-      for (let i = D; i < n; i++) x[i] += x[i - D] * 0.42;
-      return room(x, sr, 0.25, 1, 2);
+      const n = Math.round(2.9 * sr), x = new Float32Array(n), A = [1, 0.62, 0.46, 0.32, 0.12], E = [0.25, 0.93]; let p = 0, q = 0;
+      for (let i = 0; i < 0.86 * sr; i++) { const t = i / sr, e = Math.min(1, t / 0.02) * (t > 0.76 ? Math.max(0, 1 - (t - 0.76) / 0.09) : 1); p += (1562 - 660 * Math.exp(-t / 0.115)) / sr; q += 790 / sr; let v = 0; for (let k = 0; k < 5; k++) v += A[k] * Math.sin(T2 * p * (k + 1)); x[i] = (v + Math.sin(T2 * q) * 0.22 + Math.sin(T2 * p * 0.5) * 0.3 * Math.exp(-t * 9)) * e; }
+      const o = Float32Array.from(x); E.forEach((d, k) => { const D = Math.round(d * sr), g = [0.14, 0.36][k]; for (let i = D; i < n; i++) o[i] += (k ? o : x)[i - D] * g; });
+      for (let i = Math.round(2.66 * sr); i < n; i++) o[i] *= Math.max(0, 1 - (i / sr - 2.66) / 0.1); return room(o, sr, 0.16, 0.8, 2);
     },
-    // raffica di quattro: schiocco, corpo e coda
+    // lo scatto dell'arma, un vuoto, il colpo, poi l'eco tra i palazzi
     spari(sr) {
-      const n = Math.round(2 * sr), x = new Float32Array(n), R = rnd(77);
-      [0, 0.125, 0.25, 0.5].forEach((a, k) => {
-        const lp = band(sr, 5200 - k * 250, 0.7, 'lp'), tail = band(sr, 850, 0.6, 'lp'), hp = band(sr, 1800, 0.7, 'hp'), o = Math.round(a * sr); let p = 0;
-        for (let i = 0; i + o < n; i++) { const t = i / sr, r = R(); p += (48 + 150 * Math.exp(-t * 38)) / sr; x[i + o] += Math.tanh((lp(r) * Math.exp(-t * 34) * 2.6 + hp(r) * Math.exp(-t * 190) * 2.2 + Math.sin(T2 * p) * Math.exp(-t * 17) * 1.5 + tail(r) * Math.exp(-t * 6.5) * 0.7) * 1.4) * 0.8; }
-      });
-      return room(x, sr, 0.5, 1.3, 3);
+      return burst(sr, 1.9, 77, [ // [da Hz, a Hz, [secondi, dB]...]
+        [30, 110, [0, -60], [0.035, -30], [0.045, -8], [0.07, -12], [0.16, -18], [0.3, -36], [0.6, -46], [1.9, -75]],
+        [110, 420, [0, -60], [0.02, -32], [0.045, -30], [0.065, -6], [0.17, -7], [0.25, -22], [0.4, -29], [0.55, -33], [0.64, -24], [0.9, -35], [1.9, -72]],
+        [420, 1600, [0, -60], [0.02, -32], [0.045, -42], [0.065, -18], [0.18, -20], [0.3, -25], [0.55, -31], [0.66, -24], [0.9, -35], [1.9, -72]],
+        [1600, 6000, [0, -60], [0.012, -28], [0.022, -27], [0.045, -46], [0.065, -19], [0.1, -14], [0.2, -18], [0.3, -28], [0.55, -38], [0.68, -33], [0.9, -48], [1.9, -85]],
+        [6000, 15000, [0, -60], [0.015, -30], [0.045, -50], [0.065, -24], [0.1, -19], [0.2, -23], [0.3, -36], [0.5, -52], [0.9, -75], [1.9, -90]]
+      ], 0.14, 0);
     },
-    // il disco tirato indietro: un pezzetto di musica che corre e poi si ferma
-    rewind(sr) {
-      const n = Math.round(1.7 * sr), x = new Float32Array(n), R = rnd(5), bp = band(sr, 2600, 0.8, 'bp'), lp = band(sr, 7000, 0.7, 'lp'); let q = 0;
-      for (let i = 0; i < n; i++) {
-        const t = i / sr, v = t < 0.16 ? 1 + 5.5 * t / 0.16 : 6.5 * Math.pow(Math.max(0, 1 - (t - 0.16) / 1.4), 1.7), e = Math.min(1, t / 0.006) * Math.min(1, v * 1.6); q += v / sr;
-        const beat = (q * 2.2) % 1, kick = Math.sin(T2 * 60 * q) * Math.exp(-(1 - beat) * 7), hat = Math.exp(-((1 - (q * 4.4) % 1)) * 12); // al contrario i colpi crescono e poi si tagliano
-        x[i] = lp(Math.tanh((saw(q * 196) + saw(q * 246.9) + saw(q * 293.7)) * (0.22 + 0.3 * beat) + kick * 1.1 + bp(R()) * (hat * 1.6 + 0.35 * v / 6.5))) * e;
-      }
-      return room(x, sr, 0.12, 0.5, 4);
-    },
-    impact(sr) {
-      const n = Math.round(3 * sr), x = new Float32Array(n), R = rnd(12), lp = band(sr, 1400, 0.6, 'lp'), lo = band(sr, 240, 0.7, 'lp'); let p = 0;
-      for (let i = 0; i < n; i++) { const t = i / sr, r = R(), out = Math.min(1, (3 - t) / 0.4); p += (33 + 95 * Math.exp(-t * 9)) / sr; x[i] = Math.tanh(Math.sin(T2 * p) * Math.exp(-t * 1.7) * 1.7 + lp(r) * Math.exp(-t * 11) * 2.4 + lo(r) * Math.exp(-t * 2.6) * 1.8) * out; }
-      return room(x, sr, 0.45, 2.2, 5);
-    },
-    crash(sr) {
-      const n = Math.round(2.8 * sr), F = [3170, 4210, 5390, 6530, 7610, 8890];
-      return [0, 1].map((ch) => { const x = new Float32Array(n), R = rnd(31 + ch), hp = band(sr, 3600, 0.7, 'hp'), bp = band(sr, 7800, 0.7, 'bp'); for (let i = 0; i < n; i++) { const t = i / sr, r = R(); let m = 0; F.forEach((f, k) => { m += Math.sin(T2 * f * t * (1 + ch * 0.0007) + 3 * Math.sin(T2 * f * 0.414 * t + k)); }); x[i] = (hp(r) * 0.8 + bp(r) * 0.7 + m * 0.07) * (Math.exp(-t * 1.9) * 0.75 + Math.exp(-t * 16) * 0.6) * Math.min(1, t / 0.001) * Math.min(1, (2.8 - t) / 0.3); } return x; });
+    // uno schianto pieno, i detriti, e sotto un tuono che resta
+    boom(sr) {
+      return burst(sr, 3.2, 12, [
+        [26, 75, [0, -40], [0.02, -18], [0.1, -12], [0.2, -5], [0.9, -9], [2.2, -8], [2.7, -16], [3.2, -60]],
+        [75, 420, [0, -40], [0.008, -12], [0.2, -14], [0.5, -20], [0.9, -24], [1.4, -28], [2.4, -36], [3.2, -70]],
+        [420, 2800, [0, -40], [0.005, -8], [0.05, -13], [0.2, -16], [0.45, -24], [0.62, -18], [0.9, -27], [1.4, -36], [2.4, -48], [3.2, -75]],
+        [2800, 15000, [0, -40], [0.004, -6], [0.1, -9], [0.3, -12], [0.43, -20], [0.56, -12], [0.72, -17], [1, -28], [1.4, -46], [2.4, -60], [3.2, -85]]
+      ], 0.2, 0.5);
     }
   };
   // stesso volume all'orecchio: conta il decimo di secondo più forte, e nessun picco oltre 0,9
@@ -87,12 +99,16 @@ const Kit = (() => {
 
   // ---------- set e file ----------
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36), txt = (s, n) => String(s == null ? '' : s).slice(0, n);
+  const OLD = { rewind: 'horn3', impact: 'boom', crash: 'boom' };
   const start = () => ({ v: 1, cur: 'base', vol: 0.9, sets: [{ id: 'base', name: 'Il mio set', pads: [...Object.keys(LIB).map((s) => ({ s, name: LIB[s][0], mode: 'one', vol: 1 })), null] }] });
   // quello che c'è su disco o in un backup può essere di chiunque: si tiene solo ciò che ha la forma giusta
   function valid(v) {
     if (!v || !Array.isArray(v.sets)) return start(); const n01 = (x, d) => (Number.isFinite(x) ? clamp(x, 0, 1) : d);
+    // i primi suoni pronti (1/1/2027) non piacevano a Vega: chi non li ha spostati trova il set nuovo, negli altri set si passa al più vicino
+    const v0 = v.sets.find((x) => x && x.id === 'base' && Array.isArray(x.pads)); if (v0 && v0.pads.map((p) => (p ? p.s : '')).join() === 'horn,sirena,spari,rewind,riser,impact,crash,') v = { ...v, sets: v.sets.map((x) => (x === v0 ? { ...x, pads: start().sets[0].pads } : x)) };
+    const old = (p) => (p && Object.hasOwn(OLD, p.s) ? { ...p, s: OLD[p.s], name: LIB[OLD[p.s]][0] } : p);
     const pad = (p) => (p && typeof p.s === 'string' && (Object.hasOwn(LIB, p.s) || /^u:[a-z0-9]{6,30}$/.test(p.s)) ? { s: p.s, name: txt(p.name, 24) || (LIB[p.s] || ['Suono'])[0], mode: MODES.some((m) => m[0] === p.mode) ? p.mode : 'one', vol: n01(p.vol, 1) } : null);
-    const sets = v.sets.filter((s) => s && /^[a-z0-9]{3,30}$/.test(s.id) && Array.isArray(s.pads)).slice(0, 60).map((s) => ({ id: s.id, name: txt(s.name, 30) || 'Set', pads: Array.from({ length: N }, (_, i) => pad(s.pads[i])) }));
+    const sets = v.sets.filter((s) => s && /^[a-z0-9]{3,30}$/.test(s.id) && Array.isArray(s.pads)).slice(0, 60).map((s) => ({ id: s.id, name: txt(s.name, 30) || 'Set', pads: Array.from({ length: N }, (_, i) => pad(old(s.pads[i]))) }));
     if (!sets.length) return start(); return { v: 1, cur: sets.some((s) => s.id === v.cur) ? v.cur : sets[0].id, vol: n01(v.vol, 0.9), sets };
   }
   const merge = (a, b) => ({ ...a, sets: [...a.sets, ...b.sets.filter((s) => !a.sets.some((x) => x.id === s.id))] }); // a comanda, di b restano i set in più
@@ -107,7 +123,7 @@ const Kit = (() => {
     if (s === 'riser') return null; if (buf.has(s)) return buf.get(s); if (wait.has(s)) return wait.get(s);
     const job = (async () => {
       const c = audio(); let b;
-      if (LIB[s]) { const C = level(make[s](c.sampleRate), c.sampleRate, s === 'impact' ? 0.38 : 0.26); b = c.createBuffer(2, C[0].length, c.sampleRate); C.forEach((x, i) => b.copyToChannel(x, i)); }
+      if (LIB[s]) { const C = level(make[s](c.sampleRate), c.sampleRate, s === 'boom' || s === 'spari' ? 0.34 : 0.26); b = c.createBuffer(2, C[0].length, c.sampleRate); C.forEach((x, i) => b.copyToChannel(x, i)); }
       else { const r = await DB.get('meta', '__padsnd:' + s.slice(2)); if (!r || !(r.d instanceof Uint8Array)) throw new Error('file mancante'); b = await c.decodeAudioData(await playable(r.d.slice().buffer)); }
       buf.set(s, b); return b;
     })(); wait.set(s, job); try { return await job; } finally { wait.delete(s); }
@@ -160,7 +176,7 @@ const Kit = (() => {
   async function hit(i, on = true, off = false) {
     const p = P(i); if (!p) return; const mode = p.s === 'riser' ? 'one' : p.mode, w = live[i];
     if (!on) { if (mode === 'hold') { asked[i]++; stop(i, 0.03); } return; } const ask = ++asked[i];
-    resumeAudio(); if (off) return stop(i, 0.06); if (w && (w.loop || w.sec > LONG || p.s === 'riser') && mode !== 'hold') return stop(i, 0.08);
+    resumeAudio(); if (off) return stop(i, 0.06); if (w && (w.loop || (w.sec > LONG && !Object.hasOwn(LIB, p.s)) || p.s === 'riser') && mode !== 'hold') return stop(i, 0.08);
     if (p.s === 'riser') return riser(i, p);
     let b = buf.get(p.s); if (!b) { try { b = await get(p.s); } catch (e) { return toast(`Non riesco ad aprire «${p.name}»: ricaricalo sul pad`); } if (ask !== asked[i] || P(i) !== p) return; } // intanto è stato rilasciato o ripremuto
     stop(i, 0.006); if (mode === 'loop') return loop(i, p, b);
