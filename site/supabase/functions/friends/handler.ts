@@ -1,7 +1,7 @@
 // @ts-nocheck  (logica condivisa con le prove Node, tipi lasciati larghi)
 // POST .../functions/v1/friends — sezione Amici. Serve sempre il token dispositivo "mmd_..." di un account collegato.
 //  {action:"sync"}                         il mio nome e numero, amici, richieste ricevute e mandate
-//  {action:"ask", handle:"Vega#4821"}      chiede l'amicizia (o l'accetta, se l'altro l'aveva già chiesta)
+//  {action:"ask", handle:"Vega#4821", note?}  chiede l'amicizia (o l'accetta, se l'altro l'aveva già chiesta). note: due parole, solo a chi è sulla stessa Wi-Fi
 //  {action:"reply", no, yes}               risponde a una richiesta ricevuta
 //  {action:"drop", no}                     toglie un amico (con la chat) o ritira una richiesta
 //  {action:"chat", no, before?}            40 messaggi, dal più vecchio al più nuovo
@@ -10,16 +10,18 @@
 //  {action:"read", no, id}                 letto fino a qui
 //  {action:"styles", no}                   gli "Automix by…" che mi ha mandato
 //  {action:"faces", nos:[...]}             foto
+//  {action:"near", on}                     ci sono (o non ci sono più): chi altro è adesso sulla mia stessa Wi-Fi. Chi si nasconde non vede e non è visto
+//  {action:"ring", no, ev, code?, lib?}    invito a suonare tra DJ vicini che non sono amici, e la risposta (ev: play | playx | playok | playno)
 // Gli altri si indicano sempre con il loro numero: l'id interno dell'account non esce mai. Ogni azione riguarda solo coppie in cui c'è chi chiede.
 export function makeHandler(deps: any) {
-const { db, userFromDevice, poke } = deps;
+const { db, userFromDevice, poke, netOf } = deps;
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, apikey, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Max-Age': '7200' };
 const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...CORS } });
 const no = (error: string, status = 400) => json({ error }, status);
-const MAX_BODY = 40_000, PAGE = 40, MAX_FRIENDS = 80, MAX_WAITING = 20, MAX_STYLE = 14_000;
+const MAX_BODY = 40_000, PAGE = 40, MAX_FRIENDS = 80, MAX_WAITING = 20, MAX_STYLE = 14_000, MAX_NEAR = 40, AWAY = 7 * 60e3;
 
 // freno per chi insiste, in memoria: quante volte al minuto la stessa persona può fare la stessa cosa
-const PER_MIN = { sync: 60, ask: 10, reply: 40, drop: 30, chat: 120, send: 60, unsend: 40, read: 120, styles: 60, faces: 60 }, hits = new Map();
+const PER_MIN = { sync: 60, ask: 10, reply: 40, drop: 30, chat: 120, send: 60, unsend: 40, read: 120, styles: 60, faces: 60, near: 40, ring: 12 }, hits = new Map();
 function tooFast(k: string, max: number) {
   const now = Date.now(); if (hits.size > 5000) for (const [x, v] of hits) if (now - v.t > 60e3) hits.delete(x);
   let v = hits.get(k); if (!v || now - v.t > 60e3) hits.set(k, v = { n: 0, t: now }); return ++v.n > max;
@@ -43,6 +45,15 @@ const byNo = async (n: unknown) => (Number.isInteger(n) && n > 0 && n < 1e9 ? mu
 const pairOf = async (x: string, y: string) => must(await db.from('mm_friends').select('*').in('a', [x, y]).in('b', [x, y]).maybeSingle());
 // l'amico con quel numero, solo se siamo davvero amici
 async function friend(me: string, n: unknown) { const p = await byNo(n), r = p && await pairOf(me, p.id); return r && r.state === 'ok' ? { p, r } : null; }
+// vicini: visti da poco sulla stessa rete
+const fresh = () => new Date(Date.now() - AWAY).toISOString();
+const spot = async (id: string) => must(await db.from('mm_near').select('net').eq('user_id', id).gt('seen', fresh()).maybeSingle())?.net;
+async function around(x: string, y: string) { const n = await spot(x); return !!n && n === await spot(y); }
+// le parole mandate con la richiesta diventano un messaggio normale della chat
+async function say(r: any, by: string, note: string) {
+  const { data: m, error } = await db.from('mm_friend_msgs').insert({ pair: r.id, by, kind: 'text', body: { text: note }, cid: 'note-' + by.slice(0, 8) }).select('*').single();
+  if (error) { if (error.code !== '23505') throw error; return; } must(await db.from('mm_friends').update({ last: brief(m), last_id: m.id }).eq('id', r.id).lt('last_id', m.id));
+}
 const show = (m: any, me: string) => ({ id: m.id, me: m.by === me, kind: m.kind, body: m.body, at: Date.parse(m.created_at), cid: m.by === me ? m.cid : undefined });
 // ciò che si vede nell'elenco: poche parole, mai tutto il messaggio
 const brief = (m: any) => ({ by: m.by, kind: m.kind, at: m.created_at, text: m.kind === 'text' ? m.body.text.replace(/\s+/g, ' ').slice(0, 80) : m.kind === 'track' ? m.body.title.slice(0, 80) : '' });
@@ -68,8 +79,8 @@ const acts = {
     for (const r of rows) {
       const p = who.get(other(r)); if (!p) continue; const v = { no: p.friend_no, name: nameOf(p) }, mine = r.a === me;
       if (r.state === 'ok') { const l = r.last; out.friends.push({ ...v, face: p.avatar_h || '', room: r.room, host: mine, since: Date.parse(r.updated_at), fresh: !!l && l.by !== me && r.last_id > (mine ? r.read_a : r.read_b), last: l ? { me: l.by === me, kind: l.kind, text: l.text, at: Date.parse(l.at) } : null }); }
-      else if (mine) { if (!r.hid) out.sent.push(v); }          // rifiutata o no, chi ha chiesto vede "in attesa"
-      else if (r.state === 'ask') out.asks.push({ ...v, face: p.avatar_h || '', at: Date.parse(r.created_at) });
+      else if (mine) { if (!r.hid) out.sent.push({ ...v, note: !!r.note }); }          // rifiutata o no, chi ha chiesto vede "in attesa"
+      else if (r.state === 'ask') out.asks.push({ ...v, face: p.avatar_h || '', note: r.note || '', at: Date.parse(r.created_at) });
     }
     return json(out);
   },
@@ -77,19 +88,20 @@ const acts = {
     const m = /^(.{1,60})#\s*(\d{4,8})$/.exec(clean(b.handle, 80)); if (!m) return no('Scrivi nome e numero, così: Nome#1234');
     const p = await byNo(+m[2]); if (!p || same(nameOf(p)) !== same(m[1])) return no('Nessuno con questo nome e numero', 404);
     if (p.id === me) return no('Questo sei tu');
+    const note = clean(b.note, 200); if (note && !await around(me, p.id)) return no(`${nameOf(p)} non è più su questa Wi-Fi`, 409);
     const done = (state) => { poke(p.inbox); return json({ ok: true, state, name: nameOf(p), no: p.friend_no }); };
     for (let i = 0; i < 2; i++) {
       const r = await pairOf(me, p.id), set = async (o) => must(await db.from('mm_friends').update({ ...o, updated_at: new Date().toISOString() }).eq('id', r.id));
       if (r) {
         if (r.state === 'ok') return json({ ok: true, state: 'ok', name: nameOf(p), no: p.friend_no });
-        if (r.a === me) { if (r.hid) await set({ hid: false }); return json({ ok: true, state: 'ask', name: nameOf(p), no: p.friend_no }); }   // già chiesta: nessun secondo avviso
-        if (r.state === 'no' && r.hid) { await set({ a: me, b: p.id, state: 'ask', hid: false }); return done('ask'); }                          // io l'avevo rifiutata, lui l'aveva ritirata: riparto da me
+        if (r.a === me) { if (note && !r.note) { await set({ note, hid: false }); if (r.state === 'ask') poke(p.inbox); } else if (r.hid) await set({ hid: false }); return json({ ok: true, state: 'ask', name: nameOf(p), no: p.friend_no }); }   // già chiesta: nessun secondo avviso
+        if (r.state === 'no' && r.hid) { await set({ a: me, b: p.id, state: 'ask', hid: false, note: note || null }); return done('ask'); }                          // io l'avevo rifiutata, lui l'aveva ritirata: riparto da me
         if (await full(me, p.id)) return no('Uno dei due ha già troppi amici', 409);
-        await set({ state: 'ok', hid: false }); return done('ok');
+        await set({ state: 'ok', hid: false, note: null }); if (r.note) await say(r, p.id, r.note); if (note) await say(r, me, note); return done('ok');
       }
       const wait = must(await db.from('mm_friends').select('id').eq('a', me).in('state', ['ask', 'no'])) || [];
       if (wait.length >= MAX_WAITING) return no('Hai già tante richieste in attesa: ritirane qualcuna', 429);
-      const { error } = await db.from('mm_friends').insert({ a: me, b: p.id });
+      const { error } = await db.from('mm_friends').insert({ a: me, b: p.id, ...(note ? { note } : {}) });
       if (!error) return done('ask'); if (error.code !== '23505') throw error;   // chiesta da tutti e due nello stesso istante: si rilegge
     }
     return no('Riprova', 409);
@@ -97,7 +109,8 @@ const acts = {
   async reply(me, b) {
     const p = await byNo(b.no), r = p && await pairOf(me, p.id); if (!r || r.state !== 'ask' || r.b !== me) return no('Questa richiesta non c\'è più', 404);
     if (b.yes && await full(me, p.id)) return no('Uno dei due ha già troppi amici', 409);
-    must(await db.from('mm_friends').update({ state: b.yes ? 'ok' : 'no', updated_at: new Date().toISOString() }).eq('id', r.id).eq('state', 'ask'));
+    must(await db.from('mm_friends').update({ state: b.yes ? 'ok' : 'no', updated_at: new Date().toISOString(), ...(b.yes && r.note ? { note: null } : {}) }).eq('id', r.id).eq('state', 'ask'));
+    if (b.yes && r.note) await say(r, r.a, r.note);
     if (b.yes) poke(p.inbox); return json({ ok: true });   // il rifiuto non si comunica
   },
   async drop(me, b) {
@@ -136,6 +149,24 @@ const acts = {
     const l = must(await db.from('mm_friend_msgs').select('*').eq('pair', f.r.id).eq('by', f.p.id).eq('kind', 'style').order('id', { ascending: false }).limit(12)) || [];
     return json({ styles: l.map((m) => show(m, me)) });
   },
+  async near(me, b, req) {
+    const was = must(await db.from('mm_near').select('*').eq('user_id', me).maybeSingle()), net = b.on ? await netOf(req) : '', live = was && was.seen > fresh();
+    const at = async (n) => (must(await db.from('mm_near').select('user_id').eq('net', n).gt('seen', fresh()).order('seen', { ascending: false }).limit(MAX_NEAR + 1)) || []).map((r) => r.user_id).filter((id) => id !== me).slice(0, MAX_NEAR);
+    const who = async (ids, c) => (ids.length ? must(await db.from('mm_profiles').select(c).in('id', ids)) || [] : []), wake = async (ids) => poke((await who(ids, 'id,inbox')).map((p) => p.inbox), 'near');
+    if (net) must(await db.from('mm_near').upsert({ user_id: me, net, seen: new Date().toISOString() })); else if (was) must(await db.from('mm_near').delete().eq('user_id', me));
+    if (live && was.net !== net) await wake(await at(was.net));   // a chi lascio
+    if (!net) return json({ near: [] });
+    const ids = await at(net); if (!live || was.net !== net) await wake(ids);   // a chi trovo
+    return json({ near: (await who(ids, 'id,dj_name,friend_no')).map((p) => ({ no: p.friend_no, name: nameOf(p) })) });
+  },
+  async ring(me, b) {
+    const p = await byNo(b.no), ev = ['play', 'playx', 'playok', 'playno'].includes(b.ev) ? b.ev : ''; if (!p || p.id === me || !ev) return no('Invito non valido');
+    if (ev === 'play' && !/^[A-Z0-9]{12}$/.test(b.code)) return no('Invito non valido');
+    if (!await around(me, p.id)) return no(`${nameOf(p)} non è più su questa Wi-Fi`, 409);
+    const r = await pairOf(me, p.id); if (ev === 'play' && r && r.state === 'no' && r.b === p.id) return json({ ok: true });   // ha rifiutato la mia amicizia: l'invito non gli arriva, e non si dice
+    const P = await profile(me); poke(p.inbox, 'near-' + ev, { no: P.friend_no, name: nameOf(P), ...(ev === 'play' ? { code: b.code, lib: !!b.lib } : ev === 'playno' ? { why: b.why === 'busy' ? 'busy' : '' } : {}) });
+    return json({ ok: true });
+  },
   async faces(me, b) {
     const want = (Array.isArray(b.nos) ? b.nos : []).filter((n) => Number.isInteger(n)).slice(0, 12); if (!want.length) return json({ faces: [] });
     const L = must(await db.from('mm_profiles').select('id,friend_no,avatar,avatar_h').in('friend_no', want)) || [], rows = must(await db.from('mm_friends').select('a,b,state').or(`a.eq.${me},b.eq.${me}`)) || [];
@@ -165,7 +196,7 @@ return async (req: Request) => {
     const act = typeof b.action === 'string' && Object.hasOwn(acts, b.action) ? acts[b.action] : null; if (!act) return no('Azione non valida');
     const u = await userFromDevice(req); if (!u) return no('Collega prima MixMafia al tuo account', 401);
     if (tooFast(b.action + '|' + u.id, PER_MIN[b.action])) return no('Un attimo: troppe richieste insieme', 429);
-    return await act(u.id, b);
+    return await act(u.id, b, req);
   } catch (e) { console.error(e); return no('Errore del server', 500); }
 };
 }

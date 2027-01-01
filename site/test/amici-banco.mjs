@@ -29,11 +29,11 @@ await import('../supabase/functions/api/index.ts'); const api = serve; await imp
 const net = globalThis.fetch; globalThis.fetch = (u, o) => (String(u).startsWith('https://db.test/realtime/') ? net(`http://${HOST}:${RT}/broadcast`, { method: 'POST', body: o.body }) : net(u, o));   // gli avvisi veri del server arrivano al Realtime finto
 
 export const rt = spawn(process.execPath, [new URL('../../app/test/fake_rt.mjs', import.meta.url).pathname, String(RT)], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, HOST } }); await new Promise((r) => rt.stdout.once('data', r)); process.on('exit', () => rt.kill());
-let html; export const asked = [], S = { off: false, fails: 0 };
+let html; export const asked = [], S = { off: false, fails: 0, ip: {} };   // ip: da quale indirizzo si vede arrivare ogni account (numero -> IP)
 export const srv = http.createServer(async (q, r) => {
   const u = q.url.split('?')[0]; if (u.endsWith('.js')) { r.writeHead(404); return r.end(); } if (!/^\/(api\/|friends)/.test(u)) { r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return r.end(html); }
   if (S.off) return q.destroy(); const c = []; for await (const x of q) c.push(x); const body = Buffer.concat(c); if (u === '/friends') asked.push(body.toString());
-  const a = await (u === '/friends' ? friends : api)(new Request('https://db.test/functions/v1' + q.url, { method: q.method, headers: q.headers, ...(q.method === 'POST' ? { body } : {}) })); r.writeHead(a.status, Object.fromEntries(a.headers)); r.end(Buffer.from(await a.arrayBuffer()));
+  const a = await (u === '/friends' ? friends : api)(new Request('https://db.test/functions/v1' + q.url, { method: q.method, headers: { ...q.headers, ...(S.ip[(q.headers.authorization || '').split('_')[1]] ? { 'cf-connecting-ip': S.ip[q.headers.authorization.split('_')[1]] } : {}) }, ...(q.method === 'POST' ? { body } : {}) })); r.writeHead(a.status, Object.fromEntries(a.headers)); r.end(Buffer.from(await a.arrayBuffer()));
 });
 const { protect } = createRequire(import.meta.url)('../../app/csp.js'), BASE = await porta(srv, HOST), src = fs.readFileSync(path.resolve(process.argv[2] || new URL('../../app/dist/index.html', import.meta.url).pathname), 'utf8');
 const app = src.replace(/const API = "[^"]*";/, () => `const API = "${BASE}/api";`).replace(/const PUB = \{[\s\S]*?\};/, () => `const PUB = ${JSON.stringify(keys.jwk)};`);
