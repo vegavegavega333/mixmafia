@@ -21,7 +21,8 @@ const LabUI = {
   let S = { ...Lab.fit(q || Lab.now || READY[0]) }, past = [], open = null, real = false, dead = false;
   const onDecks = () => { const { A, B: D } = decks; return !!(A.buffer && A.a && D.buffer && D.a && A.track && D.track && !A.remote && !D.remote); };
   // dove si ascolta: in cuffia se c'è, nelle casse solo se non sta suonando niente. null = adesso no
-  const out = () => (Phones.live ? Phones.n.cue : Automix.on || decks.A.playing || decks.B.playing || Jam.on ? null : master);
+  // in pausa (Hold) il motore dei deck è fermo e deve restarlo: l'ascolto va da solo sulle casse del computer (solo)
+  let solo = null, C = null; const loud = () => !Hold.on && (decks.A.playing || decks.B.playing), out = () => (Jam.on && !Phones.live ? null : Hold.on ? (solo || (solo = new AudioContext())).destination : Phones.live ? Phones.n.cue : loud() || Automix.trans ? null : master);
 
   // ---------- testi ----------
   const beat = (t) => { const x = Math.round(t * S.len); return x <= 0 ? 'Subito' : x >= S.len ? 'Sul drop' : x === S.len / 2 ? 'A metà' : 'Beat ' + (x + 1); };
@@ -39,7 +40,10 @@ const LabUI = {
   $('#lab-labels').innerHTML = KEYS.map((k) => `<button class="lab-lb" data-k="${k}" aria-haspopup="true" aria-expanded="false"><span></span><b></b></button>`).join('');
   $('#lab-hands').innerHTML = KEYS.map((k) => `<div class="lab-hd" data-k="${k}"></div>`).join(''); $('#lab-lines').innerHTML = KEYS.map((k) => `<line data-k="${k}"/>`).join('');
   $('#lab-len').innerHTML = [8, 16, 32].map((n) => `<button data-n="${n}">${n}${n === 16 ? ' beat' : ''}</button>`).join(''); $('#lab-src').innerHTML = '<button data-f="">Brani di prova</button><button data-f="1">I tuoi deck</button>';
-  const ok = LabOrg.init($('#lab-cv')); if (!ok) $('#lab-say span').textContent = 'Questo browser non mostra il 3D, ma comandi e suono funzionano.';
+  // la sinapsi di solito è già pronta (LabOrg.warm). Se no i comandi si vedono subito e lei arriva appena la scheda video ha finito, senza fermare niente
+  let ok = false; const got = LabOrg.take($('#lab-cv')); if (got.ok) ok = true;
+  const flat = () => { LabOrg.born = 1; $('#lab-say span').textContent = 'Questo browser non mostra il 3D, ma comandi e suono funzionano.'; };
+  const later = () => { if (dead) return; if (!LabOrg.gl && !LabOrg.start(got.cv)) return flat(); const go = () => { if (dead) return; if (!LabOrg.done()) return void setTimeout(go, 16); LabOrg.finish(); ok = true; shaped = ''; size(); paint(); }; go(); };
   const H = Object.fromEntries($$('.lab-hd').map((e) => [e.dataset.k, e])), LB = Object.fromEntries($$('.lab-lb').map((e) => [e.dataset.k, e])), LN = Object.fromEntries($$('#lab-lines line').map((e) => [e.dataset.k, e]));
   // le icone: la stessa forma del nucleo, in piccolo. Quella scelta e quella sotto il mouse girano
   const icon = (b, a) => { const c = b._c || (b._c = b.querySelector('canvas').getContext('2d')), F = LabOrg.F, id = b.dataset.m, q = LabOrg.seed, co = Math.cos(a), si = Math.sin(a); c.clearRect(0, 0, 52, 52); c.fillStyle = '#cdbfff'; for (let i = 0; i < 230; i++) { const p = F[id](i, q[i * 4], q[i * 4 + 1], q[i * 4 + 2], 1), x = p[0] * co + p[2] * si; c.fillRect(26 + x * 36, 26 - p[1] * 36, 1.7, 1.7); } };
@@ -61,15 +65,16 @@ const LabUI = {
 
   // ---------- suono ----------
   let R = null, node = null, amp = null, t0 = 0, playing = false, timer = 0, turn = 0, ready = null;
-  const songs = () => (ready = ready || (real && onDecks() ? LabSound.real(decks.A.playing || !decks.B.playing ? decks.A : decks.B, decks.A.playing || !decks.B.playing ? decks.B : decks.A).catch(() => { real = false; paint(); toast('Con questi due brani non riesco: uso quelli di prova'); return LabSound.load(); }) : LabSound.load())), now = () => (playing ? (ctx.currentTime - t0) % R.total : 0), beatAt = (t) => (t - R.t0) / R.u, secAt = (k, r = R) => r.t0 + k * r.u;
+  const songs = () => (ready = ready || (real && onDecks() ? LabSound.real(decks.A.playing || !decks.B.playing ? decks.A : decks.B, decks.A.playing || !decks.B.playing ? decks.B : decks.A).catch(() => { real = false; paint(); toast('Con questi due brani non riesco: uso quelli di prova'); return LabSound.load(); }) : LabSound.load())), now = () => (playing ? (C.currentTime - t0) % R.total : 0), beatAt = (t) => (t - R.t0) / R.u, secAt = (k, r = R) => r.t0 + k * r.u;
   async function cook(fast) { clearTimeout(timer); const me = ++turn; await new Promise((r) => (timer = setTimeout(r, fast ? 0 : 140))); await songs(); if (me !== turn || dead) return; const r = await LabSound.render(S); if (me !== turn || dead) return; const k = playing ? beatAt(now()) : 0, oldL = R ? R.L : r.L; R = r; if (playing) from(k > oldL ? r.L + (k - oldL) : Math.min(k, k < 0 ? k : k / oldL * r.L)); strip(); wake(); }
   function from(k) { // riparte dal beat k con una dissolvenza brevissima, così cambiare un parametro non fa rumore
-    const t = ctx.currentTime + 0.02, at = clamp(secAt(k), 0, R.total - 0.1); if (node) { amp.gain.setValueAtTime(1, t); amp.gain.linearRampToValueAtTime(0, t + 0.03); node.stop(t + 0.04); }
-    node = ctx.createBufferSource(); amp = ctx.createGain(); node.buffer = R.mix; node.loop = true; node.connect(amp); amp.connect(out() || master); amp.gain.setValueAtTime(0, t); amp.gain.linearRampToValueAtTime(1, t + 0.03); node.start(t, at); t0 = t - at; playing = true;
+    const to = out(), c = to ? to.context : ctx; if (c !== C && node) { node.stop(); node = null; } C = c; if (C === solo) solo.resume();
+    const t = C.currentTime + 0.02, at = clamp(secAt(k), 0, R.total - 0.1); if (node) { amp.gain.setValueAtTime(1, t); amp.gain.linearRampToValueAtTime(0, t + 0.03); node.stop(t + 0.04); }
+    node = C.createBufferSource(); amp = C.createGain(); node.buffer = R.mix; node.loop = true; node.connect(amp); amp.connect(to || master); amp.gain.setValueAtTime(0, t); amp.gain.linearRampToValueAtTime(1, t + 0.03); node.start(t, at); t0 = t - at; playing = true;
   }
   const btn = (txt, d) => { $('#lab-play span').textContent = txt; $('#lab-play path').setAttribute('d', d); };
-  function stop() { if (node) { const n = node; amp.gain.setTargetAtTime(0, ctx.currentTime, 0.015); n.stop(ctx.currentTime + 0.1); node = null; } playing = false; btn('Ascolta', 'M7 4.5v15l12-7.5z'); wake(); }
-  async function play(k = -4) { audio(); resumeAudio(); if (!out()) return LabUI.bar('C\'è musica in onda: per ascoltare qui serve la cuffia'); if (!R) { btn('Preparo', 'M5 11h3v2H5zM10.5 11h3v2h-3zM16 11h3v2h-3z'); await (cooking || cook(true)); while (!R && !dead) await new Promise((r) => setTimeout(r, 60)); if (dead || !out()) return dead || btn('Ascolta', 'M7 4.5v15l12-7.5z'); } from(k); ring('fade'); btn('Ferma', 'M6 5h4.2v14H6zM13.8 5H18v14h-4.2z'); wake(); }
+  function stop() { if (node) { const n = node; amp.gain.setTargetAtTime(0, C.currentTime, 0.015); n.stop(C.currentTime + 0.1); node = null; } playing = false; btn('Ascolta', 'M7 4.5v15l12-7.5z'); wake(); }
+  async function play(k = -4) { audio(); resumeAudio(); if (!out()) return LabUI.bar('Un deck sta suonando: metti in pausa, oppure ascolta in cuffia'); if (!R) { btn('Preparo', 'M5 11h3v2H5zM10.5 11h3v2h-3zM16 11h3v2h-3z'); await (cooking || cook(true)); while (!R && !dead) await new Promise((r) => setTimeout(r, 60)); if (dead || !out()) return dead || btn('Ascolta', 'M7 4.5v15l12-7.5z'); } from(k); ring('fade'); btn('Ferma', 'M6 5h4.2v14H6zM13.8 5H18v14h-4.2z'); wake(); }
   $('#lab-play').onclick = () => (playing ? stop() : play());
 
   // ---------- striscia dei beat: le onde vere dei due brani ----------
@@ -107,23 +112,26 @@ const LabUI = {
   // se la scheda grafica fatica si abbassa la finezza, mai la fluidità
   let slow = 0, seen = 0; const pace = (ms) => { if (ms > 200 || LabOrg.q <= 0.5 || LabOrg.born < 1) return; seen++; if (ms > 24) slow++; if (seen >= 50) { if (slow > 30 && LabOrg.dpr > 1) { LabOrg.q = Math.max(0.5, LabOrg.q - 0.2); LabOrg.size(); } seen = slow = 0; } };
   const ring = (k, f = 1) => { if (still || !ok) return; const q = LabOrg.to(k === 'nuc' ? [0, 0, 0] : at(k)); LabOrg.wave(q[0], q[1], f); wake(); };
-  let think = 0, reply = -1, dropped = false, over = null, raf = 0, last = 0, hot = 0, la = 1, lb = 1, fx = 0.6; const wake = () => { hot = performance.now(); if (!raf) raf = requestAnimationFrame(tick); };
-  function tick(t) {
-    raf = 0; if (dead || document.hidden) return; if (playing && !out()) { stop(); LabUI.bar('Musica in onda: ascolto fermato'); } const busy = playing || t - hot < 1200 || LabOrg.morph < 1 || LabOrg.born < 1; if (!busy && t - last < 30) { raf = requestAnimationFrame(tick); return; }
+  let think = 0, reply = -1, dropped = false, over = null, raf = 0, last = 0, hot = 0, la = 1, lb = 1, fx = 0.6; 
+  // un giro solo, sempre: chi chiama wake da dentro il giro non ne fa partire un altro. Prima si sommavano, e dopo 20 secondi il tempo correva 18 volte
+  let inside = false; const next = () => { if (!raf && !dead) raf = requestAnimationFrame(tick); }, wake = () => { hot = performance.now(); if (!inside) next(); };
+  function tick(t) { raf = 0; if (dead || document.hidden) return; inside = true; let more = false; try { more = step(t); } finally { inside = false; } if (more) next(); }
+  function step(t) {
+    if (playing && (!out() || out().context !== C)) { stop(); LabUI.bar('Il deck è ripartito: ascolto fermato'); } const busy = playing || t - hot < 1200 || LabOrg.morph < 1 || LabOrg.born < 1; if (!busy && t - last < 31) return true;
     const gone = t - last, dt = Math.min(0.06, gone / 1000 || 0.016); last = t; if (busy) pace(gone); let A = 1 - 0.55 * S.fade, B = 0.85, X2 = 0.55, k = -9, fl = 0;
     if (playing && R) { const s = now(), i = Math.floor(s * R.W), g = (e) => { let v = 0; for (let j = -2; j < 4; j++) v = Math.max(v, e[i + j] || 0); return clamp((v / 0.33) ** 0.6, 0, 1); }; k = beatAt(s); A = g(R.env[0]); B = g(R.env[1]); X2 = k >= S.len / 2 && k < Lab.end(S) ? 0.45 + 0.75 * A : 0.08; if (k >= S.len) fl = Math.exp(-(k - S.len) * 1.1); }
-    const q = 1 - Math.exp(-dt * 13); la += (A - la) * q; lb += (B - lb) * q; fx += (X2 - fx) * q; LabOrg.D += (dTo - LabOrg.D) * (still ? 1 : 1 - Math.exp(-dt * 7)); Object.assign(LabOrg.v, { la, lb, fx, beat: k, flash: still ? 0 : fl, sec: S.sec === 'none' ? 0 : 1, amt: S.amt });
+    const q = 1 - Math.exp(-dt * 2.6); la += (A - la) * q; lb += (B - lb) * q; fx += (X2 - fx) * q; LabOrg.D += (dTo - LabOrg.D) * (still ? 1 : 1 - Math.exp(-dt * 7)); Object.assign(LabOrg.v, { la, lb, fx, beat: k, flash: still ? 0 : fl, sec: S.sec === 'none' ? 0 : 1, amt: S.amt });
     // tutto insegue con la stessa molla; lo zoom si muove come 1/zoom, così il punto sotto il mouse resta fermo
     const sm = (r) => (still ? 1 : 1 - Math.exp(-dt * r)), o = LabOrg, a = sm(20), b = sm(18); for (const x of ['hi', 'mid', 'low', 'rate']) E[x] += (S[x] - E[x]) * a; E.amt += ((S.sec === 'none' ? 0 : S.amt) - E.amt) * a; Object.assign(o.v, { hi: E.hi, mid: E.mid, low: E.low });
     o.zoom = 1 / (1 / o.zoom + (1 / T.zoom - 1 / o.zoom) * b); o.pan = o.pan.map((v, i) => v + (T.pan[i] - v) * b); o.yaw += (T.yaw - o.yaw) * b; o.pitch += (T.pitch - o.pitch) * b;
-    o.born = still ? 1 : Math.min(1, o.born + dt / 1.1); o.lit[1] += ((lit ? 1 : 0) - o.lit[1]) * sm(14); const m = o.mouse, p = o.spot(M.x, M.y), c = sm(18); if (m[2] < 0.03) { m[0] = p[0]; m[1] = p[1]; } m[0] += (p[0] - m[0]) * c; m[1] += (p[1] - m[1]) * c; m[2] += ((still ? 0 : M.on) - m[2]) * sm(10);
+    o.born = still ? 1 : Math.min(1, o.born + (ok ? dt / 0.9 : 0)); o.lit[1] += ((lit ? 1 : 0) - o.lit[1]) * sm(14); const m = o.mouse, p = o.spot(M.x, M.y), c = sm(18); if (m[2] < 0.03) { m[0] = p[0]; m[1] = p[1]; } m[0] += (p[0] - m[0]) * c; m[1] += (p[1] - m[1]) * c; m[2] += ((still ? 0 : M.on) - m[2]) * sm(10);
     // il colpo: la cassa dell'ascolto, oppure il brano che è in onda sui deck
-    let kick = 0; if (!still) { if (playing && R) kick = Math.exp(-((k % 1 + 1) % 1) * 4.5) * 0.8; else if (decks.A.playing || decks.B.playing) { const q = Soul.pulse(t); if (Soul.live) kick = (1 - q) ** 3 * 0.8; } } o.v.kick += (kick - o.v.kick) * sm(28); if (fl > 0.6 && !dropped) ring('fin'); dropped = fl > 0.6;
+    let kick = 0; if (!still) { if (playing && R) kick = Math.exp(-((k % 1 + 1) % 1) * 4.5) * 0.8; } o.v.kick += (kick - o.v.kick) * sm(28); if (fl > 0.6 && !dropped) ring('fin'); dropped = fl > 0.6;
     // da ferma pensa: una luce parte da una parte e poco dopo un'altra risponde
-    if (!still && o.born >= 1 && t > think) { const w = ['fade', 'nuc', 'fin'], i = Math.random() * 3 | 0, z = reply < 0 ? i : (reply + 1 + (Math.random() * 2 | 0)) % 3, h = hot; ring(w[z], reply < 0 ? 0.42 : 0.3); hot = h; think = t + (reply < 0 ? 550 : 1500 + Math.random() * 1400); reply = reply < 0 ? z : -1; }
-    for (const x of RB) if (!still && ok && (x === over || x.dataset.m === S.main)) icon(x, (x._a += dt * (x === over ? 2.6 : 0.9)));
+    if (!still && o.born >= 1 && t > think) { const w = ['fade', 'nuc', 'fin'], i = Math.random() * 3 | 0, z = reply < 0 ? i : (reply + 1 + (Math.random() * 2 | 0)) % 3, h = hot; ring(w[z], reply < 0 ? 0.42 : 0.3); hot = h; think = t + (reply < 0 ? 1400 : 7000 + Math.random() * 5000); reply = reply < 0 ? z : -1; }
+    for (const x of RB) if (!still && ok && (x === over || x.dataset.m === S.main)) icon(x, (x._a += dt * (x === over ? 0.7 : 0.15)));
     if (ok) { LabOrg.draw(still ? 0 : dt); place(); tags(); } if (playing) strip();
-    if (!still || busy) raf = requestAnimationFrame(tick);
+    return !still || busy;
   }
   document.addEventListener('visibilitychange', wake, { signal: bye.signal });
   function size() { LabOrg.size(); const sm = small(); if (sm) { LabOrg.fw = LabOrg.w - 16; LabOrg.fh = LabOrg.h - 20; LabOrg.cx = 0; LabOrg.cy = 0; } else { LabOrg.fw = LabOrg.w - 300; LabOrg.fh = LabOrg.h - 350; LabOrg.cx = 70; LabOrg.cy = -(LabOrg.h / 2 - (70 + LabOrg.fh / 2)) + 10; } for (const k of KEYS) LB[k]._w = 0; strip(); wake(); }
@@ -136,7 +144,7 @@ const LabUI = {
   cv.onpointerdown = (e) => { shut(); cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); pinch = vx = vy = far = 0; };
   cv.onpointermove = (e) => { const p = pts.get(e.pointerId); if (!p) return; const n = [e.clientX, e.clientY]; if (pts.size === 1) { const dx = (n[0] - p[0]) * 0.006, dy = (n[1] - p[1]) * 0.006, t = performance.now(), d = Math.max(4, t - when); when = t; vx += (dx / d - vx) * 0.4; vy += (dy / d - vy) * 0.4; far += Math.abs(n[0] - p[0]) + Math.abs(n[1] - p[1]); T.yaw += dx; T.pitch = clamp(T.pitch + dy, -1.4, 1.4); } pts.set(e.pointerId, n); if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = cv.getBoundingClientRect(); if (pinch) zoomAt((a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top, d / pinch); pinch = d; } wake(); };
   cv.onpointerup = cv.onpointercancel = (e) => { // lasciata in corsa continua un poco; un clic fermo manda un'onda
-    const one = pts.size === 1; pts.delete(e.pointerId); pinch = 0; if (!one || e.type !== 'pointerup') return; const r = cv.getBoundingClientRect(); if (far < 5) { if (!still && ok) { LabOrg.wave(e.clientX - r.left, e.clientY - r.top); wake(); } } else if (!still && performance.now() - when < 60) { T.yaw += clamp(vx * 190, -1.2, 1.2); T.pitch = clamp(T.pitch + clamp(vy * 190, -0.7, 0.7), -1.4, 1.4); wake(); } };
+    const one = pts.size === 1; pts.delete(e.pointerId); pinch = 0; if (!one || e.type !== 'pointerup') return; const r = cv.getBoundingClientRect(); if (far < 5) { if (!still && ok) { LabOrg.wave(e.clientX - r.left, e.clientY - r.top); wake(); } } else if (!still && performance.now() - when < 60) { T.yaw += clamp(vx * 90, -0.4, 0.4); T.pitch = clamp(T.pitch + clamp(vy * 90, -0.25, 0.25), -1.4, 1.4); wake(); } };
   // la mano: i filamenti si tendono verso il mouse, i fasci si scostano. Col dito solo mentre tocca
   ov.addEventListener('pointermove', (e) => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; M.x = x; M.y = y; M.on = open || e.target.closest('#lab-rail,.lab-bot,.lab-top,#lab-time,#lab-start') ? 0 : e.target.closest('.lab-hd') ? 0.45 : 1; wake(); }, { passive: true });
   const off = (e) => { if (e.type === 'pointerleave' || e.pointerType !== 'mouse') { M.on = 0; wake(); } }; ov.addEventListener('pointerleave', off); ov.addEventListener('pointerup', off); ov.addEventListener('pointercancel', off);
@@ -169,8 +177,8 @@ const LabUI = {
     const r = el.querySelector('input'); if (r) { let first = true; r.oninput = () => { const f = k === 'sec' ? 'amt' : k; if (first) { keep(); first = false; } r.style.setProperty('--p', r.value + '%'); set({ [f]: snap(f, r.value / 100) }, true); }; r.onchange = () => { first = true; if (k !== 'sec') { r.value = Math.round(S[k] * 100); r.style.setProperty('--p', r.value + '%'); } }; }
   }
   for (const k of KEYS) { LB[k].onclick = () => pop(k, LB[k]); for (const e of [LB[k], H[k]]) { e.onpointerenter = (v) => { if (v.pointerType === 'mouse' && !ov.querySelector('.lab-hd.on')) light(k); }; e.onpointerleave = () => { if (!e.classList.contains('on')) light(null); }; } LB[k].onfocus = () => { if (LB[k].matches(':focus-visible')) light(k); }; LB[k].onblur = () => light(null); }
-  // passando sugli effetti il nucleo mostra già la forma che avrebbe
-  let peek = 0; RB.forEach((b) => { b.onpointerenter = (e) => { if (e.pointerType !== 'mouse') return; over = b; clearTimeout(peek); peek = setTimeout(() => dead || form(b.dataset.m, S.rate), 90); wake(); }; b.onpointerleave = () => { if (over === b) over = null; clearTimeout(peek); peek = setTimeout(() => dead || form(S.main, S.rate), 120); }; });
+  // passando sugli effetti gira solo la loro icona: il nucleo cambia forma al clic, e una volta sola. Prima cambiava a ogni passaggio e tornava indietro
+  RB.forEach((b) => { b.onpointerenter = (e) => { if (e.pointerType !== 'mouse') return; over = b; wake(); }; b.onpointerleave = () => { if (over === b) over = null; }; });
   $('#lab-rail').onclick = (e) => { const b = e.target.closest('[data-m]'); if (!b) return; shut(); if (b.dataset.m !== S.main) { set({ main: b.dataset.m }); ring('nuc', 0.8); } };
   $('#lab-len').onclick = (e) => { const n = +(e.target.closest('button') || { dataset: {} }).dataset.n; if (n && n !== S.len) { keep(); S.len = n; set({ hi: snap('hi', S.hi), mid: snap('mid', S.mid), low: snap('low', S.low) }, true); } };
   $('#lab-src').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.disabled || !!b.dataset.f === real) return; real = !!b.dataset.f; ready = null; paint(); cook(); };
@@ -198,12 +206,12 @@ const LabUI = {
   document.addEventListener('keyup', (e) => e.stopPropagation(), { capture: true, signal: bye.signal });
   ov.addEventListener('pointerdown', (e) => { if (open && !open.el.contains(e.target) && !open.by.contains(e.target)) shut(); }, true);
   function close() {
-    if (dead) return; dead = true; bye.abort(); clearTimeout(timer); clearTimeout(peek); cancelAnimationFrame(raf); ro.disconnect(); if (node) { amp.gain.setTargetAtTime(0, ctx.currentTime, 0.015); try { node.stop(ctx.currentTime + 0.1); } catch (e) { } node = null; } R = null; if (ok) LabOrg.close(); LabSound.free(); Lab.store(); LabUI.cur = null;
+    if (dead) return; dead = true; bye.abort(); clearTimeout(timer); cancelAnimationFrame(raf); ro.disconnect(); if (node) { amp.gain.setTargetAtTime(0, C.currentTime, 0.015); try { node.stop(C.currentTime + 0.1); } catch (e) { } node = null; } if (solo) setTimeout(() => solo.close(), 200); R = null; if (LabOrg.gl) LabOrg.close(); LabSound.free(); Lab.store(); LabUI.cur = null;
     ov.inert = true; ov.classList.add('bye'); setTimeout(() => ov.remove(), still ? 0 : 240); if (was && was.isConnected) was.focus({ preventScroll: true });
   }
   $('#lab-x').onclick = close;
 
-  LabOrg.born = still ? 1 : 0; $('#lab-name').value = S.name; size(); paint(); ov.focus({ preventScroll: true }); let cooking = null; document.fonts.ready.then(() => { if (dead) return; for (const k of KEYS) LB[k]._w = 0; strip(); wake(); setTimeout(() => dead || (cooking = cook(true)), 200); });
-  LabUI.cur = { get S() { return S; }, get R() { return R; }, get k() { return R ? beatAt(now()) : null; }, get real() { return real; }, get playing() { return playing; }, set, play, stop, close, E, T };
+  LabOrg.born = still ? 1 : 0; if (!ok) requestAnimationFrame(() => setTimeout(later)); $('#lab-name').value = S.name; size(); paint(); ov.focus({ preventScroll: true }); let cooking = null; document.fonts.ready.then(() => { if (dead) return; for (const k of KEYS) LB[k]._w = 0; strip(); wake(); setTimeout(() => dead || (cooking = cook(true)), 200); });
+  LabUI.cur = { get S() { return S; }, get R() { return R; }, get k() { return R ? beatAt(now()) : null; }, get real() { return real; }, get playing() { return playing; }, set, play, stop, close, E, T, think() { think = 0; } };
   }
 };
