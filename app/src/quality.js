@@ -57,8 +57,8 @@ const Quality = {
     }
     this.swap = m; this._s = s;
   },
-  ready() { for (const _ of this.build()); },
-  worse(t) { const b = this.swap.get(t); return !!b && b.status !== 'errore' && !Automix.broken.has(b.id) && lib.tracks.includes(b); },
+  ready() { if (lib.tracks.length > Genres.BIG) { if (this._s !== this.sig()) Genres.soon(); } else for (const _ of this.build()); }, // libreria grande: la cercano a pezzetti SetPath e Genres
+  worse(t) { const b = this.swap.get(t); return !!b && b.status !== 'errore' && !Automix.broken.has(b.id); },
   // la lista con le copie migliori al posto di quelle peggiori. "stay" = brani da non toccare (quello in onda). Gli hot cue seguono, se la griglia è la stessa
   up(list, stay) {
     this.ready(); return list.map((t) => {

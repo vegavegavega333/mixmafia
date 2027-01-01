@@ -57,19 +57,25 @@ const Genres = {
   // ---------- cosa dice il resto della libreria ----------
   // playlist e cartelle in cui sta ogni brano, e gli artisti sconosciuti che cantano sempre con gli stessi. Si rifà solo se cambia qualcosa
   ver: 0, changed() { this.ver++; },
+  // fino a 400 brani subito; con una libreria grande a pezzetti, e intanto vale quello di prima (la musica e lo schermo non aspettano)
+  BIG: 400, NONE: { id: 0, place: new Map(), mate: new Map() },
   index() {
-    const sig = libSign() + '|' + this.ver, now = performance.now(), c = this._ix; if (c && (c.sig === sig || now - c.at < 2500)) return c;
-    const place = new Map(), put = (t, n) => { if (!t || !n) return; const l = place.get(t); if (!l) place.set(t, [n]); else if (!l.includes(n)) l.push(n); }, f = finder();
-    for (const p of Playlists.list) { if (p.smart || !p.keys.length) continue; const n = this.txt(Playlists.trail(p).map((x) => x.name).reverse().join(' / ')); for (const k of p.keys) put(f(k), n); }
-    for (const t of lib.tracks) for (const s of srcsOf(t)) for (const d of s.dirs) if (d) put(t, this.txt(d.split('/').reverse().join(' / ')));
+    const sig = libSign() + '|' + this.ver, c = this._ix; if (c && c.sig === sig) return c;
+    if (lib.tracks.length > this.BIG || (c && performance.now() - c.at < 2500)) { this.soon(); return c || this.NONE; }
+    for (const _ of this.build(sig)); return this._ix;
+  },
+  *build(sig) {
+    const place = new Map(), put = (t, n) => { if (!t || !n) return; const l = place.get(t); if (!l) place.set(t, [n]); else if (!l.includes(n)) l.push(n); }, f = finder(), L = lib.tracks; let i = 0; yield;
+    for (const p of Playlists.list.slice()) { if (p.smart || !p.keys.length) continue; const n = this.txt(Playlists.trail(p).map((x) => x.name).reverse().join(' / ')); for (const k of p.keys) { put(f(k), n); if (++i % 64 === 0) yield; } }
+    for (const t of L) { for (const s of srcsOf(t)) for (const d of s.dirs) if (d) put(t, this.txt(d.split('/').reverse().join(' / '))); if (++i % 64 === 0) yield; }
     const mate = new Map(), B = this.book();
-    for (const t of lib.tracks) { const L = this.names(t), g = L.map((n) => this.who(n, B)), v = this.vote(g); if (v) L.forEach((n, i) => { if (g[i]) return; const k = this.norm(n), m = mate.get(k) || mate.set(k, {}).get(k); m[v] = (m[v] || 0) + 1; }); }
-    this._ix = { sig, at: now, place, mate, id: (this._id = (this._id || 0) + 1) }; return this._ix;
+    for (const t of L) { if (++i % 16 === 0) yield; const N = this.names(t), g = N.map((n) => this.who(n, B)), v = this.vote(g); if (v) N.forEach((n, k) => { if (g[k]) return; const q = this.norm(n), m = mate.get(q) || mate.set(q, {}).get(q); m[v] = (m[v] || 0) + 1; }); }
+    this._ix = { sig, at: performance.now(), place, mate, id: (this._id = (this._id || 0) + 1) };
   },
   // senza il ritmo: { id } oppure { rap: true } o { club: true } quando si sa la famiglia ma non quale delle due
   known(t) {
-    const ix = this.index(), k = ix.id + '\n' + t.genre + '\n' + t.title + '\n' + t.artist + '\n' + (t.gm || ''); if (t._gk && t._gk.k === k) return t._gk.r;
-    const r = this.look(t, ix); t._gk = { k, r }; return r;
+    const ix = this.index(), c = t._gk; if (c && c.t === t && c.id === ix.id && c.g === t.genre && c.n === t.title && c.w === t.artist && c.m === t.gm) return c.r;
+    const r = this.look(t, ix); t._gk = { t, id: ix.id, g: t.genre, n: t.title, w: t.artist, m: t.gm, r }; return r;
   },
   look(t, ix) {
     if (t.gm && this.name(t.gm)) return { id: t.gm, gm: true };
@@ -117,10 +123,18 @@ const Genres = {
     toast(gen === 'altro' ? `"${t.title}" fuori dai generi` : `"${t.title}" ora sta in ${this.name(gen)}`);
   },
   // arrivano analisi, titoli e playlist: i numeri si aggiornano con calma, la lista aperta una volta sola quando l'analisi è finita
-  soon() { if (!this._t) this._t = setTimeout(() => { this._t = 0; this.draw(); if (/^gen:/.test(lib.view || '') && !(Analyzer.q.length + Analyzer.busy)) { const now = libFiltered(), old = LibRows.arr; if (now.length !== old.length || now.some((x, i) => x !== old[i])) { updateLibHeader(); renderLibrary(true); } } }, 1500); },
+  soon() { if (!this._t) this._t = setTimeout(() => { this._t = 0; this.work(); }, 1500); },
+  *steps() { const sig = libSign() + '|' + this.ver; if (!this._ix || this._ix.sig !== sig) yield* this.build(sig); let i = 0; for (const t of lib.tracks.slice()) { this.of(t); if (++i % 16 === 0) yield; } this._warm = this._ix.id; yield* Quality.build(); },
+  async work() {
+    if (this._w) return this.soon(); this._w = true; const was = this._warm;
+    try { const it = this.steps(); let x; do { const t0 = performance.now(); do x = it.next(); while (!x.done && performance.now() - t0 < 8); if (!x.done) await new Promise((r) => setTimeout(r)); } while (!x.done); } finally { this._w = false; }
+    this.draw(); if (this._warm !== was && lib.tracks.length > this.BIG) for (let i = LibRows.a; i < LibRows.b; i++) if (LibRows.arr[i]) renderRow(LibRows.arr[i]);
+    if (/^gen:/.test(lib.view || '') && !(Analyzer.q.length + Analyzer.busy)) { const now = libFiltered(), old = LibRows.arr; if (now.length !== old.length || now.some((x, i) => x !== old[i])) { updateLibHeader(); renderLibrary(true); } }
+  },
   draw() {
     const el = $('#genBar'); if (!el) return; const v = lib.view || 'all', base = this.base(v), L = base && !Jam.inShelf() ? this.pool(base) : [];
     if (!L.length) { el.hidden = true; el._h = ''; el.innerHTML = ''; return; }
+    if (lib.tracks.length > this.BIG && (!this._ix || this._warm !== this._ix.id)) return this.soon(); // la prima volta si conta a pezzetti
     const n = {}; for (const t of L) { const g = this.id(t); n[g] = (n[g] || 0) + 1; }
     const cur = v.startsWith('gen:') ? v.slice(4, v.indexOf('|')) : '', b = (go, on, name, k, gen) => `<button data-go="${escapeHtml(go)}"${gen ? ` data-gen="${gen}"` : ''} class="${on ? 'on' : ''}" aria-pressed="${on}"${gen ? ` title="Solo ${name}. Se un brano è nel genere sbagliato, trascinalo qui"` : ''}>${name}<small>${k}</small></button>`;
     const h = b(base, !cur, 'Tutti', L.length) + this.LIST.filter(([g]) => n[g] || g === cur).map(([g, name]) => b(`gen:${g}|${base}`, g === cur, name, n[g] || 0, g)).join('');
