@@ -591,15 +591,18 @@ var DJAnalysis = (function () {
     };
   }
 
-  return { analyze, detectKey, camelotOf, keyName, NOTE, fft, decimate };
+  // canali sommati in uno solo. Scrive sul primo per non tenere un'altra copia del brano in memoria: chi chiama passa copie sue
+  function mono(ch) { const x = ch[0]; for (let c = 1; c < ch.length; c++) { const d = ch[c]; for (let i = 0; i < x.length; i++) x[i] += d[i]; } if (ch.length > 1) for (let i = 0; i < x.length; i++) x[i] /= ch.length; return x; }
+
+  return { analyze, mono, detectKey, camelotOf, keyName, NOTE, fft, decimate };
 })();
 
 if (typeof module !== 'undefined') module.exports = DJAnalysis;
 if (typeof self !== 'undefined' && typeof window === 'undefined' && typeof module === 'undefined') {
   self.onmessage = function (e) {
-    const { id, mono, sr, opts } = e.data;
+    const { id, ch, sr, opts } = e.data;
     try {
-      const r = DJAnalysis.analyze(mono, sr, opts);
+      const r = DJAnalysis.analyze(DJAnalysis.mono(ch), sr, opts);
       self.postMessage({ id, result: r }, [r.wave.low.buffer, r.wave.mid.buffer, r.wave.high.buffer]);
     } catch (err) { self.postMessage({ id, error: String(err && err.stack || err) }); }
   };

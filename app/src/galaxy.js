@@ -1,0 +1,160 @@
+// ======================= La galassia della DJ Soul: nuvole di puntini, fili e luci in WebGL =======================
+// Riceve i dati già contati (djsoul.js) e li disegna in tre modi: per genere (nuvole organiche, come cellule), per BPM (una spirale, dal lento al centro
+// al veloce sul bordo) e per tonalità (la ruota Camelot). Ogni puntino ha un posto in tutte e tre le viste e ci viaggia da solo: lo fa la scheda video.
+// Ogni polvere appartiene a un brano: dove è più fitta, lì hai suonato di più. La camera la muove solo chi guarda.
+const Galaxy = {
+  FOV: 3.17, MORPH: 1900, DUST: 42000, FAINT: 2600, STRANDS: 1500,
+  RGB: [[122, 104, 255], [226, 92, 206], [255, 112, 88], [70, 176, 255], [255, 176, 84], [62, 214, 190], [186, 150, 255], [214, 222, 244]], GREY: [128, 134, 156], WH: [232, 236, 255],
+  CAM: [{ yaw: 0.32, pitch: 0.16 }, { yaw: 0.5, pitch: 0.92 }, { yaw: 0.16, pitch: 0.12 }],
+  rng(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return () => { h = (h + 0x6d2b79f5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; },
+  mix(a, b, k) { return a.map((x, i) => x + (b[i] - x) * k); },
+  ease(k) { const x = clamp(k * 1.6 - 0.3, 0, 1); return x * x * (3 - 2 * x); }, // lo stesso conto dello shader per i nodi e i fili
+
+  // dove stanno le nuvole dei generi: le grandi al centro, chi si passa spesso la palla più vicino, mai una dentro l'altra
+  place(G, ways, rnd) {
+    const n = G.length; G.forEach((g, i) => { const f = i * 2.4 + 0.6, r = i ? 0.8 + i * 0.22 : 0; g.R = 0.36 + 0.92 * Math.sqrt(g.share); g.at = [Math.cos(f) * r * 1.4, Math.sin(f) * r, (rnd() - 0.5) * 1.2]; });
+    for (let k = 0; k < 260; k++) {
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        const a = G[i], b = G[j], d = [0, 1, 2].map((x) => b.at[x] - a.at[x]), l = Math.hypot(...d) || 0.01, min = (a.R + b.R) * 1.22, pull = 0.012 * Math.min(1, (ways.get(i + '>' + j) || 0) * 6), f = l < min ? (min - l) * 0.24 : -(l - min) * (0.01 + pull);
+        for (let x = 0; x < 3; x++) { const m = d[x] / l * f; a.at[x] -= m * b.R / (a.R + b.R); b.at[x] += m * a.R / (a.R + b.R); }
+      }
+      for (const g of G) { g.at[1] *= 0.985; g.at[2] *= 0.97; g.at[0] *= 0.996; }
+    }
+    const lo = [9, 9, 9], hi = [-9, -9, -9]; for (const g of G) for (let x = 0; x < 3; x++) { lo[x] = Math.min(lo[x], g.at[x] - g.R); hi[x] = Math.max(hi[x], g.at[x] + g.R); }
+    for (const g of G) g.at = g.at.map((v, x) => v - (lo[x] + hi[x]) / 2); return n ? [(hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2] : [1, 1];
+  },
+
+  // data: { genres: [{ name, n, share }], tracks: [{ g, n, bpm, num, let }], pairs: [{ a, b, n }], faint: [{ g, bpm, num, let }] }
+  body(data) {
+    const G = data.genres, T = data.tracks, me = this, rnd = this.rng(G.map((g) => g.name).join('|') + T.length), gs = () => (rnd() + rnd() + rnd() + rnd() - 2) * 0.86, WH = this.WH, top = Math.max(1, ...T.map((t) => t.n));
+    const ways = new Map(); for (const p of data.pairs) { const a = T[p.a].g, b = T[p.b].g; if (a !== b) { const k = Math.min(a, b) + '>' + Math.max(a, b); ways.set(k, (ways.get(k) || 0) + p.n / Math.max(1, data.pairs.length)); } } const ext = this.place(G, ways, rnd);
+    G.forEach((g, i) => { g.c = me.RGB[i % me.RGB.length]; g.s = [rnd() * 6, rnd() * 6, rnd() * 6]; });
+    const ball = () => { const z = rnd() * 2 - 1, f = rnd() * 6.283, q = Math.sqrt(1 - z * z); return [q * Math.cos(f), q * Math.sin(f), z]; };
+    // la forma di una nuvola: una cellula, mai una palla perfetta
+    const lobe = (g, d) => 1 + 0.17 * Math.sin(d[0] * 2.6 + g.s[0]) + 0.13 * Math.sin(d[1] * 3.4 + g.s[1] + d[2]) + 0.08 * Math.sin(d[2] * 5.2 + g.s[2] + d[0] * 3), inG = (g, d, r) => { const k = g.R * r * lobe(g, d); return [g.at[0] + d[0] * k, g.at[1] + d[1] * k, g.at[2] + d[2] * k]; };
+    const B = [...T, ...data.faint].map((t) => t.bpm).filter((b) => b > 0), lo = B.length ? Math.min(...B) - 3 : 80, hi = Math.max(lo + 40, B.length ? Math.max(...B) + 3 : 140);
+    const atBpm = (b, dr = 0, dy = 0) => { const s = b > 0 ? clamp((b - lo) / (hi - lo), 0, 1.02) : 0, th = s * 10.4 + 2.6, r = (b > 0 ? 0.42 + 1.9 * s : 0.12) + dr; return [Math.cos(th) * r, dy, Math.sin(th) * r]; };
+    const atKey = (t, o) => { if (!t.num) return o.map((x) => x * 1.6); const f = (t.num - 1) / 6 * Math.PI, r = t.let === 'B' ? 2 : 1.28; return [Math.sin(f) * r + o[0], -Math.cos(f) * r + o[1], o[2]]; }, KEY = new Map(); T.forEach((t) => { if (t.num) KEY.set(t.num + t.let, (KEY.get(t.num + t.let) || 0) + t.n); }); const kTop = Math.max(1, ...KEY.values()), cell = (t) => 0.1 + 0.17 * Math.sqrt((KEY.get(t.num + t.let) || 0) / kTop);
+    // i brani: i più suonati verso il nucleo della loro nuvola
+    const rank = G.map((_, i) => T.map((t, k) => [t.n, k]).filter(([, k]) => T[k].g === i).sort((a, b) => b[0] - a[0]).map((x) => x[1]));
+    rank.forEach((L, i) => L.forEach((k, j) => { const t = T[k], f = L.length > 1 ? j / (L.length - 1) : 0, d = ball(), c = cell(t); t.k = Math.sqrt(t.n / top); t.P = [inG(G[i], d, 0.2 + 0.68 * Math.sqrt(f)), atBpm(t.bpm, gs() * 0.1, gs() * 0.09), atKey(t, [gs() * c, gs() * c, gs() * c])]; }));
+    // due strati: punti D e linee L. Per ogni vertice il posto nelle tre viste, colore, [posto lungo il filo, fase, forza, misura] e di chi è
+    const layer = () => ({ p: [[], [], []], a: [], o: [] }), D = layer(), L = layer(), put = (S, P, c, u, ph, al, s, o) => { for (let i = 0; i < 3; i++) S.p[i].push(P[i][0], P[i][1], P[i][2]); S.a.push(c[0] / 255, c[1] / 255, c[2] / 255, u, ph, al, s); S.o.push(o); }, dot = (P, c, al, s, o) => put(D, P, c, -1, rnd(), al, s, o);
+    const three = (f) => [f(0), f(1), f(2)], add = (p, k) => p.map((x) => x + gs() * k);
+    const wire = (A, M, Z, c, c2, al, n, o, ph = rnd()) => { let was = null; for (let i = 0; i <= n; i++) { const u = i / n, w = 1 - u, P = three((v) => [0, 1, 2].map((x) => { const m = M[v]; return m.length === 2 ? w * w * w * A[v][x] + 3 * w * w * u * m[0][x] + 3 * w * u * u * m[1][x] + u * u * u * Z[v][x] : w * w * A[v][x] + 2 * w * u * m[x] + u * u * Z[v][x]; })), k = me.mix(c, c2, u); if (was) { put(L, was[0], was[1], (i - 1) / n, ph, al, 1, o); put(L, P, k, u, ph, al, 1, o); } was = [P, k]; } };
+    const wt = G.map((g) => g.share ** 0.7), ws = wt.reduce((a, b) => a + b, 0) || 1;
+    G.forEach((g, i) => {
+      const mine = rank[i]; if (!mine.length) return; const cum = []; let sum = 0; for (const k of mine) cum.push((sum += T[k].n)); const pick = () => { const r = rnd() * sum; let a = 0, b = cum.length - 1; while (a < b) { const m = (a + b) >> 1; if (cum[m] < r) a = m + 1; else b = m; } return mine[a]; };
+      const near = me.RGB[(i + 1) % 6], tone = () => { const r = rnd(); return r < 0.13 ? WH : r < 0.3 ? me.mix(g.c, near, 0.75) : me.mix(g.c, WH, rnd() * 0.28); }, n = Math.round(me.DUST * wt[i] / ws * Math.min(1, 0.35 + sum / 160));
+      for (let j = 0; j < n; j++) {
+        const k = pick(), t = T[k], d = ball(), r = rnd(), skin = Math.sin(d[0] * 5 + g.s[1]) + Math.sin(d[1] * 6 + g.s[2]) + Math.sin(d[2] * 5 + g.s[0]) > -0.5, c = cell(t) * 1.25;
+        // polpa rada, membrana a chiazze, un velo che si perde fuori
+        const rr = r < 0.46 ? rnd() ** 0.55 * 0.94 : r < 0.86 && skin ? 0.97 + gs() * 0.05 : 0.98 + Math.abs(gs()) * 0.42, edge = r >= 0.46 && r < 0.86 && skin;
+        dot([inG(g, d, rr), atBpm(t.bpm ? t.bpm + gs() * 3.4 : 0, gs() * 0.2, gs() * 0.11), atKey(t, [gs() * c, gs() * c, gs() * c])], tone(), (edge ? 1.5 : 1.05) * (0.45 + rnd() * 0.75), 1.75 + rnd() ** 3 * 1.2, k);
+      }
+      // nebbia di colore e nucleo
+      for (let j = 0; j < 6; j++) { const t = T[pick()]; dot([inG(g, ball(), 0.45 * rnd()), t.P[1], t.P[2]], g.c, 0.06, 150 + 190 * g.R, -2 - i); }
+      dot([g.at, T[mine[0]].P[1], T[mine[0]].P[2]], g.c, 0.5, 46 + 60 * g.R, -2 - i);
+      // i raggi dal nucleo alla membrana, come un soffione
+      for (let j = 0, m = Math.round(70 + 330 * Math.sqrt(g.share)); j < m; j++) { const k = pick(), t = T[k], d = ball(), e = inG(g, d, 0.86 + rnd() * 0.2), Q = three((v) => (v ? add(t.P[v], 0.1) : e)); wire([g.at, t.P[1], t.P[2]], three((v) => (v ? add(t.P[v], 0.06) : add(me.mix(g.at, e, 0.5), 0.09 * g.R))), Q, g.c, me.mix(g.c, near, 0.4), 0.052, 6, k); dot(Q, WH, 0.8, 1.9, k); }
+    });
+    T.forEach((t, k) => {
+      const g = G[t.g], c = me.mix(g.c, WH, 0.18); for (let j = 0, m = Math.round(6 + 34 * t.k); j < m; j++) { const q = 0.02 + 0.055 * t.k, o = [gs() * q, gs() * q, gs() * q]; dot(three((v) => t.P[v].map((x, i) => x + o[i])), rnd() < 0.3 ? WH : c, 0.7, 1.3 + rnd(), k); }
+      if (t.k > 0.32 || T.length < 140) dot(t.P, g.c, 0.26 + 0.4 * t.k, 13 + 40 * t.k, k); dot(t.P, WH, 0.95, 3.2 + 6.5 * t.k, k);
+    });
+    // la libreria mai suonata: puntini freddi attorno alla nuvola del loro genere
+    data.faint.forEach((t) => { const g = G[t.g], d = ball(), c = 0.24; dot([g ? inG(g, d, T.length ? 1.02 + rnd() * 0.42 : 0.1 + rnd() ** 0.6) : d.map((x) => x * (1.7 + rnd())), atBpm(t.bpm, gs() * 0.22, gs() * 0.16), atKey(t, [gs() * c, gs() * c, gs() * c])], T.length || !g ? me.GREY : me.mix(me.GREY, g.c, 0.45), T.length ? 0.6 : 1.3, T.length ? 1.6 : 2.6, -1); });
+    // prima della prima serata: le cellule ci sono già, spente
+    if (!T.length) { const S = G.length ? G : [{ R: 1.1, at: [0, 0, 0], s: [1, 2, 3], c: me.GREY, share: 1 }]; for (const g of S) for (let j = 0, n = Math.round(2000 + 11000 * g.share); j < n; j++) { const d = ball(), p = inG(g, d, rnd() < 0.5 ? 0.97 + gs() * 0.05 : rnd() ** 0.55); dot([p, atBpm(lo + rnd() * (hi - lo), gs() * 0.2, gs() * 0.1), atKey({ num: 1 + ((rnd() * 12) | 0), let: rnd() < 0.5 ? 'A' : 'B' }, [gs() * 0.2, gs() * 0.2, gs() * 0.2])], me.mix(me.GREY, g.c, 0.5), 1.3, 2.1, -1); } }
+    for (let j = 0; j < 900; j++) { const d = ball(), r = 2.6 + rnd() * 3.4, p = d.map((x) => x * r); dot([p, p, p], me.GREY, 0.3, 1.2, -1); }
+    // la spirale e la ruota si leggono anche dove non hai suonato: una traccia sottile, raccolta nel buio nelle altre viste
+    const faded = (v, p) => three((x) => (x === v ? p : p.map((y) => y * 40))), GUIDE = [150, 158, 190];
+    for (let j = 0; j < 2600; j++) dot(faded(1, atBpm(lo + (hi - lo) * j / 2600, gs() * (j % 3 ? 0.13 : 0.012), gs() * (j % 3 ? 0.06 : 0.01))), GUIDE, j % 3 ? 0.75 : 1.2, 1.7, -1);
+    for (const r of [1.28, 2]) for (let j = 0; j < 520; j++) { const f = j / 520 * 6.283; dot(faded(2, [Math.sin(f) * r, -Math.cos(f) * r, 0]), GUIDE, 1, 1.6, -1); }
+    // i passaggi fatti davvero: più volte = più fili insieme. Tra due nuvole corrono in fascio
+    const P = data.pairs, tot = P.reduce((s, p) => s + Math.min(7, 1 + p.n * 1.5), 0), thin = Math.min(1, me.STRANDS / Math.max(1, tot));
+    P.forEach((p, i) => {
+      const a = T[p.a], b = T[p.b], ga = G[a.g], gb = G[b.g], m = Math.max(1, Math.round(Math.min(7, 1 + p.n * 1.5) * thin)), al = Math.min(0.5, 0.13 + 0.09 * p.n), far = a.g !== b.g;
+      for (let j = 0; j < m; j++) {
+        const w = 0.03 + 0.03 * j, M = [far ? [add(me.mix(a.P[0], me.mix(ga.at, gb.at, 0.36), 0.8), w * 1.6), add(me.mix(b.P[0], me.mix(ga.at, gb.at, 0.64), 0.8), w * 1.6)] : add(me.mix(me.mix(a.P[0], b.P[0], 0.5), ga.at, 0.35), w * 2.4), add(me.mix(a.P[1], b.P[1], 0.5), w).map((x, y) => (y === 1 ? x - 0.16 - 0.24 * Math.hypot(...a.P[1].map((q, z) => q - b.P[1][z])) : x)), add(me.mix(a.P[2], b.P[2], 0.5).map((x) => x * 0.42), w * 2)];
+        wire(a.P, M, b.P, ga.c, gb.c, al, far ? 18 : 12, 1e6 + i);
+      }
+    });
+    const done = (S) => ({ p: S.p.map((x) => new Float32Array(x)), a: new Float32Array(S.a), o: new Int32Array(S.o), n: S.o.length });
+    const ticks = []; for (let b = Math.ceil(lo / 10) * 10, st = hi - lo > 70 ? 20 : 10; b <= hi; b += 10) if (b % st === 0) ticks.push({ v: 1, k: String(b), p: atBpm(b, 0.24) }); for (let i = 1; i < 13; i++) for (const l of 'AB') { const r = l === 'B' ? 1.19 : 0.7; ticks.push({ v: 2, k: i + l, p: atKey({ num: i, let: l }, [0, 0, 0]).map((x) => x * r), off: !KEY.has(i + l) }); }
+    return { D: done(D), L: done(L), ticks, ext: [ext, [2.3, 1.66], [2.4, 2.4]] };
+  },
+
+  VS: `attribute vec3 p,q,c;attribute vec4 a;attribute float w0,w1;uniform vec4 r,s,g;uniform vec4 t;uniform vec3 e;uniform vec2 l;varying vec4 k;
+void main(){float P=a.y,N=(a.x<0.&&a.w<3.)?P:.5,K=clamp(e.x*1.6-N*.6,0.,1.);K=K*K*(3.-2.*K);vec3 o=mix(p,q,K);float S=sin(K*3.1416);
+if(a.x<0.&&a.w<3.){o+=S*.5*vec3(sin(o.y*2.3+P*6.),sin(o.z*2.7+P*9.),sin(o.x*2.1+P*4.));o+=.011*vec3(sin(s.x*.5+o.y*5.+P*3.),sin(s.x*.43+o.z*5.+P*5.),sin(s.x*.47+o.x*5.));}
+else if(a.x>=0.&&g.z<.5)o+=S*.22*sin(a.x*3.1416)*vec3(sin(P*40.),cos(P*31.),sin(P*23.));
+o-=t.xyz;float x=o.x*r.x+o.z*r.y,z=o.z*r.x-o.x*r.y,y=o.y*r.z-z*r.w;z=z*r.z+o.y*r.w;float d=s.y-z;gl_Position=vec4(x*s.z,-y*g.x+g.y*d,0.,d);
+float W=mix(w0,w1,e.y),n=a.z*W,f=0.;if(a.w>140.)n*=t.w;vec3 C=c;
+if(g.z>.5){float h=e.z-a.x;f=exp(-h*h*9.);n=a.z*step(0.,h)*(.4+.6*exp(-h*.35))+f*step(0.,h)*.8;C=mix(c,vec3(1.),f*.8);}
+else if(a.x>=0.){f=(a.x-fract(s.x*.11+P*7.)*1.5+.25)/.07;f=exp(-f*f);n*=(.44+.4*smoothstep(1.2,2.4,W)+f*2.2*min(1.,W));C=mix(c,vec3(1.),f*.35);}
+else if(a.w<3.)n*=.72+.4*sin(s.x*(.5+P)+P*50.);
+float b=clamp((s.y-d)/s.y-.25,0.,1.);n*=l.x*(1.-smoothstep(9.,16.,d-s.y))*smoothstep(.03,.22,d/s.y)*mix(1.,.34,clamp((d-s.y)/3.2,0.,1.));
+float w=a.w*s.w*(a.w>12.?l.y*clamp(g.w/d,.35,2.6):clamp(sqrt(g.w/d),.8,2.4));if(a.x<0.&&a.w<3.){w*=1.+b*3.5;n/=1.+b*5.;}k=vec4(C,n);gl_PointSize=clamp(w,1.,420.);}`,
+  FS: `precision mediump float;varying vec4 k;uniform highp float m;void main(){float a=k.a;if(m>.5){float d=length(gl_PointCoord-.5)*2.;a*=1.-smoothstep(0.,1.,d);a*=1.-.45*min(d,1.);}a=clamp(a,0.,1.);gl_FragColor=vec4(k.rgb*a,a);}`,
+
+  open(cv, data, { each } = {}) {
+    const me = this, B = this.body(data), T = data.tracks, still = Soul.still, W = { B, alive: true, view: 0, from: 0, k: 1, fk: 1, prog: 0, path: null, turned: false, inset: 0 };
+    const cam = (W.cam = { yaw: me.CAM[0].yaw, pitch: me.CAM[0].pitch, D: 9, t: [0, 0, 0] }), to = (W.to = { ...cam, t: [0, 0, 0] }); let gl = null, G2 = null, prog = null, U = {}, raf = 0, last = 0, prev = 0, w = 1, h = 1, px = 1, up = 0, spin = [0, 0], D0 = 9, mt = 0, ft = 0, wait = null;
+    const Ls = [B.L, B.D]; for (const S of Ls) { S.w = [new Float32Array(S.n).fill(1), new Float32Array(S.n).fill(1)]; }
+    const buf = (d, u) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, u || gl.STATIC_DRAW); return b; };
+    const init = () => {
+      gl = cv.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'low-power' }); if (!gl) return false;
+      const sh = (ty, s) => { const x = gl.createShader(ty); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.warn('galassia', gl.getShaderInfoLog(x)); return x; }; prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, me.VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, me.FS)); ['p', 'q', 'c', 'a', 'w0', 'w1'].forEach((n, i) => gl.bindAttribLocation(prog, i, n)); gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+      gl.useProgram(prog); for (const n of 'rsgteml') U[n] = gl.getUniformLocation(prog, n); for (const S of Ls) { S.bp = S.p.map((x) => buf(x)); S.ba = buf(S.a); S.bw = S.w.map((x) => buf(x, gl.DYNAMIC_DRAW)); } if (W.path) W.path.b = null;
+      for (let i = 0; i < 6; i++) gl.enableVertexAttribArray(i); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR); gl.clearColor(0, 0, 0, 0); return true;
+    };
+    if (!init()) { gl = null; G2 = cv.getContext('2d'); if (!G2) { const n = cv.cloneNode(); cv.replaceWith(n); cv = n; G2 = cv.getContext('2d'); } } W.gpu = !!gl; W.cv = cv;
+    const lost = (e) => { e.preventDefault(); gl = null; }, back = () => { init(); go(); }; cv.addEventListener('webglcontextlost', lost); cv.addEventListener('webglcontextrestored', back);
+    const rot = (p, o) => { const x = p[0] - o.t[0], y = p[1] - o.t[1], z = p[2] - o.t[2], cy = Math.cos(o.yaw), sy = Math.sin(o.yaw), cp = Math.cos(o.pitch), sp = Math.sin(o.pitch), z1 = z * cy - x * sy; return [x * cy + z * sy, y * cp - z1 * sp, z1 * cp + y * sp]; }, unrot = (v, o) => { const cy = Math.cos(o.yaw), sy = Math.sin(o.yaw), cp = Math.cos(o.pitch), sp = Math.sin(o.pitch), z1 = v[2] * cp - v[1] * sp; return [v[0] * cy - z1 * sy, v[1] * cp + v[2] * sp, z1 * cy + v[0] * sy]; };
+    // posizione di un nodo adesso (anche a metà viaggio) e in pixel CSS; il terzo numero dice quanto è lontano da dove si guarda
+    W.pos = (P) => (W.k >= 1 ? P[W.view] : me.mix(P[W.from], P[W.view], me.ease(W.k))); W.at = (p, o = cam) => { const v = rot(p, o), d = o.D - v[2], f = me.FOV * h / 2 / Math.max(0.01, d); return [w / 2 + v[0] * f, h / 2 - up + v[1] * f, d > 0.04 ? (d - o.D) / o.D : 9]; };
+    const fit = () => { const [a, b] = B.ext[W.view]; return me.FOV * Math.max(b * 1.3, a * 1.14 * h / w, 0.9) + 0.7; }, limit = () => { to.D = clamp(to.D, 0.45, D0 * 1.4); to.pitch = clamp(to.pitch, -1.5, 1.5); to.t = to.t.map((x) => clamp(x, -3, 3)); };
+    const paint = (now) => {
+      const time = still ? 4 : now / 1000; if (!gl) { if (G2) flat(); return; }
+      gl.viewport(0, 0, cv.width, cv.height); gl.clear(gl.COLOR_BUFFER_BIT); gl.uniform4f(U.r, Math.cos(cam.yaw), Math.sin(cam.yaw), Math.cos(cam.pitch), Math.sin(cam.pitch)); gl.uniform4f(U.s, time, cam.D, me.FOV * h / w, px); const neb = [1, 0.3, 0.35]; gl.uniform4f(U.t, ...cam.t, neb[W.from] + (neb[W.view] - neb[W.from]) * W.k); gl.uniform3f(U.e, W.k, W.fk, W.prog);
+      const small = Math.min(w, h) / 780; gl.uniform2f(U.l, clamp(Math.sqrt(w * h) / 940, 0.5, 1), clamp(small, 0.42, 1.6)); const at = (b, i, n, st, off) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.vertexAttribPointer(i, n, gl.FLOAT, false, st, off); };
+      Ls.forEach((S, m) => { gl.uniform4f(U.g, me.FOV, up * 2 / h, 0, D0); gl.uniform1f(U.m, m); at(S.bp[W.from], 0, 3, 0, 0); at(S.bp[W.view], 1, 3, 0, 0); at(S.ba, 2, 3, 28, 0); at(S.ba, 3, 4, 28, 12); at(S.bw[0], 4, 1, 0, 0); at(S.bw[1], 5, 1, 0, 0); gl.drawArrays(m ? gl.POINTS : gl.LINES, 0, S.n); });
+      const Q = W.path; if (Q && Q.n) { if (!Q.b) { Q.b = Q.p.map((x) => buf(x)); Q.ba = buf(Q.a); } gl.uniform4f(U.g, me.FOV, up * 2 / h, 1, D0); gl.uniform1f(U.m, 0); at(Q.b[W.from], 0, 3, 0, 0); at(Q.b[W.view], 1, 3, 0, 0); at(Q.ba, 2, 3, 28, 0); at(Q.ba, 3, 4, 28, 12); for (const i of [4, 5]) { gl.disableVertexAttribArray(i); gl.vertexAttrib1f(i, 1); } gl.drawArrays(gl.LINES, 0, Q.n); for (const i of [4, 5]) gl.enableVertexAttribArray(i); }
+    };
+    // senza scheda video: gli stessi posti, meno puntini
+    const flat = () => { const s = cv.width / w; G2.globalCompositeOperation = 'source-over'; G2.clearRect(0, 0, cv.width, cv.height); G2.globalCompositeOperation = 'lighter'; const e = me.ease(W.k), P = (S, i) => W.at([0, 1, 2].map((j) => { const a = S.p[W.from][i * 3 + j], b = S.p[W.view][i * 3 + j]; return a + (b - a) * e; })), lit = (S, i) => S.w[0][i] + (S.w[1][i] - S.w[0][i]) * W.fk; const col = (S, i) => `rgb(${[0, 1, 2].map((j) => (S.a[i * 7 + j] * 255) | 0)})`;
+      for (let S = B.D, i = 0; i < S.n; i++) { const z = S.a[i * 7 + 6]; if (z > 12 || (z < 3 && i % 5)) continue; const a = P(S, i); G2.globalAlpha = Math.min(1, S.a[i * 7 + 5] * lit(S, i)); G2.fillStyle = col(S, i); G2.fillRect(a[0] * s, a[1] * s, z * s * 0.7, z * s * 0.7); } for (let S = B.L, i = 0; i < S.n; i += 6) { const a = P(S, i), b = P(S, i + 1); G2.globalAlpha = Math.min(1, S.a[i * 7 + 5] * lit(S, i) * 1.6); G2.strokeStyle = col(S, i); G2.beginPath(); G2.moveTo(a[0] * s, a[1] * s); G2.lineTo(b[0] * s, b[1] * s); G2.stroke(); } };
+    const frame = (now) => {
+      raf = 0; if (!W.alive) return; const dt = Math.min(50, now - (last || now)); last = now;
+      if (!W.hold && (spin[0] || spin[1])) { to.yaw += spin[0] * dt; to.pitch += spin[1] * dt; const f = Math.exp(-dt / 260); spin = spin.map((x) => (Math.abs(x * f) < 2e-5 ? 0 : x * f)); limit(); }
+      const e = still ? 1 : 1 - Math.exp(-dt / (W.k < 1 ? 340 : 110)); let mv = 0; for (const n of ['yaw', 'pitch', 'D']) { const d = (to[n] - cam[n]) * e; cam[n] += d; mv += Math.abs(d); } for (let i = 0; i < 3; i++) { const d = (to.t[i] - cam.t[i]) * e; cam.t[i] += d; mv += Math.abs(d); }
+      if (W.k < 1) { W.k = still ? 1 : Math.min(1, (now - mt) / me.MORPH); if (W.k === 1) { W.from = W.view; if (wait != null) { const v = wait; wait = null; W.look(v); } } mv = 1; } if (W.fk < 1) { W.fk = still ? 1 : Math.min(1, (now - ft) / 420); mv = 1; } if (W.play) { W.play(dt); mv = 1; }
+      W.moving = mv > 1e-4; if (W.moving || now - prev > (gl ? 31 : 120) || still) { prev = now; paint(now); if (each) each(W); } if (!still || W.moving) raf = requestAnimationFrame(frame);
+    }, go = (W.go = () => { if (!raf && W.alive) { last = 0; raf = requestAnimationFrame(frame); } });
+    W.size = (a, b) => { const was = D0; w = a; h = b; up = b > 480 ? 24 : 12; px = Math.min(gl ? 1.5 : 1, devicePixelRatio || 1); cv.width = Math.round(a * px); cv.height = Math.round(b * px); D0 = fit(); if (!W.turned) W.reset(true); else to.D *= D0 / was; go(); };
+    W.reset = (now) => { spin = [0, 0]; W.turned = false; D0 = fit(); Object.assign(to, me.CAM[W.view], { D: D0, t: [0, 0, 0] }); cam.yaw = Math.atan2(Math.sin(cam.yaw), Math.cos(cam.yaw)); if (now) Object.assign(cam, to, { t: [...to.t] }); go(); };
+    // cambia vista: ogni puntino va al suo nuovo posto. Se è già in viaggio, prima arriva
+    W.look = (v) => { if (W.k < 1) { wait = v; return; } if (v === W.view) return; W.from = W.view; W.view = v; W.k = 0; mt = performance.now(); W.reset(); };
+    // quanto è accesa ogni cosa: node(i), pair(i), genre(i), rest (polvere di nessuno). Passa morbido da com'è adesso
+    W.light = (node, pair, genre, rest = 1) => { const f = W.fk; Ls.forEach((S) => { const [a, b] = S.w; for (let i = 0; i < S.n; i++) { a[i] += (b[i] - a[i]) * f; const o = S.o[i]; b[i] = o >= 1e6 ? pair(o - 1e6) : o >= 0 ? node(o) : o === -1 ? rest : genre(-2 - o); } if (gl) [a, b].forEach((x, j) => { gl.bindBuffer(gl.ARRAY_BUFFER, S.bw[j]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, x); }); }); W.fk = 0; ft = performance.now(); go(); };
+    // il percorso di una serata: un filo che passa da un brano al successivo. prog = quanti passaggi sono già accesi
+    W.route = (ids) => {
+      if (W.path && W.path.b && gl) for (const b of [...W.path.b, W.path.ba]) gl.deleteBuffer(b); W.path = null; if (!ids || ids.length < 2) return go(); const p = [[], [], []], A = [], rnd = me.rng(ids.join());
+      for (let i = 1; i < ids.length; i++) { const a = T[ids[i - 1]], b = T[ids[i]]; if (a === b) continue; const ca = data.genres[a.g].c, cb = data.genres[b.g].c; for (let s = 0; s < 4; s++) { const M = [0, 1, 2].map((v) => { const l = Math.hypot(...a.P[v].map((x, j) => x - b.P[v][j])), m = me.mix(a.P[v], b.P[v], 0.5).map((x) => x + (rnd() - 0.5) * 0.09); m[v === 2 ? 2 : 1] -= (v === 2 ? -1 : 1) * l * 0.22; return m; }); const pt = (u) => [0, 1, 2].map((v) => [0, 1, 2].map((x) => (1 - u) ** 2 * a.P[v][x] + 2 * u * (1 - u) * M[v][x] + u * u * b.P[v][x])); for (let k = 0; k < 22; k++) for (const u of [k / 22, (k + 1) / 22]) { pt(u).forEach((x, v) => p[v].push(...x)); const c = me.mix(me.mix(ca, cb, u), me.WH, 0.35); A.push(c[0] / 255, c[1] / 255, c[2] / 255, i - 1 + u, rnd(), s ? 0.34 : 0.8, 1); } } }
+      W.path = { p: p.map((x) => new Float32Array(x)), a: new Float32Array(A), n: A.length / 7 }; go();
+    };
+    W.turn = (dx, dy) => { W.turned = true; const s = 3.2 / Math.min(w, h); to.yaw += dx * s; to.pitch -= dy * s; W.hand = [dx * s, -dy * s]; limit(); go(); }; W.fling = (ms) => { spin = ms < 60 && W.hand ? W.hand.map((x) => clamp(x / 16, -0.004, 0.004)) : [0, 0]; W.hand = null; go(); }; W.stop = () => { spin = [0, 0]; };
+    W.pan = (dx, dy) => { W.turned = true; const f = to.D / (me.FOV * h / 2), s = unrot([-dx * f, -dy * f, 0], to); to.t = to.t.map((x, i) => x + s[i]); limit(); go(); };
+    // entra verso (x, y), alla profondità del brano più vicino al puntatore; uscendo torna piano al centro
+    W.zoom = (f, x = w / 2, y = h / 2) => {
+      W.turned = true; const D = to.D, N = clamp(D / f, 0.45, D0 * 1.4), g = 1 - N / D;
+      if (f > 1) { let z = 0, best = 130; for (const t of T) { const p = t.P[W.view], [a, b] = W.at(p, to), d = Math.hypot(a - x, b - y); if (d < best) { best = d; z = rot(p, to)[2]; } } const k = (D - z) / (me.FOV * h / 2), m = unrot([(x - w / 2) * k * g, (y - h / 2 + up) * k * g, z * Math.min(1, g * 2.2)], to); to.t = to.t.map((q, i) => q + m[i]); }
+      else if (N > D) { const e = clamp((N - D) / Math.max(0.01, D0 - D), 0, 1); to.t = to.t.map((q) => q * (1 - e)); } to.D = N; limit(); go();
+    };
+    W.fly = (p, D) => { W.turned = true; spin = [0, 0]; to.t = [...p]; to.D = Math.min(D, D0); limit(); go(); };
+    Object.defineProperty(W, 'D0', { get: () => D0 });
+    W.close = () => { W.alive = false; cancelAnimationFrame(raf); cv.removeEventListener('webglcontextlost', lost); cv.removeEventListener('webglcontextrestored', back); const x = gl && gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); gl = null; };
+    return W;
+  },
+};

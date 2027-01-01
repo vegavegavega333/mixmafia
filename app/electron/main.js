@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const { execFile } = require('child_process');
 const SITE_HOSTS = ['mixmafia.vercel.app'];
-// aggiornamenti automatici dai Release GitHub: scarica in background e installa alla chiusura
+// aggiornamenti dai Release GitHub: li scarica e li installa l'app quando premi Aggiorna (vedi setupUpdates)
 let autoUpdater = null;
 try { ({ autoUpdater } = require('electron-updater')); } catch { /* in sviluppo senza dipendenze */ }
 let mainWin = null;
@@ -70,7 +70,7 @@ function createWindow() {
   // finestra chiusa per sbaglio mentre la musica suona: si chiede conferma (senza questo la X non farebbe niente)
   win.webContents.on('will-prevent-unload', (e) => {
     const r = dialog.showMessageBoxSync(win, { type: 'warning', buttons: ['Continua a suonare', 'Chiudi'], defaultId: 0, cancelId: 0, title: 'MixMafia', message: 'C\'è musica in onda.', detail: 'Se chiudi MixMafia la musica si ferma.' });
-    if (r === 1) e.preventDefault();
+    if (r === 1) e.preventDefault(); else if (upd.state === 'installing') setUpd({ state: 'ready' });   // si resta a suonare: niente riavvio
   });
   win.loadFile(path.join(__dirname, 'index.html'));
   // il titolo della pagina non deve coprire il numero di versione (serve per capire se l'app è aggiornata)
@@ -88,42 +88,56 @@ function candidates() {
   for (const d of dirs) { try { for (const n of fs.readdirSync(d)) out.push(path.join(d, n)); } catch { } }
   return out;
 }
-// Windows: la radice "E:\\" non ha un nome. Si chiede l'etichetta dell'unità (con due chiavette D ed E non dicono quale è quale) e la
-// si tiene finché l'unità resta collegata; se non arriva resta la lettera. Comando fisso, senza niente che venga da fuori.
+// Windows: la radice "E:\\" non ha un nome. Si chiedono a Windows etichetta e tipo di ogni unità (con tre chiavette D, E ed F non dicono quale
+// è quale) e si tengono finché l'unità resta collegata. Comando fisso, senza niente che venga da fuori. Scrive un'unità alla volta: se una non
+// risponde e il tempo scade, valgono i nomi già arrivati.
 const letterOf = (r) => (path.basename(r) ? '' : r.replace(/[\\/:]+$/, ''));
-const labels = new Map();
+const labels = new Map(), tries = new Map(); let asking = null;
 function readLabels() {
   return new Promise((done) => {
     const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const cmd = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; [IO.DriveInfo]::GetDrives() | ? { $_.IsReady } | % { $_.Name + '|' + $_.VolumeLabel }";
-    execFile(exe, ['-NoProfile', '-NonInteractive', '-Command', cmd], { timeout: 6000, windowsHide: true }, (err, out) => {
-      const m = new Map(); if (!err) for (const l of String(out).split(/\r?\n/)) { const i = l.indexOf('|'); if (i > 0) m.set(l.slice(0, i).toUpperCase(), l.slice(i + 1).trim()); }
+    const cmd = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; [IO.DriveInfo]::GetDrives() | ? { $_.IsReady } | % { $_.Name + '|' + [int]$_.DriveType + '|' + $_.VolumeLabel }";
+    execFile(exe, ['-NoProfile', '-NonInteractive', '-Command', cmd], { timeout: 8000, windowsHide: true }, (err, out) => {
+      const m = new Map(); for (const l of String(out || '').split(/\r?\n/)) { const x = /^([A-Z]:\\)\|(\d)\|(.*)$/i.exec(l); if (x) m.set(x[1].toUpperCase(), { type: +x[2], name: x[3].replace(/[\\/|]+/g, ' ').trim() }); }
       done(m);
     });
   });
 }
-async function nameDrives(list) {
-  for (const r of labels.keys()) if (!list.some((d) => d.root === r)) labels.delete(r);
-  if (process.platform === 'win32' && list.some((d) => letterOf(d.root) && !labels.has(d.root))) {
-    const m = await readLabels(); for (const d of list) if (letterOf(d.root) && !labels.has(d.root)) labels.set(d.root, m.get(d.root.toUpperCase()) || '');
-  }
-  for (const d of list) { d.letter = letterOf(d.root); d.name = labels.get(d.root) || path.basename(d.root) || d.letter; }
-  return list;
+// i nomi non fermano la lettura: se tardano, la chiavetta compare come "Chiavetta E" e prende il suo nome appena arriva
+async function askLabels(roots) {
+  if (process.platform !== 'win32') return;
+  const need = roots.filter((r) => letterOf(r) && !labels.has(r) && (tries.get(r) || 0) < 4);
+  if (need.length && !asking) asking = readLabels().then((m) => { for (const r of need) { const v = m.get(r.toUpperCase()); if (v) labels.set(r, v); else tries.set(r, (tries.get(r) || 0) + 1); } }).finally(() => { asking = null; });
+  if (asking) await within(asking, 2500);
 }
+const nameOf = (r) => (labels.get(r) || {}).name || path.basename(r) || 'Chiavetta ' + letterOf(r);
 // Asincrona: un disco lento, addormentato o di rete non deve bloccare la finestra (prima si aspettavano tutti prima di aprirla).
 const exists = (p) => fs.promises.access(p).then(() => true, () => false);
+const within = (p, ms) => { let t; return Promise.race([p, new Promise((ok) => { t = setTimeout(ok, ms); })]).finally(() => clearTimeout(t)); };
+// ogni unità si guarda per conto suo: una che non risponde (lettore vuoto, disco di rete, console che si sta collegando) non ferma le altre
+const looks = new Map(), known = new Map();
+async function look(r) {
+  if (!(await exists(r))) return null;
+  const [engine, pioneer, serato] = await Promise.all([exists(path.join(r, 'Engine Library', 'Database2', 'm.db')), exists(path.join(r, 'PIONEER', 'rekordbox', 'export.pdb')), exists(path.join(r, '_Serato_', 'Subcrates'))]);
+  return { root: r, engine, pioneer, serato };
+}
+async function probe(r) {
+  let l = looks.get(r);
+  if (!l) { l = { at: Date.now() }; l.p = look(r).catch(() => null).then((d) => { known.set(r, d); looks.delete(r); }); looks.set(r, l); }
+  const left = 4000 - (Date.now() - l.at); if (left > 0) await within(l.p, left);
+  return known.get(r) || null;
+}
 async function scanDrives() {
-  const list = [];
   // cartelle o chiavette scelte a mano: restano finché esistono
   for (const p of picked.slice()) if (!(await exists(p))) picked = picked.filter((x) => x !== p);
-  await Promise.all(candidates().map(async (r) => {
-    if (!(await exists(r))) return;
-    const [engine, pioneer, serato] = await Promise.all([exists(path.join(r, 'Engine Library', 'Database2', 'm.db')), exists(path.join(r, 'PIONEER', 'rekordbox', 'export.pdb')), exists(path.join(r, '_Serato_', 'Subcrates'))]);
-    if (engine || pioneer || serato) list.push({ root: r, engine, pioneer, serato });
-  }));
+  const all = (await Promise.all(candidates().map(probe))).filter(Boolean);
+  for (const m of [labels, tries]) for (const r of m.keys()) if (!all.some((d) => d.root === r)) m.delete(r);
+  await askLabels(all.map((d) => d.root));
+  // con un database da DJ sempre; senza, solo le unità rimovibili (tipo 2 per Windows): sono chiavette con dei brani, non dischi del PC
+  const list = all.filter((d) => d.engine || d.pioneer || d.serato || (labels.get(d.root) || {}).type === 2);
   list.sort((a, b) => (a.root < b.root ? -1 : 1));
   for (const p of picked) if (!list.some(d => d.root === p)) list.push({ root: p });
-  return nameDrives(list);
+  return list.map((d) => ({ ...d, letter: letterOf(d.root), name: nameOf(d.root) }));
 }
 function assertLocal(e) { if (!isLocal(e.sender)) throw new Error('accesso negato'); }
 function inside(root, rel) {
@@ -155,7 +169,7 @@ ipcMain.handle('usb:list', async (e, root, rel) => {
   const dir = inside(root, rel), out = [];
   for (const d of await fs.promises.readdir(dir, { withFileTypes: true })) {
     if (d.isDirectory()) out.push({ name: d.name, dir: true });
-    else if (d.isFile()) { try { const st = await fs.promises.stat(path.join(dir, d.name)); out.push({ name: d.name, dir: false, size: st.size, mtime: st.mtimeMs }); } catch { } }
+    else if (d.isFile()) { try { const st = await fs.promises.stat(path.join(dir, d.name)); out.push({ name: d.name, dir: false, size: st.size, mtime: st.mtimeMs }); } catch { out.push({ name: d.name, dir: false }); } } // senza risposta: l'app lo richiede da sola, non deve sparire
   }
   return out;
 });
@@ -213,29 +227,35 @@ function listen() {
   if (live() === (awake != null)) return;
   if (awake == null) awake = powerSaveBlocker.start('prevent-display-sleep'); else { powerSaveBlocker.stop(awake); awake = null; }
 }
-// Aggiornamenti: controlla all'avvio e ogni 30 minuti; quando la nuova versione è scaricata, e non c'è musica in onda, chiede se riavviare subito
-// (altrimenti si installa da sola alla chiusura).
+// ---------- aggiornamenti ----------
+// Controlla all'avvio e ogni 30 minuti e lo dice alla pagina (src/update.js). Si scarica solo quando si preme Aggiorna, con l'avanzamento, e si installa
+// quando si preme Riavvia. Chi rimanda dopo averla scaricata la trova installata alla prossima apertura.
+let upd = { state: 'none' };   // none, new, down, ready, installing, error
+function setUpd(x) { upd = { ...upd, ...x }; if (mainWin && !mainWin.isDestroyed() && isLocal(mainWin.webContents)) mainWin.webContents.send('update:state', upd); }
+const updater = () => (autoUpdater && app.isPackaged ? autoUpdater : null);
 function setupUpdates() {
-  if (!autoUpdater || !app.isPackaged) return;
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
-  let asked = false;
-  autoUpdater.on('update-downloaded', async (info) => {
-    if (asked) return; asked = true;
-    for (listen(); live(); listen()) await new Promise((r) => setTimeout(r, 5000));
-    const win = mainWin && !mainWin.isDestroyed() ? mainWin : BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && isLocal(w.webContents));
-    if (!win) return;
-    const { response } = await dialog.showMessageBox(win, {
-      type: 'info', buttons: ['Riavvia e aggiorna', 'Più tardi'], defaultId: 0, cancelId: 1,
-      title: 'Aggiornamento MixMafia', message: `È pronta MixMafia ${info.version}`,
-      detail: 'Riavvia ora per usarla. Se scegli "Più tardi", si installa da sola quando chiudi MixMafia.',
-    });
-    if (response === 0) setImmediate(() => autoUpdater.quitAndInstall(true, true));
-  });
-  autoUpdater.on('error', (e) => console.error('aggiornamento', e?.message || e));
-  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  const u = updater(); if (!u) return;
+  u.autoDownload = false;
+  u.autoInstallOnAppQuit = true;
+  u.on('update-available', (i) => { const f = (i.files || []).find((x) => /\.exe$/i.test(x.url || '')); setUpd({ state: 'new', version: i.version, size: (f && f.size) || 0 }); });
+  u.on('download-progress', (p) => { if (upd.state === 'down') setUpd({ percent: p.percent, done: p.transferred, total: p.total, speed: p.bytesPerSecond }); });
+  u.on('update-downloaded', () => setUpd({ state: 'ready', percent: 100 }));
+  u.on('error', (e) => { console.error('aggiornamento', e?.message || e); if (upd.state === 'down') setUpd({ state: 'error' }); });
+  // mentre scarica o quando è già pronta un altro controllo la farebbe ripartire da capo
+  const check = () => { if (['none', 'new', 'error'].includes(upd.state)) u.checkForUpdates().catch(() => {}); };
   check();
   setInterval(check, 30 * 60e3);
 }
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+ipcMain.handle('update:get', (e) => { assertLocal(e); return { ...upd, current: app.getVersion() }; });
+ipcMain.handle('update:download', async (e) => {
+  assertLocal(e); const u = updater(); if (!u || (upd.state !== 'new' && upd.state !== 'error')) return;
+  setUpd({ state: 'down', percent: 0, done: 0, total: 0, speed: 0 });
+  try { await u.downloadUpdate(); } catch (err) { console.error('aggiornamento', err?.message || err); if (upd.state !== 'ready') setUpd({ state: 'error' }); }
+});
+// Prima si chiude la finestra, così la pagina può ancora dire di no se c'è musica; l'installatore parte solo a finestra chiusa.
+ipcMain.handle('update:install', (e) => { assertLocal(e); if (!updater() || upd.state !== 'ready' || !mainWin) return; setUpd({ state: 'installing' }); setTimeout(() => { if (mainWin && !mainWin.isDestroyed()) mainWin.close(); }, 900); });
+app.on('window-all-closed', () => {
+  if (upd.state === 'installing') { updater().quitAndInstall(true, true); setTimeout(() => app.quit(), 5000); return; }   // se l'installatore non parte si chiude e basta
+  if (process.platform !== 'darwin') app.quit();
+});
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

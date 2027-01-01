@@ -8,7 +8,7 @@ const FileCheck = {
   async load() { if (this._ld) return; this._ld = true; try { const d = await DB.get('meta', '__fileq'); if (d && d.v === this.V) this.data = d.q; } catch (e) { } },
   save() { DB.put('meta', '__fileq', { v: this.V, q: this.data }); },
   lossless: (t) => /\.(wav|flac|aiff?)$/i.test(t.name),
-  kbps(t) { const s = t.a ? t.a.duration || t.a.nBeats * 60 / t.a.bpm : 0; return s ? Math.round(t.file.size * 8 / s / 1000) : 0; },
+  kbps(t) { if (t.kb) return t.kb; const s = t.a ? t.a.duration || t.a.nBeats * 60 / t.a.bpm : 0; return s ? Math.round(t.file.size * 8 / s / 1000) : 0; },
 
   // ---------- leggere un pezzo ----------
   async piece(t) {
@@ -49,7 +49,7 @@ const FileCheck = {
     if ((k && k <= 170 && !ll && /mp3/i.test(form)) || like === 128) return { kind: 'low', like: like || k, txt: `${form} ${k || ''}`.trim() + (like && like < k ? `, suona come un ${like}` : ''), c };
     return null;
   },
-  score(t) { const s = this.say(t), k = this.kbps(t); return (s ? Math.min(s.like || k, 192) : this.lossless(t) ? 1000 : Math.min(k || 250, 330)) + (Usb.on && t.usb ? 0 : 0.5); },
+  score(t) { const s = this.say(t), k = this.kbps(t); return (s ? Math.min(s.like || k, 192) : this.lossless(t) ? 1000 : Quality.score(t) || 250) + (Usb.on && t.usb ? 0 : 0.5); },
   // gruppi di file con lo stesso pezzo, il migliore per primo
   doubles() {
     const g = Same.group([], 'copy'), m = new Map(); for (const t of this.pool()) { const f = g.find(t); if (f) { const r = m.get(f) || [f]; r.push(t); m.set(f, r); } else g.add(t); }
@@ -66,7 +66,7 @@ const FileCheck = {
       try { const b = await this.piece(t); await breathe(); this.data[t.key] = { c: this.cutoff(b) }; } catch (e) { if (e && e.name === 'EncodingError') this.data[t.key] = { c: 0, no: 1 }; } // chiavetta staccata a metà: non si segna, si riprova la prossima volta
       w.n++; if (++sv % 25 === 0) this.save(); if (this.win === w) this.paint(w); await breathe();
     }
-    if (sv) this.save(); if (this.win === w) { w.done = true; this.paint(w); }
+    if (sv) { this.save(); Quality.ver++; } if (this.win === w) { w.done = true; this.paint(w); }
   },
   // tiene il migliore: nelle playlist prende il posto degli altri, che escono dalla libreria. I file sul disco restano
   keep(l) {

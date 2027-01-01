@@ -53,13 +53,13 @@ const Phone = {
     // tre gruppi, dal più usato: dove vai, cosa accendi, il resto. Storico sta in Libreria; backup, account e aiuto in Impostazioni
     const G = [['go', [['mix', 'Suona', S('mix')], ['lib', 'Libreria', S('lib')], ['auto', 'Automix', S('auto')], ['friends', 'Amici', S('friends')]]],
       ['on', [['hp', 'Cuffia', Phones.ICON], ['quant', 'Quantize', own('#quantize svg')], ['rec', 'Registra', S('rec')]]],
-      ['etc', [['mashup', 'Brano', tab('mashup')], ['fx', 'Switch', tab('fx')], ['requests', 'Richieste', tab('requests')], ['connect', 'Collega', tab('connect')]]]];
+      ['etc', [['suoni', 'Suoni', tab('suoni')], ['mashup', 'Brano', tab('mashup')], ['fx', 'Switch', tab('fx')], ['requests', 'Richieste', tab('requests')], ['connect', 'Collega', tab('connect')]]]];
     const b = this.btn = document.createElement('button'); b.id = 'phMenu'; b.innerHTML = this.svg('menu') + '<i></i>'; b.setAttribute('aria-controls', 'phNav'); b.onclick = () => this.open(!this.shown);
     const n = this.nav = document.createElement('nav'); n.id = 'phNav'; n.setAttribute('aria-label', 'Menu'); n.inert = true;
     n.innerHTML = `<div class="ph-top"></div>${G.map(([g, l]) => `<div class="ph-g ${g}">${l.map(([k, t, i]) => `<button data-v="${k}" title="${t}"><i>${i}</i><span>${t}</span></button>`).join('')}</div>`).join('')}`;
     const top = n.firstChild, m = $('.master'); m.title = 'Volume generale'; top.append(m);
     const small = (k, t, i) => { const f = document.createElement('button'); f.dataset.v = k; f.title = t; f.setAttribute('aria-label', t); f.innerHTML = i; top.append(f); };
-    if (!this.app) small('full', 'Schermo intero', S('full')); small('set', 'Impostazioni', own('#settingsBtn svg'));
+    if (!this.app) small('full', 'Schermo intero', S('full')); small('soul', 'La tua DJ Soul', '<i class="ph-me"></i>'); small('set', 'Impostazioni', own('#settingsBtn svg'));
     n.onclick = (e) => { const x = e.target.closest('button[data-v]'); if (x) this.pick(x.dataset.v); };
     const veil = document.createElement('div'); veil.id = 'phVeil'; veil.onclick = () => this.open(false);
     addEventListener('keydown', (e) => { if (e.key === 'Escape' && this.shown) this.open(false); });
@@ -80,7 +80,7 @@ this.btn.title = 'Apri il menu'; this.btn.setAttribute('aria-label', 'Apri il me
     if (k === 'rec') { $('#rec').click(); return this.lamps(); }
     this.open(false);
     if (k === 'mix' || k === 'lib' || k === 'friends') this.go(k); else if (k === 'auto') showTab('automix');
-    else if (k === 'hp') { this.go('mix'); $('#hpBtn').click(); } else if (k === 'full') this.full(true); else if (k === 'set') $('#settingsBtn').click();
+    else if (k === 'hp') { this.go('mix'); $('#hpBtn').click(); } else if (k === 'full') this.full(true); else if (k === 'set') $('#settingsBtn').click(); else if (k === 'soul') DjSoul.open();
     else { const b = $(`.tabs [data-tab="${k}"]`); if (b) b.click(); } // Richieste e Collega si preparano al clic sulla loro scheda
   },
   lamps() {

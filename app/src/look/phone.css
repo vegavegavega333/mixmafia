@@ -134,14 +134,14 @@ html.phone{--wv:72px;--mb:46px;--gap:6px;--sx:max(env(safe-area-inset-left,0px),
 .phone .panel .bar{padding:5px 8px}.phone .panel .bar input[type=search]{height:36px!important;font-size:16px;user-select:text;-webkit-user-select:text}
 .phone #lib th{font-size:12.5px;padding:7px 6px}.phone #lib :is(th,td):is(:nth-child(1),:nth-child(6),:nth-child(7)){display:none}
 .phone #lib tr.sp td{display:table-cell}
-.phone #lib th:nth-child(3){width:26%!important}.phone #lib th:nth-child(4){width:52px!important}.phone #lib th:nth-child(5){width:54px!important}.phone #lib th:nth-child(8){width:134px!important}
+.phone #lib th:nth-child(3){width:26%!important}.phone #lib th:nth-child(4){width:52px!important}.phone #lib th:nth-child(5){width:54px!important}.phone #lib th:nth-child(9){width:134px!important}
 .phone #libBody td{height:40px;padding:0 6px}.phone #libBody td:nth-child(2){font-size:14.5px}.phone #libBody .cov{width:32px;height:32px;margin-right:8px}
 .phone #libBody td.act{position:relative;width:auto;padding:0}
 .phone #libBody tr.trk .rowact{right:0;gap:2px;padding:0 4px 0 0;opacity:1;pointer-events:auto;background:none}
 .phone #libBody tr.trk .rowact button{width:42px;height:36px;font:700 14px var(--num);border:0;border-radius:9px;background:rgba(255,255,255,.07)}
 .phone .rowact [data-act=A]{color:var(--a)}.phone .rowact [data-act=B]{color:var(--b)}
-.phone #libBody tr.trk:not(.sel) .rowact button:not([data-act=A],[data-act=B],[data-act=Q]){display:none}
-.phone .rowact button:not([data-act=A],[data-act=B],[data-act=Q]){order:-1}/* A, B e Q non si spostano mai da sotto il dito */
+.phone #libBody tr.trk:not(.sel) .rowact button:not([data-act=A],[data-act=B],[data-act=Q],[data-act=N]){display:none}
+.phone .rowact button:not([data-act=A],[data-act=B],[data-act=Q],[data-act=N]){order:-1}/* A, B, N e Q non si spostano mai da sotto il dito */
 .phone .plact .seg{display:none}
 .phone #libBody tr.trk.sel .rowact{padding-left:26px;background:linear-gradient(90deg,transparent,#23262e 24px)}
 

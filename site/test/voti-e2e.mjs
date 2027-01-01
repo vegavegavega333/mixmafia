@@ -73,10 +73,14 @@ await p.reload(); await p.waitForFunction(() => window.__dj); ok('alla riapertur
 await p.click('#settingsBtn'); await p.click('.st-nav button[data-sec=account]'); await sleep(500); if (SHOT) { await p.locator('#stVoteOn').evaluate((e) => e.closest('.st-row').scrollIntoView({ block: 'end' })); await p.screenshot({ path: SHOT + '/impostazioni.png' }); }
 const t1 = await p.evaluate(() => { const G = __dj.Settings, v = document.querySelector('#stVotes').textContent; G.go('fx'); const l = document.querySelector('#stLearn').closest('.st-row').textContent; G.go('account'); return [v, l]; }); ok('Impostazioni: quanti voti e cosa piace', t1[0] === '14 voti' && /14 voti/.test(t1[1]) && /Ti piacciono: Echo out, EQ a tre bande/.test(t1[1]), t1);
 
+// ---------- nota sotto il voto ----------
+asked = []; await p.evaluate(() => __dj.Votes.note('a2|1|9', 'b2|1|9', { style: 'echo' }, 'un po\' più di "intro" <b>')); const nr = () => rows(U1).find((x) => x.a === 'a2|1' && x.b === 'b2|1');
+ok('la nota arriva col suo voto, e si manda solo quello', await until(() => nr().vote.note) && nr().vote.note.echo === 'un po\' più di "intro" <b>' && nr().vote.s.echo === 1 && asked.length === 1 && asked[0].votes.length === 1, nr());
+
 // ---------- altro computer, altra persona ----------
 const q = await pc('mmd_uno'); await cast(q, 'q1|1|9', 'q2|1|9', 'slam', 1); await q.waitForSelector('.vs-note', { timeout: 9000 }); await q.click('.vs-note .primary');
 ok('altro computer: arrivano i voti e lo stile', await until(() => q.evaluate(() => __dj.Votes.from.size === 15 && __dj.Taste.top()[0] === 'Echo out')) && await share(q, 'echo') > e0 * 2.5);
-ok('e i suoi si aggiungono', await until(() => rows(U1).length === 15)); ok('il cuore si porta dietro com\'era lo switch', await q.evaluate(() => { const r = __dj.Votes.get('a2|1', 'b2|1'); return r.how && r.how.L === 32; }));
+ok('e i suoi si aggiungono', await until(() => rows(U1).length === 15)); ok('il cuore si porta dietro com\'era lo switch', await q.evaluate(() => { const r = __dj.Votes.get('a2|1', 'b2|1'); return r.how && r.how.L === 32; })); ok('e la nota', await q.evaluate(() => __dj.Votes.noteOf('a2|1', 'b2|1', 'echo')) === 'un po\' più di "intro" <b>');
 const w = await pc('mmd_due'); await cast(w, 'w1|1|9', 'w2|1|9', 'roll', 1); await w.waitForSelector('.vs-note', { timeout: 9000 }); await w.click('.vs-note .primary'); await until(() => rows(U2).length === 1);
 ok('un\'altra persona ha il suo stile, non quello degli altri', rows(U2).length === 1 && await w.evaluate(() => __dj.Votes.from.size) === 1 && Math.abs(await share(w, 'echo') - e0) < 0.02 && await share(w, 'roll') > r0 * 1.3);
 await enter(q, 'mmd_due'); ok('due account sullo stesso computer non si mescolano', await until(() => q.evaluate(() => !!document.querySelector('.vs-note'))) && (await q.click('.vs-note .primary'), await until(() => q.evaluate(() => __dj.Votes.from.size === 16)), await sleep(800), rows(U2).length === 1) && await q.evaluate(() => __dj.Taste.n) === 1, [rows(U2).length, await q.evaluate(() => __dj.Taste.n)]);

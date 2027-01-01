@@ -525,7 +525,7 @@ const Jam = (() => {
   const loaded = (d) => !d.playing && !!d.buffer && d !== Automix.lead && d.autoT !== d.track && !!Automix.spare(d);
   const both = () => linked() && am && am.on, jobs = () => core().jam.filter((x) => !x.played), own = (it) => it.j[0] === core().role[0];
   // lo switch tra due miei deck, con i suoi tempi: il socio ne vede luci e avanzamento sui deck C e D
-  function mixInfo() { const t = Automix.trans; if (!t || t.O.remote || t.I.remote) return null; if (!t.view) { const e = (x) => Math.round(core().epochOf(x)); t.view = { o: t.O.id, i: t.I.id, p: e(t.tPrep), s: e(t.tStart), e: e(t.tEnd), bd: +t.bd.toFixed(4), L: t.L, f: t.style, k: t.kind }; } return t.view; }
+  function mixInfo() { const t = Automix.trans; if (!t || t.O.remote || t.I.remote) return null; if (!t.view) { const e = (x) => Math.round(core().epochOf(x)); t.view = { o: t.O.id, i: t.I.id, p: e(t.tPrep), s: e(t.tStart), e: e(t.tEnd), bd: +t.bd.toFixed(4), L: t.L, f: Lab.twin(t.style), k: t.kind }; } return t.view; }
   const amInfo = () => ({ on: Automix.on && !Automix.oneShot, lead: Automix.lead ? Automix.lead.id : null, tr: !!Automix.trans, ctl: opt.ctl, bk: [bank.A, bank.B], ld: ['A', 'B'].filter((id) => loaded(decks[id])).length, xf: +xfVal.toFixed(3), mx: linked() ? mixInfo() : null });
   let mix = null, mixK = '';
   function seeMix(m) {
@@ -607,7 +607,7 @@ const Jam = (() => {
     const e = steady(tr.tStart) - tr.pact - g.done, off = Math.abs(e), top = off > 60 ? 0.04 : 0.02, push = off > 2 && off < 600 ? clamp(e / 800, -top, top) : 0, to = g.base * (1 + push); tr.err = e;
     if (Math.abs(to - g.set) > 1e-5) { d.setRate(to); g.set = d.rateNow; }
   }
-  const NUMS = ['m', 'L', 'R', 'inBeat', 'land', 'rO', 'mult', 'oBpm', 'iBpm', 'diff', 'drop', 'keyS'], FLAGS = ['cont', 'ib', 'liked', 'share', 'flow'];
+  const NUMS = ['m', 'L', 'R', 'inBeat', 'land', 'rO', 'mult', 'oBpm', 'iBpm', 'diff', 'drop', 'keyS'], FLAGS = ['cont', 'ib', 'liked', 'share', 'flow', 'bed'];
   // il riassunto del vecchio e la sua parte del passaggio arrivano dalla rete: si prendono solo se sono della forma giusta. Con un socio che ha
   // la versione di prima mancano, e i due PC usano la divisione fissa
   const three = (a, lo, hi) => Array.isArray(a) && a.length === 3 && a.every((v) => typeof v === 'number' && Number.isFinite(v)) ? a.map((v) => clamp(v, lo, hi)) : null;

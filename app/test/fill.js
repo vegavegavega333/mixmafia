@@ -39,10 +39,10 @@ const DIR = process.argv[2] || '/tmp/sim'; let bad = 0; const ok = (n, c, x) => 
     // B2B: il riassunto che parte per l'altro PC dice la stessa cosa che si sente qui, tratto per tratto, ed è piccolo
     const PP = { L: 32, m: 64, iBpm: A.a.bpm, rO: 1, flow: true }, pr = am.profile(A, PP), qui = am.fine(A, A.posOfBeat(64 + 8), A.posOfBeat(64 + 12), undefined, 3).map((e) => 20 * Math.log10(e + 1e-6));
     out.b2b = { uguale: pr.e[2].every((e, i) => Math.abs(e - qui[i]) < 0.2), tratti: pr.e.length === 8 && pr.w.length === 8 && pr.v.length === 32, piccolo: JSON.stringify(pr).length < 1200, cuore: am.profile(A, { ...PP, flow: false }) === null };
-    // il nuovo canta dal primo beat e non ha intro: entra una volta sola, non riparte da capo a ogni giro. Se non canta, o se quel passaggio ha un cuore, tutto come prima
-    const drop = am.dropOf(B.a), giro = async (sung, more) => { await fake(B, 'house2', () => 0.2, sung); const P = am.noRepeat(B, { L: 24, inBeat: drop, land: drop, loopIn: { from: drop, len: 8, wraps: 3 }, style: 'bassswap', ...more }); return [P.loopIn && P.loopIn.wraps, P.land - P.inBeat]; };
+    // il nuovo canta dal primo beat e non ha intro: gira la sola base e sul drop entra tutto, mai il suo primo ritornello senza bassi. Se non canta, o se quel passaggio ha un cuore, tutto come prima
+    const drop = am.dropOf(B.a), giro = async (sung, more) => { await fake(B, 'house2', () => 0.2, sung); const P = am.noRepeat(B, { L: 24, inBeat: drop, land: drop, loopIn: { from: drop, len: 8, wraps: 3 }, style: 'bassswap', ...more }); return [P.loopIn && P.loopIn.wraps, P.land - P.inBeat, !!P.bed]; };
     const si = () => true; out.giro = { canta: await giro(si), base: await giro(no), cuore: await giro(si, { liked: true }), scambio: await giro(si, { style: 'vocalswap' }), intro: await giro(si, { land: drop + 8 }) };
-    B.track.entry = 'drop'; await fake(B, 'house2', () => 0.2, si); const PD = plan('bassswap'); out.giro.piano = [PD.loopIn, PD.land - PD.inBeat - PD.L]; B.track.entry = null;
+    B.track.entry = 'drop'; await fake(B, 'house2', () => 0.2, si); const PD = plan('bassswap'); out.giro.piano = [PD.bed, PD.land - PD.inBeat]; B.track.entry = null;
     // il brano in onda sta per finire: il passaggio si accorcia quanto basta, e il vecchio arriva in fondo. Con tempo davanti resta lungo com'era
     await fake(B, 'house2', () => 0.2, no); await fake(A, 'house1', () => 0.2, no); const end = A.a.lastSoundBeat, br = B.a.beatLen;
     out.coda = [200, 40, 30, 22, 14].map((n) => { A.pausedPos = A.posOfBeat(end - n); const P = plan('bassswap'); return { n, L: P.L, R: P.R, m: end - P.m, manca: P.m + (P.L - 1) * br * P.rO / A.a.beatLen - end }; }); A.pausedPos = 0;
@@ -57,8 +57,8 @@ const DIR = process.argv[2] || '/tmp/sim'; let bad = 0; const ok = (n, c, x) => 
   ok('voce mai sentita o switch già col cuore: come prima', r.eco.zitto[0] === 32 && r.eco.cuore[0] === 32);
   ok('BPM lontani: si guarda il pezzo che suona davvero', Object.values(r.span).every(Boolean), r.span);
   ok('B2B: il riassunto per il PC del socio è fedele e piccolo', Object.values(r.b2b).every(Boolean), r.b2b);
-  ok('il nuovo che canta subito entra una volta sola', r.giro.canta[0] === null && r.giro.canta[1] === 24 && r.giro.piano[0] === null && r.giro.piano[1] === 0, r.giro);
-  ok('solo base, cuore, Scambio voce o giro di intro: come prima', [r.giro.base, r.giro.cuore, r.giro.scambio, r.giro.intro].every((x) => x[0] === 3), r.giro);
+  ok('il nuovo che canta subito: prima la sola base, poi il drop intero', r.giro.canta.join() === '3,0,true' && r.giro.piano.join() === 'true,0', r.giro);
+  ok('non canta, cuore, Scambio voce o giro di intro: come prima', [r.giro.base, r.giro.cuore, r.giro.scambio, r.giro.intro].every((x) => x[0] === 3 && !x[2]), r.giro);
   ok('brano quasi finito: switch più corto e vecchio fino in fondo', r.coda[0].L === 32 && r.coda.every((x, i) => (i > 3 || x.manca <= 1) && (!i || x.L <= r.coda[i - 1].L)) && r.coda[4].L === 8, r.coda);
   ok('nessun errore', !errs.length, errs); await b.close(); console.log(bad ? bad + ' ERRORI' : 'TUTTO OK'); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

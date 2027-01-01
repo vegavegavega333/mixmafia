@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         gruppo: [insieme, solo]   # due metà su due macchine: in fila superavano il tempo massimo
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -74,7 +74,7 @@ jobs:
   windows-prova:
     if: github.event_name == 'pull_request'
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       MM_API: https://tvqrqhqhebqvltjiulwx.supabase.co/functions/v1/api
       MM_SITE: https://mixmafia.vercel.app
@@ -99,6 +99,16 @@ jobs:
           test ! -e app/electron/dist/win-unpacked/resources/app-update.yml   # la prova non si aggiorna da sola
           ls "$APPDATA" | grep -i mixmafia
           test -d "$APPDATA/mixmafia-anteprima" && test ! -e "$APPDATA/mixmafia"   # dati suoi, non quelli di MixMafia vera
+      # due versioni di prova, la seconda servita da questo computer: dal tasto Aggiorna alla riapertura
+      - name: Si aggiorna da dentro
+        shell: bash
+        run: |
+          cp app/electron/dist/MixMafia-Anteprima-Setup.exe "$RUNNER_TEMP/"
+          cd app/electron
+          for v in 1 2; do node test/aggiorna.js prepara $v; npx electron-builder --win nsis --publish never; mkdir -p "$RUNNER_TEMP/v$v"; cp dist/*.exe dist/*.blockmap dist/latest.yml "$RUNNER_TEMP/v$v/"; done
+          mkdir -p "$RUNNER_TEMP/foto"
+          SHOT="$RUNNER_TEMP/foto" NODE_PATH="$RUNNER_TEMP/t/node_modules" node test/aggiorna.js "$RUNNER_TEMP/v1" "$RUNNER_TEMP/v2"
+          cp "$RUNNER_TEMP/MixMafia-Anteprima-Setup.exe" dist/   # resta scaricabile l'anteprima che non si aggiorna
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: MixMafia-anteprima-Windows

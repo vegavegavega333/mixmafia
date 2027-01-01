@@ -160,7 +160,7 @@ h2{flex:1;font-size:28px;font-stretch:78%;font-weight:800;line-height:1.05}
 .qi .ib{margin-right:-12px}
 .void{color:var(--dim);padding:10px 0;max-width:36ch}
 .vol{display:flex;align-items:center;gap:16px}
-.vol svg{width:26px;height:26px;color:var(--dim);flex:none}
+.vol.mv{margin-top:14px;padding:0 4px}.vol.mv span,.vol.mv b{flex:none;color:var(--dim);font-weight:600}.vol.mv b{min-width:30px;text-align:right;font-variant-numeric:tabular-nums}h2 small{margin-left:10px;font-size:16px;font-weight:600;color:var(--dim)}.pick[hidden]{display:none}
 input[type=range]{-webkit-appearance:none;appearance:none;flex:1;min-width:0;height:44px;margin:0;background:transparent;touch-action:pan-y}
 input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:8px;background:linear-gradient(90deg,#eef0f6 var(--f,50%),#2a2f3b var(--f,50%))}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;border-radius:50%;background:#fff;margin-top:-10px;box-shadow:0 2px 8px rgba(0,0,0,.5)}
@@ -190,7 +190,8 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
 /* voto allo switch: arriva dal basso, sotto il pollice, senza spostare niente della pagina */
-.vote{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);max-width:516px;margin:0 auto;z-index:15;display:flex;align-items:center;gap:14px;padding:14px 14px 14px 18px;border-radius:24px;background:#1a1d25;box-shadow:0 18px 44px -8px #000,inset 0 0 0 1px rgba(255,255,255,.08);touch-action:none;--vs:58px;--vg:8px}
+.vote{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);max-width:516px;margin:0 auto;z-index:15;display:flex;align-items:center;gap:14px;padding:14px 14px 14px 18px;border-radius:24px;background:#1a1d25;box-shadow:0 18px 44px -8px #000,inset 0 0 0 1px rgba(255,255,255,.08);touch-action:none;flex-wrap:wrap;--vs:58px;--vg:8px}
+.vote .vn{--vf:16px;flex:1 0 100%;touch-action:auto}.vote .vn textarea{padding:10px 13px;min-height:44px}
 .vote .tx{flex:1;min-width:0}.vote b{display:block;font-size:19px;font-stretch:78%;font-weight:800;line-height:1.15}
 .vote .ab{margin-top:4px;font-size:14.5px;color:var(--dim);line-height:1.3}.vote .ab span{display:block}
 .open .vote{visibility:hidden}
@@ -435,7 +436,10 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
       Art.fill(q);
     }
     $('#qv').hidden = !!Q.length; put('#qv', am.full ? 'Vuota. L\'Automix sceglie da solo brani con BPM simile.' : 'Vuota. Aggiungi i brani che vuoi suonare dopo.');
-    const v = $('#vol'); if (Date.now() > (v._mine || 0)) { v.value = S.master; v.style.setProperty('--f', (S.master * 100) + '%'); }
+    const v = $('#vol'); if (Date.now() > (v._mine || 0)) { v.value = S.master; v.style.setProperty('--f', (S.master * 100) + '%'); put('#volN', Math.round(S.master * 100)); }
+    // "lascia finire": solo se il computer lo conosce e l'Automix è acceso. Vale per il brano in onda, poi si spegne da solo
+    const wh = $('#whSw'); $('#whR').hidden = am.whole === undefined || !am.on; if (Date.now() > (wh._mine || 0)) { wh.classList.toggle('on', !!am.whole); wh.setAttribute('aria-checked', am.whole ? 'true' : 'false'); }
+    put('#qn', S.n > Q.length ? `${S.n} brani` : Q.length || '');
     Vote.sync(am.vote);
     phase(); tick(); Art.pump();
   }
@@ -443,25 +447,41 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
   // quando compare e quando va via lo decide il computer; il tocco si vede subito, senza aspettare la risposta
   VoteUI.style();
   const Vote = {
-    el: null, n: 0, mine: 0, gone: 0,
+    el: null, n: 0, mine: 0, gone: 0, ok: 0,
+    typing() { const f = this.el && this.el.querySelector('.vn'); return !!f && f.busy(); },
     sync(v) {
+      if (this.typing() && (!v || v.n !== this.n)) return; // chi sta scrivendo non va interrotto
       if (!v || v.n === this.gone) { if (this.el && !v) this.hide(); return; }
       if (!this.el || this.n !== v.n) { this.hide(true); this.show(v); }
-      else if (Date.now() > this.mine) { VoteUI.set(this.el.querySelector('.vt'), v.v, true); VoteUI.swap(this.el.querySelector('b'), v.t); }
+      else if (Date.now() > this.mine) { this.nt = v.nt; VoteUI.set(this.el.querySelector('.vt'), v.v, true); if (Date.now() > this.ok) VoteUI.swap(this.el.querySelector('b'), v.t); this.note(v.v, v.nt, v.ns); }
     },
+    // il campo c'è solo dopo il voto, e solo se il computer sa salvarlo (nt manca nelle versioni vecchie)
+    note(x, t, shared) {
+      const el = this.el, n = this.n; let f = el.querySelector('.vn'); if (t === undefined) return; if (!x) { if (f) f.remove(); return; } if (f) return f.set(t);
+      // "Nota salvata" solo quando lo dice il computer
+      const y0 = el.offsetHeight; let sv = !!t, end = false; const thank = () => { if (this.el !== el || !sv || !end) return; this.ok = Date.now() + 2000; VoteUI.swap(el.querySelector('b'), VoteUI.thanks); };
+      f = VoteUI.field(t, {
+        shared, type: () => this.lift(), out: () => { this.mine = Date.now() + 1500; this.lift(); },
+        save: (s) => { this.mine = Date.now() + 2500; this.nt = s; sv = false; cmd('note', { n, t: s }, (r) => { if (r && r.ok === false) f.retry(); else { sv = !!s; thank(); } this.mine = Date.now() + 150; }); },
+        done: () => { end = true; thank(); },
+      });
+      el.append(f); if (!VoteUI.still) { f.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: 80, easing: VoteUI.OUT, fill: 'backwards' }); el.animate([{ transform: `translateY(${el.offsetHeight - y0}px)` }, { transform: 'none' }], { duration: 380, easing: VoteUI.OUT }); }
+    },
+    // sopra la tastiera: sul telefono copre quello che sta in fondo alla pagina
+    lift() { const el = this.el, w = window.visualViewport; if (!el) return; const k = w && this.typing() ? Math.max(0, innerHeight - w.height - w.offsetTop) : 0; el.style.bottom = k > 40 ? k + 10 + 'px' : ''; },
     show(v) {
       this.n = v.n; const el = this.el = document.createElement('div'); el.className = 'vote'; const o = v.o === 'B' ? ['b', 'a'] : ['a', 'b']; el.style.setProperty('--va', `var(--${o[0]})`); el.style.setProperty('--vb', `var(--${o[1]})`);
       el.innerHTML = `<div class="tx"><b class="cut">${esc(v.t)}</b><div class="ab"><span class="cut">Da ${esc(v.a)}</span><span class="cut">a ${esc(v.b)}</span></div></div>${VoteUI.html(v.v)}`;
-      document.body.append(el); $('#toast').classList.add('up');
+      document.body.append(el); $('#toast').classList.add('up'); this.nt = v.nt; this.ns = v.ns; this.note(v.v, v.nt, v.ns);
       if (!VoteUI.still) { el.animate([{ opacity: 0, transform: 'translateY(130%) scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 560, easing: VoteUI.SPRING }); VoteUI.enter(el.querySelector('.vt'), 200); }
       el.addEventListener('click', (e) => {
         const b = e.target.closest('.vb'); if (!b) return; const x = VoteUI.next(b); this.mine = Date.now() + 2500;
-        buzz(x > 0 ? [10, 50, 24] : x < 0 ? [30] : 8); VoteUI.set(el.querySelector('.vt'), x, true); VoteUI.swap(el.querySelector('b'), VoteUI.said(x));
+        buzz(x > 0 ? [10, 50, 24] : x < 0 ? [30] : 8); VoteUI.set(el.querySelector('.vt'), x, true); VoteUI.swap(el.querySelector('b'), VoteUI.said(x)); this.note(x, this.nt, this.ns);
         cmd('vote', { n: v.n, v: x }, () => { this.mine = Date.now() + 150; }, true);
       });
       // si manda via trascinandolo giù
       el.addEventListener('pointerdown', (e) => {
-        if (e.target.closest('.vb')) return; const y0 = e.clientY; let dy = 0; el.setPointerCapture(e.pointerId);
+        if (e.target.closest('.vb,.vn')) return; const y0 = e.clientY; let dy = 0; el.setPointerCapture(e.pointerId);
         const mv = (ev) => { dy = Math.max(0, ev.clientY - y0); el.style.transform = `translateY(${dy}px)`; };
         const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); if (dy > 36) { this.gone = v.n; this.hide(false, dy); } else if (dy) { el.style.transform = ''; if (!VoteUI.still) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 320, easing: VoteUI.SPRING }); } };
         el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
@@ -473,6 +493,7 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
       el.animate([{ opacity: 1, transform: `translateY(${dy}px)` }, { opacity: 0, transform: 'translateY(130%) scale(.96)' }], { duration: 340, delay: dy ? 0 : 120, easing: 'cubic-bezier(.5,0,.8,.4)', fill: 'both' }).onfinish = () => el.remove();
     },
   };
+  if (window.visualViewport) for (const k of ['resize', 'scroll']) visualViewport.addEventListener(k, () => Vote.lift());
   // "in arrivo": switch chiesto e non ancora partito. Lo dice il computer (plan.now); until copre l'attesa della sua risposta
   let until = 0;
   function armed() {
@@ -512,12 +533,14 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
     <div class="air none-air" id="noair"><h1>Niente in onda</h1><p>Accendi l'Automix oppure fai partire un deck.</p></div>
     <div class="nxt no" id="nxt"><i class="cov none" id="nxC"></i><div class="tx"><b class="cut" id="nxT"></b><span id="nxS"></span></div><span class="left" id="left"></span><p id="amMsg"></p></div>
     <div class="gow"><button class="go" id="now" data-hold="now"><i class="full"></i><i class="dark"></i><i class="fill"><b></b></i><i class="l"></i><i class="r"></i><span><strong id="nowT">Switch ora</strong><span class="sub" id="nowSub">Tieni premuto</span></span>${I.gear}</button><canvas class="smoke" id="smoke" aria-hidden="true"></canvas></div>
+    <div class="vol mv"><span>Master</span><input type="range" id="vol" min="0" max="1" step="0.01" aria-label="Volume master"><b id="volN"></b></div>
     <section><div class="hd"><h2>Automix</h2><button class="sw" id="amSw" role="switch" aria-label="Automix"></button></div>
       ${seg('full', 'Modalità', [['1', 'Completo'], ['0', 'Parziale']])}${seg('pace', 'Ritmo', [['auto', 'Auto'], ['fast', 'Veloce'], ['club', 'Club']])}
-      <label class="pick"><span>Tipo di switch</span><select id="swSel"></select>${I.down}</label></section>
+      <label class="pick"><span>Tipo di switch</span><select id="swSel"></select>${I.down}</label>
+      <div class="pick" id="whR" hidden><span>Lascia finire il brano</span><button class="sw" id="whSw" role="switch" aria-label="Lascia finire il brano in onda"></button></div></section>
     <section><h2>Deck</h2>${['A', 'B'].map((id) => `<div class="row dk" id="dk${id}" style="--c:var(--${id.toLowerCase()})"><i class="cov none" data-l="${id}"></i><div class="tx"><b class="cut"></b><div class="m"></div></div><button class="ib ld" data-ld="${id}" aria-label="Scegli il brano del deck ${id}">${I.load}</button><button class="ib play" data-hold="play" data-d="${id}"></button><div class="bar"><i></i></div></div>`).join('')}</section>
-    <section><div class="hd"><h2>Coda</h2><button class="ib" id="qAdd" aria-label="Aggiungi brani alla coda">${I.plus}</button></div><ul class="q" id="q"></ul><p class="void" id="qv" hidden></p></section>
-    <section><h2>Volume</h2><div class="vol">${I.vol}<input type="range" id="vol" min="0" max="1" step="0.01" aria-label="Volume master"></div></section></div>`;
+    <section><div class="hd"><h2>Coda<small id="qn"></small></h2><button class="ib" id="qAdd" aria-label="Aggiungi brani alla coda">${I.plus}</button></div><ul class="q" id="q"></ul><p class="void" id="qv" hidden></p></section>
+    </div>`;
     $('#retry').onclick = () => { bye = false; badAt = Date.now(); resume(); };
     $('#amSw').onclick = (e) => {
       const b = e.currentTarget, on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); b._mine = Date.now() + 2500; buzz(8);
@@ -530,7 +553,8 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
     }));
     $('#swSel').onchange = (e) => { cmd('sw', { v: e.target.value }); e.target.blur(); };
     // il cursore resta dov'è il dito: gli stati che arrivano intanto non lo spostano
-    let vt = null; $('#vol').oninput = (e) => { const el = e.target, v = +el.value; el._mine = Date.now() + 900; el.style.setProperty('--f', (v * 100) + '%'); clearTimeout(vt); vt = setTimeout(() => cmd('master', { v }), 60); };
+    let vt = null; $('#vol').oninput = (e) => { const el = e.target, v = +el.value; el._mine = Date.now() + 900; el.style.setProperty('--f', (v * 100) + '%'); put('#volN', Math.round(v * 100)); clearTimeout(vt); vt = setTimeout(() => cmd('master', { v }), 60); };
+    $('#whSw').onclick = (e) => { const b = e.currentTarget, v = !b.classList.contains('on'); b.classList.toggle('on', v); b.setAttribute('aria-checked', v); b._mine = Date.now() + 2500; buzz(8); cmd('whole', { v }, () => { b._mine = 0; render(); }); };
     $('#qAdd').onclick = () => openSheet('queue');
     app.querySelectorAll('[data-ld]').forEach((b) => b.onclick = () => openSheet(b.dataset.ld));
     $('#q').addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { buzz(8); cmd('qrm', { id: +b.dataset.rm }); } });

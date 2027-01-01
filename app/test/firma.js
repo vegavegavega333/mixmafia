@@ -19,14 +19,14 @@ const { chromium } = require('playwright'), path = require('path'), DIR = proces
   });
 
   // --- quando non deve cambiare niente ---
-  const z = await E(() => { const o = {}, was = [G.solo, G.pass, G.lean], n = () => JSON.stringify(seed(() => plans(20))); const a = n(); G.pass = () => null; G.lean = () => 1; const b0 = n(); [G.solo, G.pass, G.lean] = was; o.none = a === b0 && !/"sg"/.test(a); S.cur = uno; const c = n(); o.on = /"sg"/.test(c); S.power(false); o.off = G.list.length + '' + G.dare + G.lean('scratch') + (n() === a); S.power(true); S.cur = null; return o; });
+  const z = await E(() => { const o = {}, was = [G.solo, G.pass, G.lean], n = () => JSON.stringify(seed(() => plans(20))); const a = n(); G.pass = () => null; G.lean = () => 1; const b0 = n(); [G.solo, G.pass, G.lean] = was; o.none = a === b0 && !/"sg"/.test(a); S.cur = uno; const c = n(); o.on = c !== a; S.power(false); o.off = G.list.length + '' + G.dare + G.lean('scratch') + (n() === a); S.power(true); S.cur = null; return o; });
   ok(z.none, 'senza Soul: piani identici, nemmeno un numero a caso in più'); ok(z.on && z.off === '001true', 'accesa entra nei piani, da spenta no', z);
   const gr = await E(() => { const f = (h, n) => { L.data = Object.assign(L.fresh(), { g: { scratch: { n, w: [n, 0, 0], f: [0, n, 0, 0], p: [n, 0, 0] } }, min: [h * 60, 0, 0] }); L.data.P = Array.from({ length: 3 }, (_, i) => ({ t: i + 1, e: 1, m: 1, by: 'h', k: 'm', s: [], a: [100, 1, 1, 1, 0.5, 0, 0, 0, 0], C: [[100, 1, 1, 1, 0.5, 0, 0, 0, 0]], mo: null, ha: { beats: 8 } })); L._rev++; L._s = null; return +G.lean('scratch').toFixed(2); }; const o = [f(0.5, 9), f(2, 3), f(1.5, 18), f(5, 60)]; L.data = L.fresh(); L._rev++; L._s = null; return o; });
   ok(gr[0] === 1 && gr[1] === 1 && gr[2] > 1 && gr[3] > gr[2], 'la propria firma entra piano: niente sotto un\'ora o con pochi gesti', gr);
 
   // --- due Soul diverse, a BPM lontani: contano solo le differenze che si sentono (senza gesti, scratch o eco lì suonano uguali) ---
   const tv = await E(() => {
-    const cls = (q) => (q.sg && q.sg.hand ? q.style : ['looproll', 'roll'].includes(q.style) ? 'rullo' : q.style === 'silence' ? 'pausa' : ['echo', 'scratch'].includes(q.style) ? 'eco' : 'riverbero') + (q.sg && q.sg.fx ? '+' + q.sg.fx : ''), h = (c) => { S.cur = c; const o = {}, L = plans(80); for (const q of L) o[cls(q)] = (o[cls(q)] || 0) + 1 / L.length; S.cur = null; return o; };
+    const cls = (q) => (q.own || q.sg && q.sg.hand ? q.style : ['looproll', 'roll'].includes(q.style) ? 'rullo' : q.style === 'silence' ? 'pausa' : ['echo', 'scratch'].includes(q.style) ? 'eco' : 'riverbero') + (q.sg && q.sg.fx ? '+' + q.sg.fx : ''), h = (c) => { S.cur = c; const o = {}, L = plans(80); for (const q of L) o[cls(q)] = (o[cls(q)] || 0) + 1 / L.length; S.cur = null; return o; };
     const d = (a, z) => +([...new Set([...Object.keys(a), ...Object.keys(z)])].reduce((s, k) => s + Math.abs((a[k] || 0) - (z[k] || 0)), 0) / 2).toFixed(2), was = [G.pass, G.lean], con = d(h(uno), h(due)); G.pass = () => null; G.lean = () => 1; const senza = d(h(uno), h(due)); [G.pass, G.lean] = was; return { con, senza };
   });
   ok(tv.con > 0.45 && tv.con > tv.senza + 0.25, 'a BPM lontani due Soul diverse danno passaggi diversi', tv);
@@ -54,7 +54,7 @@ const { chromium } = require('playwright'), path = require('path'), DIR = proces
 
   // --- passaggi veri: effetto sopra, e gesto vero a BPM lontani. Al drop del vecchio non resta niente ---
   const sw = (x, y, style, sg) => E(async ([x, y, style, sg]) => {
-    const c = __dj.ctx; AM.trans = null; for (const d of [D.A, D.B]) d.stop(); await D.A.load(by(x), { force: true }); await D.B.load(by(y), { force: true }); D.A.ch.resetAuto(); D.A.play(null, D.A.posOfBeat(48)); await wait(500); AM.on = true; AM.lead = D.A; const q = AM.makePlan(D.A, D.B, 'now', style); q.sg = sg; q.cont = false; AM.plan = q; RA.length = 0; let say = '';
+    const c = __dj.ctx; AM.trans = null; for (const d of [D.A, D.B]) d.stop(); await D.A.load(by(x), { force: true }); await D.B.load(by(y), { force: true }); D.A.ch.resetAuto(); D.A.play(null, D.A.posOfBeat(48)); await wait(500); AM.on = true; AM.lead = D.A; const q = AM.makePlan(D.A, D.B, 'now', style); q.sg = sg; q.cont = q.own = false; AM.plan = q; RA.length = 0; let say = '';
     AM.commit(D.A, D.B, q, D.A.timeAtPos(D.A.posOfBeat(AM.prepBeat(q)))); const tr = AM.trans, B = (k) => tr.tStart + k * tr.bd; while (c.currentTime < tr.tEnd) { say = say || G.say; await wait(20); } await wait(150); const e = (a, z) => { const X = RA.filter((v) => v[0] >= B(a) && v[0] < B(z)); return +Math.sqrt(X.reduce((s, v) => s + v[1] ** 2, 0) / (X.length || 1)).toFixed(4); };
     const how = tr.sw.how; AM.finish(); clearInterval(AM.timer); return { far: tr.far, L: tr.L, say, mid: e(1, tr.L / 2), late: e(tr.L - 3.5, tr.L - 0.5), drop: e(tr.L + 0.05, tr.L + 0.4), beats: Array.from({ length: tr.L }, (_, k) => e(k, k + 1)), run: !G.run, sg: how.sg };
   }, [x, y, style, sg]);

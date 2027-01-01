@@ -31,7 +31,7 @@ for (const [f, g, bpm] of F) execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi
   // finestra: scelta con i clic, conteggio dal vivo, tasti che non toccano i deck
   await p.evaluate(() => __dj.decks.A.load(__dj.lib.tracks[0], { force: true }));
   await nuova(); assert.match(await p.innerText('.sm-n'), /Scegli almeno una regola/);
-  assert.deepEqual(await p.$$eval('.sm-g', e => e.map(x => x.innerText.replace(/\s+/g, ' '))).then(x => x.length), 4);
+  assert.deepEqual(await p.$$eval('.sm-g', e => e.map(x => x.innerText.replace(/\s+/g, ' '))).then(x => x.length), 5); // con Trap americana, stimata
   await p.click('.sm-g[data-g=hiphop]'); await p.waitForFunction(() => /^2 brani/.test(document.querySelector('.sm-n').innerText)); assert.match(await p.getAttribute('.sm-name', 'placeholder'), /hip.hop/i);
   await p.locator('.sm-rng input').nth(0).focus(); for (let i = 0; i < 48; i++) await p.keyboard.press('ArrowRight'); assert.match(await p.innerText('.sm-n'), /^1 brano/); assert.match(await p.innerText('.sm-v'), /^da 14/);
   await p.focus('.sm-g[data-g=house]'); await p.keyboard.press('Space'); assert.equal(await p.evaluate(() => __dj.decks.A.playing), false, 'lo spazio non fa partire il deck'); await p.click('.sm-g[data-g=house]');

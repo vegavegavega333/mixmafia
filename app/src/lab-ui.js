@@ -1,0 +1,184 @@
+// La schermata di Effect Lab: la sinapsi al centro, i punti da tirare, l'ascolto. Lo stato S è lo switch: forma, striscia, suono e testi si ricavano da lì.
+// Alla chiusura si libera tutto (scheda grafica, brani di prova, tasti): mentre si suona non deve costare niente.
+const LabUI = {
+  cur: null,
+  // avviso breve con, se serve, "Annulla". Sta sopra a tutto, anche alla schermata
+  bar(msg, undo) { const o = document.querySelector('.lab-snack'); if (o) o.remove(); const e = document.createElement('div'); e.className = 'lab-snack'; e.setAttribute('role', 'status'); e.append(msg); if (undo) { const b = document.createElement('button'); b.textContent = 'Annulla'; b.onclick = () => { undo(); e.remove(); }; e.append(b); } document.body.append(e); setTimeout(() => e.remove(), undo ? 6000 : 2600); },
+  HTML: `<div id="lab-stage"><canvas id="lab-cv" aria-label="La sinapsi: trascina per girarla, rotella o due dita per entrare"></canvas><i id="lab-fog"></i><svg id="lab-lines" aria-hidden="true"></svg><div id="lab-hands"></div><div id="lab-tags" aria-hidden="true"></div></div>
+<div class="lab-top"><p>Effect Lab</p><input id="lab-name" maxlength="24" aria-label="Nome dello switch" spellcheck="false" autocomplete="off"></div>
+<button id="lab-start" class="lab-pill" aria-haspopup="true">Parti da<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+<button id="lab-x" class="lab-rd" aria-label="Chiudi" title="Chiudi"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button><div id="lab-zoom"><button id="lab-zi" aria-label="Entra" title="Entra"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="lab-zo" aria-label="Rivedi tutto" title="Rivedi tutto"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
+<nav id="lab-rail" aria-label="Effetto principale"></nav>
+<div id="lab-labels"></div>
+<div id="lab-time"><canvas id="lab-strip" aria-label="Lo switch beat per beat. Tocca per ascoltare da lì"></canvas></div>
+<div class="lab-bot"><div id="lab-say"><b></b><span>Tira i punti, gira col trascinamento, entra con la rotella.</span></div>
+<div id="lab-opts"><div class="lab-seg" id="lab-src" role="group" aria-label="Su quali brani ascoltare"></div><div class="lab-seg" id="lab-len" role="group" aria-label="Durata"></div></div>
+<div id="lab-bar"><button id="lab-undo" class="lab-rd" aria-label="Annulla l'ultima modifica" title="Annulla l'ultima modifica"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button><button id="lab-save" class="lab-pill">Salva</button><button id="lab-play" class="lab-pill"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg><span>Ascolta</span></button></div></div>`,
+  open(q) {
+  if (this.cur) this.cur.close(); const B = Lab.BASE, READY = [{ ...B, name: 'Notte fonda' }, { ...B, name: 'Filtro lungo', main: 'filter', rate: 0, sec: 'reverb', amt: 0.4, fade: 0.3, mid: 0.625, low: 0.5, fin: 'tail', len: 32 }, { ...B, name: 'Colpo secco', main: 'scratch', rate: 1, sec: 'none', fade: 0.1, mid: 0.75, low: 1, fin: 'cut' }, { ...B, name: 'Nastro', main: 'brake', rate: 0, sec: 'reverb', amt: 0.6, fade: 0.15, low: 1, fin: 'tail' }, { ...B, name: 'Ultima parola', main: 'voice', rate: 1, sec: 'echo', amt: 0.7, fade: 0.2, mid: 0.5, low: 0.5, fin: 'gap' }, { ...B, name: 'Senza nome', main: 'echo', rate: 1, sec: 'none', amt: 0.5, fade: 0.5, hi: 0, mid: 0.5, low: 0.5, fin: 'full' }];
+  const was = document.activeElement, ov = document.createElement('div'); ov.className = 'lab-ov'; ov.tabIndex = -1; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Effect Lab'); ov.innerHTML = this.HTML; document.body.append(ov);
+  const $ = (q) => ov.querySelector(q), $$ = (q) => [...ov.querySelectorAll(q)], still = Motion.still, small = () => getComputedStyle($('#lab-lines')).display === 'none', bye = new AbortController(), MN = Lab.MAIN, SEC = Lab.SEC, FIN = Lab.FIN;
+  let S = { ...Lab.fit(q || Lab.now || READY[0]) }, past = [], open = null, real = false, dead = false;
+  const onDecks = () => { const { A, B: D } = decks; return !!(A.buffer && A.a && D.buffer && D.a && A.track && D.track && !A.remote && !D.remote); };
+  // dove si ascolta: in cuffia se c'è, nelle casse solo se non sta suonando niente. null = adesso no
+  const out = () => (Phones.live ? Phones.n.cue : Automix.on || decks.A.playing || decks.B.playing || Jam.on ? null : master);
+
+  // ---------- testi ----------
+  const beat = (t) => { const x = Math.round(t * S.len); return x <= 0 ? 'Subito' : x >= S.len ? 'Sul drop' : x === S.len / 2 ? 'A metà' : 'Beat ' + (x + 1); };
+  const P = {
+    fade: { t: () => 'Dissolvenza', v: () => (S.fade < 0.25 ? 'Breve' : S.fade < 0.6 ? 'Media' : 'Lunga'), d: 'Quando il brano vecchio comincia a uscire.' },
+    hi: { t: () => 'Alti', v: () => beat(S.hi), d: 'Quando gli alti passano al brano nuovo.' }, mid: { t: () => 'Medi', v: () => beat(S.mid), d: 'Quando i medi passano al brano nuovo.' }, low: { t: () => 'Bassi', v: () => beat(S.low), d: 'Passano di scatto, all\'inizio di una battuta.' },
+    rate: { t: () => Lab.STEP[S.main][0], v: () => Lab.STEP[S.main][1][S.rate], d: 'Il passo dell\'effetto principale.' }, sec: { t: () => (S.sec === 'none' ? 'Secondo effetto' : SEC[S.sec]), v: () => (S.sec === 'none' ? 'Nessuno' : Math.round(S.amt * 100) + '%'), d: 'Si aggiunge sopra il primo.' },
+    fin: { t: () => 'Finale', v: () => FIN[S.fin], d: 'Come si arriva sul drop del nuovo.' }
+  }, KEYS = Object.keys(P), SLIDE = { fade: 1, hi: 1, mid: 1, low: 1 };
+  const snap = (k, x) => (k === 'low' ? Math.round(x * S.len / 4) * 4 / S.len : k === 'hi' || k === 'mid' ? Math.round(x * S.len) / S.len : x);
+  const say = () => { return Lab.desc({ ...S, by: '' }); };
+
+  // ---------- pagina ----------
+  $('#lab-rail').innerHTML = Object.entries(MN).map(([k, n]) => `<button data-m="${k}"><canvas width="52" height="52"></canvas>${n}</button>`).join('');
+  $('#lab-labels').innerHTML = KEYS.map((k) => `<button class="lab-lb" data-k="${k}" aria-haspopup="true" aria-expanded="false"><span></span><b></b></button>`).join('');
+  $('#lab-hands').innerHTML = KEYS.map((k) => `<div class="lab-hd" data-k="${k}"></div>`).join(''); $('#lab-lines').innerHTML = KEYS.map((k) => `<line data-k="${k}"/>`).join('');
+  $('#lab-len').innerHTML = [8, 16, 32].map((n) => `<button data-n="${n}">${n}${n === 16 ? ' beat' : ''}</button>`).join(''); $('#lab-src').innerHTML = '<button data-f="">Brani di prova</button><button data-f="1">I tuoi deck</button>';
+  const ok = LabOrg.init($('#lab-cv')); if (!ok) $('#lab-say span').textContent = 'Questo browser non mostra il 3D, ma comandi e suono funzionano.';
+  const H = Object.fromEntries($$('.lab-hd').map((e) => [e.dataset.k, e])), LB = Object.fromEntries($$('.lab-lb').map((e) => [e.dataset.k, e])), LN = Object.fromEntries($$('#lab-lines line').map((e) => [e.dataset.k, e]));
+  // le icone: la stessa forma del nucleo, in piccolo
+  if (ok) $$('#lab-rail button').forEach((b) => { const c = b.querySelector('canvas').getContext('2d'), id = b.dataset.m; c.fillStyle = '#cdbfff'; for (let i = 0; i < 230; i++) { const q = LabOrg.seed, p = LabOrg.F[id](i, q[i * 4], q[i * 4 + 1], q[i * 4 + 2], 1), x = p[0] * 0.75 + p[2] * 0.6, y = p[1]; c.fillRect(26 + x * 36, 26 - y * 36, 1.7, 1.7); } });
+
+  let shaped = '', dTo = 1.45; const DIST = { 8: 1.2, 16: 1.45, 32: 1.8 };
+  function paint() {
+    for (const k of KEYS) { const s = LB[k].children; s[0].textContent = P[k].t(); s[1].textContent = P[k].v(); }
+    $$('#lab-rail button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.m === S.main)); $$('#lab-len button').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.n === S.len)); const two = onDecks(); $$('#lab-src button').forEach((b) => { b.setAttribute('aria-pressed', !!b.dataset.f === real); if (b.dataset.f) { b.disabled = !two; b.title = two ? 'Ascolta con i due brani che hai sui deck' : 'Carica un brano su tutti e due i deck'; } });
+    $('#lab-say b').textContent = say(); if (document.activeElement !== $('#lab-name')) $('#lab-name').value = S.name; $('#lab-undo').disabled = !past.length; dTo = DIST[S.len];
+    const id = S.main + S.rate; if (ok && id !== shaped) { LabOrg.shape(S.main, S.rate, !shaped || still); shaped = id; } Object.assign(LabOrg.v, { hi: S.hi, mid: S.mid, low: S.low, len: S.len, fade: S.fade }); Lab.now = { ...S }; saved(); strip(); wake();
+  }
+  const keep = () => { past.push({ ...S }); if (past.length > 60) past.shift(); };
+  function set(o, silent) { if (!silent) keep(); S = { ...Lab.fit({ ...S, ...o }) }; paint(); cook(); }
+
+  // ---------- suono ----------
+  let R = null, node = null, amp = null, t0 = 0, playing = false, timer = 0, turn = 0, ready = null;
+  const songs = () => (ready = ready || (real && onDecks() ? LabSound.real(decks.A.playing || !decks.B.playing ? decks.A : decks.B, decks.A.playing || !decks.B.playing ? decks.B : decks.A).catch(() => { real = false; paint(); toast('Con questi due brani non riesco: uso quelli di prova'); return LabSound.load(); }) : LabSound.load())), now = () => (playing ? (ctx.currentTime - t0) % R.total : 0), beatAt = (t) => (t - R.t0) / R.u, secAt = (k, r = R) => r.t0 + k * r.u;
+  async function cook(fast) { clearTimeout(timer); const me = ++turn; await new Promise((r) => (timer = setTimeout(r, fast ? 0 : 140))); await songs(); if (me !== turn || dead) return; const r = await LabSound.render(S); if (me !== turn || dead) return; const k = playing ? beatAt(now()) : 0, oldL = R ? R.L : r.L; R = r; if (playing) from(k > oldL ? r.L + (k - oldL) : Math.min(k, k < 0 ? k : k / oldL * r.L)); strip(); wake(); }
+  function from(k) { // riparte dal beat k con una dissolvenza brevissima, così cambiare un parametro non fa rumore
+    const t = ctx.currentTime + 0.02, at = clamp(secAt(k), 0, R.total - 0.1); if (node) { amp.gain.setValueAtTime(1, t); amp.gain.linearRampToValueAtTime(0, t + 0.03); node.stop(t + 0.04); }
+    node = ctx.createBufferSource(); amp = ctx.createGain(); node.buffer = R.mix; node.loop = true; node.connect(amp); amp.connect(out() || master); amp.gain.setValueAtTime(0, t); amp.gain.linearRampToValueAtTime(1, t + 0.03); node.start(t, at); t0 = t - at; playing = true;
+  }
+  const btn = (txt, d) => { $('#lab-play span').textContent = txt; $('#lab-play path').setAttribute('d', d); };
+  function stop() { if (node) { const n = node; amp.gain.setTargetAtTime(0, ctx.currentTime, 0.015); n.stop(ctx.currentTime + 0.1); node = null; } playing = false; btn('Ascolta', 'M7 4.5v15l12-7.5z'); wake(); }
+  async function play(k = -4) { audio(); resumeAudio(); if (!out()) return LabUI.bar('C\'è musica in onda: per ascoltare qui serve la cuffia'); if (!R) { btn('Preparo', 'M5 11h3v2H5zM10.5 11h3v2h-3zM16 11h3v2h-3z'); await (cooking || cook(true)); while (!R && !dead) await new Promise((r) => setTimeout(r, 60)); if (dead || !out()) return dead || btn('Ascolta', 'M7 4.5v15l12-7.5z'); } from(k); btn('Ferma', 'M6 5h4.2v14H6zM13.8 5H18v14h-4.2z'); wake(); }
+  $('#lab-play').onclick = () => (playing ? stop() : play());
+
+  // ---------- striscia dei beat: le onde vere dei due brani ----------
+  const sc = $('#lab-strip'); let sw = 0, sh = 0; const K0 = -4, X = (k) => 4 + (k - K0) / (S.len + 8.5) * (sw - 8);
+  function strip() {
+    const r = sc.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); sw = r.width; sh = r.height; if (!sw) return; sc.width = sw * d; sc.height = sh * d; const c = sc.getContext('2d'); c.scale(d, d); const L = S.len, y = sh / 2, a = sh / 2 - 27, fs = L / 2;
+    if (R && R.L === L) { const pk = 0.62; for (let x = X(K0); x < X(L + 4); x += 2) { const k = K0 + (x - 4) / (sw - 8) * (L + 8.5), t = secAt(k), i = Math.floor(t * R.W); let va = 0, vb = 0; for (let j = 0; j < 3; j++) { va = Math.max(va, R.env[0][i + j] || 0); vb = Math.max(vb, R.env[1][i + j] || 0); } va = Math.min(1, (va / pk) ** 0.55); vb = Math.min(1, (vb / pk) ** 0.55); c.fillStyle = k >= fs && k < L ? '#9a8cff' : '#3fa2ff'; c.fillRect(x, y - 1 - a * va, 1.4, a * va); c.fillStyle = '#ff7a3d'; c.fillRect(x, y + 1, 1.4, a * vb); } }
+    for (let k = 0; k <= L; k++) { if (L > 16 && k % 2 && sw < 700) continue; c.fillStyle = k % 4 ? 'rgba(255,255,255,.1)' : 'rgba(255,255,255,.28)'; c.fillRect(X(k), 24, 1, sh - 48); } c.fillStyle = '#fff'; c.fillRect(X(L) - 1, 18, 2.5, sh - 36);
+    c.font = '620 13.5px "Archivo MM"'; let last = -99; const put = (t, x, yy, col) => { if (x < last) return; c.fillStyle = col; c.fillText(t, x, yy); last = x + c.measureText(t).width + 8; };
+    put('Insieme', X(0), 13, '#a3a9b7'); if (S.main === 'loop' || S.main === 'voice' || S.main === 'roll') { let p = 0; const F = { 0.5: '1/2', 0.25: '1/4', 0.125: '1/8', 0.0625: '1/16' }; Lab.seq(S).forEach(([k, l], i) => { if (l !== p) put((i ? '' : MN[S.main] + ' ') + (F[l] || l), X(k), 13, '#cbbcff'); p = l; }); } else put(MN[S.main], X(fs), 13, '#cbbcff');
+    if (S.fin === 'gap' && L < 32) put('Vuoto', X(L - 1), 13, '#cbbcff'); last = -99; for (let k = 0; k < L; k += 4) put(String(k + 1), X(k), sh - 6, '#a3a9b7'); put('Drop', X(L), sh - 6, '#fff');
+    if (R && playing) { const k = beatAt(now()); if (k > K0 && k < L + 4) { c.fillStyle = '#fff'; c.fillRect(X(k) - 1, 18, 2, sh - 36); c.beginPath(); c.arc(X(k), 18, 4, 0, 7); c.fill(); } }
+  }
+  sc.onclick = (e) => { const r = sc.getBoundingClientRect(); play(clamp(K0 + (e.clientX - r.left - 4) / (sw - 8) * (S.len + 8.5), K0, S.len + 4)); };
+
+  // ---------- posto di maniglie e scritte ----------
+  const at = (k) => { const D = LabOrg.D; if (k === 'fade') return [-D, 0, 0]; if (k === 'fin') return [D, 0, 0]; if (k === 'sec') return [0, S.sec === 'none' ? 0.72 : 0.7 + 0.45 * S.amt, 0]; if (k === 'rate') { const q = 0.56 - S.rate * 0.07; return [0, -q * 0.72, q * 0.7]; } return LabOrg.arc({ hi: 0, mid: 1, low: 2 }[k], clamp(S[k], 0.13, 0.87)); };
+  const OFF = { fade: [0, 0.94], fin: [0, 0.94], hi: [-60, -64], mid: [70, -78], low: [0, 58], sec: [128, -14], rate: [-104, 40] };
+  function place() {
+    const w = LabOrg.w, h = LabOrg.h, sm = small(), box = []; if (!w) return;
+    for (const k of KEYS) { const p = LabOrg.to(at(k)), vis = p[2] > 0.15 && (sm ? p[0] > 0 && p[0] < w && p[1] > 0 && p[1] < h : p[0] > 185 && p[0] < w - 20 && p[1] > 60 && p[1] < h - 245); H[k].style.transform = `translate(${p[0]}px,${p[1]}px)`; H[k].style.visibility = vis ? '' : 'hidden'; if (sm) continue; const o = OFF[k], e = LB[k], W = e._w || (e._w = e.offsetWidth), x = p[0] + o[0], y = p[1] + (k === 'fade' || k === 'fin' ? Math.min(230, o[1] * p[3]) : o[1]); box.push({ k, x: clamp(x, 236 + W / 2, w - 100 - W / 2), y: clamp(y, 40, h - 268), W, p, vis }); }
+    if (sm) return; for (let n = 0; n < 5; n++) { for (let i = 0; i < box.length; i++) for (let j = 0; j < i; j++) { const a = box[i], b = box[j], ox = (a.W + b.W) / 2 + 8 - Math.abs(a.x - b.x), oy = 46 - Math.abs(a.y - b.y); if (ox > 0 && oy > 0) { const s = a.y >= b.y ? 1 : -1; a.y += s * oy / 2; b.y -= s * oy / 2; } }
+      for (const q of box) for (const o of box) { const ox = q.W / 2 + 16 - Math.abs(q.x - o.p[0]), oy = 37 - Math.abs(q.y - o.p[1]); if (o.vis && ox > 0 && oy > 0) q.y += (q.y >= o.p[1] ? 1 : -1) * oy; } }
+    for (const q of box) { const inside = q.vis && q.p[0] > 200 && q.p[0] < w && q.p[1] > 0 && q.p[1] < h - 230; LB[q.k].style.transform = `translate(${(q.x - q.W / 2).toFixed(1)}px,${(q.y - 19).toFixed(1)}px)`; LB[q.k].style.visibility = LN[q.k].style.visibility = inside ? '' : 'hidden'; const l = LN[q.k]; l.setAttribute('x1', q.p[0]); l.setAttribute('y1', q.p[1]); l.setAttribute('x2', q.x); l.setAttribute('y2', q.y); }
+  }
+  // entrando si leggono i particolari: i beat sui fili e i pezzi del nucleo
+  const TG = Array.from({ length: 44 }, () => { const e = document.createElement('div'); e.className = 'lab-tg'; e.style.display = 'none'; $('#lab-tags').append(e); return e; });
+  function tags() {
+    const a = clamp((LabOrg.zoom - 1.9) / 0.9, 0, 1); let n = 0; const put = (p, t) => { if (n >= TG.length) return; const q = LabOrg.to(p); const sm = small(); if (q[2] < 0.15 || q[0] < (sm ? 0 : 200) || q[0] > LabOrg.w - (sm ? 60 : 130) || q[1] < (sm ? 24 : 120) || q[1] > LabOrg.h - (sm ? 0 : 260)) return; const e = TG[n++]; if (e._t !== t) e.textContent = e._t = t; e.style.display = ''; e.style.opacity = a; e.style.transform = `translate(${q[0] + 9}px,${q[1] - 22}px)`; };
+    if (a > 0) { const B = ['Alti', 'Medi', 'Bassi'], T = [S.hi, S.mid, S.low], j = S.len > 16 ? 4 : 2; for (let b = 0; b < 3; b++) for (let k = 0; k < S.len; k += j) { const u = (k + 0.5) / S.len; put(LabOrg.arc(b, u), `${k + 1} ${B[b].toLowerCase()} ${u < T[b] ? 'vecchio' : 'nuovo'}`); } if (['loop', 'voice', 'roll'].includes(S.main)) P.rate.v().split(', ').forEach((t, i) => put([0, [0.56, 0.36, 0.17][i] * 0.8, 0.2], (i ? 'poi ' : 'prima ') + 'giri da ' + t)); }
+    for (; n < TG.length; n++) if (TG[n].style.display !== 'none') TG[n].style.display = 'none'; else break;
+  }
+
+  // ---------- disegno: fermo non lavora, girando va piano, suonando segue la musica ----------
+  let raf = 0, last = 0, hot = 0, la = 1, lb = 1, fx = 0.6; const wake = () => { hot = performance.now(); if (!raf) raf = requestAnimationFrame(tick); };
+  function tick(t) {
+    raf = 0; if (dead || document.hidden) return; if (playing && !out()) { stop(); LabUI.bar('Musica in onda: ascolto fermato'); } const busy = playing || t - hot < 1200 || LabOrg.morph < 1; if (!busy && t - last < 45) { raf = requestAnimationFrame(tick); return; }
+    const dt = Math.min(0.06, (t - last) / 1000 || 0.016); last = t; let A = 1 - 0.55 * S.fade, B = 0.85, X2 = 0.55, k = -9, fl = 0;
+    if (playing && R) { const s = now(), i = Math.floor(s * R.W), g = (e) => { let v = 0; for (let j = -2; j < 4; j++) v = Math.max(v, e[i + j] || 0); return clamp((v / 0.33) ** 0.6, 0, 1); }; k = beatAt(s); A = g(R.env[0]); B = g(R.env[1]); X2 = k >= S.len / 2 && k < Lab.end(S) ? 0.45 + 0.75 * A : 0.08; if (k >= S.len) fl = Math.exp(-(k - S.len) * 1.1); }
+    const q = 1 - Math.exp(-dt * 13); la += (A - la) * q; lb += (B - lb) * q; fx += (X2 - fx) * q; LabOrg.D += (dTo - LabOrg.D) * (still ? 1 : 1 - Math.exp(-dt * 7)); Object.assign(LabOrg.v, { la, lb, fx, beat: k, flash: still ? 0 : fl, sec: S.sec === 'none' ? 0 : 1, amt: S.amt });
+    if (ok) { LabOrg.draw(still ? 0 : dt); place(); tags(); } if (playing) strip();
+    if (!still || busy) raf = requestAnimationFrame(tick);
+  }
+  document.addEventListener('visibilitychange', wake, { signal: bye.signal });
+  function size() { LabOrg.size(); const sm = small(); if (sm) { LabOrg.fw = LabOrg.w - 16; LabOrg.fh = LabOrg.h - 20; LabOrg.cx = 0; LabOrg.cy = 0; } else { LabOrg.fw = LabOrg.w - 300; LabOrg.fh = LabOrg.h - 350; LabOrg.cx = 70; LabOrg.cy = -(LabOrg.h / 2 - (70 + LabOrg.fh / 2)) + 10; } for (const k of KEYS) LB[k]._w = 0; strip(); wake(); }
+  const ro = new ResizeObserver(() => dead || size()); ro.observe($('#lab-stage'));
+
+  // ---------- girare ed entrare ----------
+  const cv = $('#lab-cv'), pts = new Map(); let pinch = 0;
+  const zoomAt = (x, y, f) => { const o = LabOrg, z0 = o.zoom, z1 = clamp(z0 * f, 1, 9), k0 = o.cam().f / o.cam().z * o.h / 2; o.zoom = z1; const k1 = o.cam().f / o.cam().z * o.h / 2, dx = (x - o.w / 2 - o.cx) * (1 / k0 - 1 / k1), dy = -(y - o.h / 2 - o.cy) * (1 / k0 - 1 / k1), cy = Math.cos(o.yaw), sy = Math.sin(o.yaw), cp = Math.cos(o.pitch), sp = Math.sin(o.pitch); if (z1 >= z0) { o.pan[0] += cy * dx + sp * sy * dy; o.pan[1] += cp * dy; o.pan[2] += sy * dx - sp * cy * dy; } else { const s = z1 <= 1.001 ? 0 : (z1 - 1) / (z0 - 1); o.pan = o.pan.map((v) => v * s); } wake(); };
+  cv.onpointerdown = (e) => { shut(); cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; };
+  cv.onpointermove = (e) => { const p = pts.get(e.pointerId); if (!p) return; const n = [e.clientX, e.clientY]; if (pts.size === 1) { LabOrg.yaw += (n[0] - p[0]) * 0.006; LabOrg.pitch = clamp(LabOrg.pitch + (n[1] - p[1]) * 0.006, -1.4, 1.4); } pts.set(e.pointerId, n); if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = cv.getBoundingClientRect(); if (pinch) zoomAt((a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top, d / pinch); pinch = d; } wake(); };
+  cv.onpointerup = cv.onpointercancel = (e) => { pts.delete(e.pointerId); pinch = 0; };
+  cv.addEventListener('wheel', (e) => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-clamp(e.deltaY, -120, 120) * 0.0022)); }, { passive: false });
+  $('#lab-zi').onclick = () => zoomAt(LabOrg.w / 2 + LabOrg.cx, LabOrg.h / 2 + LabOrg.cy, 1.6); $('#lab-zo').onclick = () => { LabOrg.zoom = 1; LabOrg.pan = [0, 0, 0]; LabOrg.yaw = -0.18; LabOrg.pitch = 0.1; wake(); };
+
+  // ---------- tirare i punti ----------
+  for (const k of KEYS) { const e = H[k]; let d = null;
+    e.onpointerdown = (v) => { v.preventDefault(); shut(); e.setPointerCapture(v.pointerId); e.classList.add('on'); d = { x: v.clientX, y: v.clientY, s: { ...S }, moved: false }; };
+    e.onpointermove = (v) => {
+      if (!d) return; const dx = v.clientX - d.x, dy = v.clientY - d.y; if (!d.moved && Math.hypot(dx, dy) < 4) return; if (!d.moved) { d.moved = true; keep(); }
+      const o = LabOrg.to([0, 0, 0]), a = LabOrg.to([-LabOrg.D, 0, 0]), b = LabOrg.to([LabOrg.D, 0, 0]), ax = [b[0] - a[0], b[1] - a[1]], len = Math.hypot(...ax) || 1, along = (dx * ax[0] + dy * ax[1]) / len, r = cv.getBoundingClientRect(), mx = v.clientX - r.left, my = v.clientY - r.top; let n = {};
+      if (k === 'fade') n.fade = clamp(d.s.fade + along / (len * 0.45), 0, 1);
+      else if (k === 'hi' || k === 'mid' || k === 'low') { let best = 1e9, u0 = 0; for (let i = 0; i <= 64; i++) { const q = LabOrg.to(LabOrg.arc({ hi: 0, mid: 1, low: 2 }[k], 0.13 + 0.74 * i / 64)), m = Math.hypot(q[0] - mx, q[1] - my); if (m < best) { best = m; u0 = i / 64; } } n[k] = snap(k, u0); }
+      else if (k === 'sec') { const q = LabOrg.to([0, 1, 0]), l = Math.hypot(q[0] - o[0], q[1] - o[1]) || 1, up = ((mx - o[0]) * (q[0] - o[0]) + (my - o[1]) * (q[1] - o[1])) / l / l, amt = clamp((up - 0.7) / 0.45, 0, 1); n = amt < 0.04 ? { sec: 'none' } : { amt, sec: S.sec === 'none' ? (S.main === 'echo' ? 'reverb' : 'echo') : S.sec }; }
+      else if (k === 'rate') n.rate = clamp(Math.round(d.s.rate + (Math.hypot(d.x - r.left - o[0], d.y - r.top - o[1]) - Math.hypot(mx - o[0], my - o[1])) / 30), 0, 3);
+      else { const L = Object.keys(FIN); n.fin = L[clamp(L.indexOf(d.s.fin) + Math.round(along / 55), 0, 3)]; }
+      if (Object.keys(n).some((x) => n[x] !== S[x])) set(n, true);
+    };
+    e.onpointerup = e.onpointercancel = () => { e.classList.remove('on'); const m = d && d.moved; d = null; if (!m) pop(k, H[k]); }; }
+
+  // ---------- scelte: un riquadro per ogni parametro ----------
+  const shut = () => { if (!open) return; open.el.remove(); if (open.by.setAttribute) open.by.setAttribute('aria-expanded', 'false'); open = null; };
+  function panel(by, html, k) { const was = open && open.k === k; shut(); if (was) return null; const el = document.createElement('div'); el.id = 'lab-pop'; el.innerHTML = html; ov.append(el); if (!small()) { const r = by.getBoundingClientRect(); el.style.left = clamp(r.left, 12, innerWidth - 276) + 'px'; el.style.top = (r.bottom + 10 + el.offsetHeight > innerHeight - 12 ? Math.max(12, r.top - 10 - el.offsetHeight) : r.bottom + 10) + 'px'; } open = { el, by, k }; by.setAttribute('aria-expanded', 'true'); return el; }
+  const ops = (L, on) => '<div class="op">' + L.map(([k, n]) => `<button data-o="${k}" aria-pressed="${String(k) === String(on)}">${n}</button>`).join('') + '</div>', range = (id, v) => `<input type="range" id="${id}" min="0" max="100" value="${Math.round(v * 100)}" style="--p:${v * 100}%" aria-label="${id === 'r-amt' ? 'Quanto si sente' : 'Valore'}">`;
+  function pop(k, by) {
+    let h = `<h2>${k === 'sec' ? 'Secondo effetto' : P[k].t()}</h2><p>${P[k].d}</p>`; if (SLIDE[k]) h += range('r-' + k, S[k]); else if (k === 'rate') h += ops(Lab.STEP[S.main][1].map((n, i) => [i, n]), S.rate); else if (k === 'fin') h += ops(Object.entries(FIN), S.fin); else h += ops(Object.entries(SEC).filter(([q]) => q !== S.main), S.sec) + (S.sec === 'none' ? '' : '<div class="k">Quanto si sente</div>' + range('r-amt', S.amt));
+    const el = panel(by, h, k); if (!el) return; el.querySelectorAll('[data-o]').forEach((b) => (b.onclick = () => { set({ [k]: k === 'rate' ? +b.dataset.o : b.dataset.o }); shut(); if (k === 'sec' && S.sec !== 'none') pop(k, by); }));
+    const r = el.querySelector('input'); if (r) { let first = true; r.oninput = () => { const f = k === 'sec' ? 'amt' : k; if (first) { keep(); first = false; } r.style.setProperty('--p', r.value + '%'); set({ [f]: snap(f, r.value / 100) }, true); }; r.onchange = () => { first = true; if (k !== 'sec') { r.value = Math.round(S[k] * 100); r.style.setProperty('--p', r.value + '%'); } }; }
+  }
+  for (const k of KEYS) LB[k].onclick = () => pop(k, LB[k]);
+  $('#lab-rail').onclick = (e) => { const b = e.target.closest('[data-m]'); if (!b) return; shut(); if (b.dataset.m !== S.main) set({ main: b.dataset.m }); };
+  $('#lab-len').onclick = (e) => { const n = +(e.target.closest('button') || { dataset: {} }).dataset.n; if (n && n !== S.len) { keep(); S.len = n; set({ hi: snap('hi', S.hi), mid: snap('mid', S.mid), low: snap('low', S.low) }, true); } };
+  $('#lab-src').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.disabled || !!b.dataset.f === real) return; real = !!b.dataset.f; ready = null; paint(); cook(); };
+  $('#lab-start').onclick = () => { const L = Lab.list, el = panel($('#lab-start'), (L.length ? '<h2>I tuoi</h2><div class="op">' + L.map((m, i) => `<button data-i="${i}">${m.name}</button>`).join('') + '</div><div class="k"></div>' : '') + '<h2>Esempi</h2><div class="op">' + READY.map((m, i) => `<button data-e="${i}">${i === READY.length - 1 ? 'Da zero' : m.name}</button>`).join('') + '</div>', 'start'); if (!el) return; el.onclick = (e) => { const d = (e.target.closest('button') || { dataset: {} }).dataset, m = d.i ? L[+d.i] : d.e ? READY[+d.e] : null; if (m) { set({ id: undefined, by: undefined, ...m }); $('#lab-name').value = S.name; shut(); } }; };
+  $('#lab-name').oninput = (e) => { S.name = e.target.value.slice(0, 24); Lab.now = { ...S }; saved(); }; $('#lab-name').onblur = () => { S.name = Lab.clean(S.name, 24) || Lab.BASE.name; paint(); };
+  $('#lab-undo').onclick = () => { if (!past.length) return; shut(); S = past.pop(); paint(); cook(); };
+  // ---------- salvare: quanto spesso lo può scegliere da solo l'Automix, poi è tra gli switch ----------
+  const known = () => S.id && Lab.list.find((m) => m.id === S.id), same = () => { const m = known(); return !!m && JSON.stringify(Lab.fit(S)) === JSON.stringify(m); };
+  function saved() { const b = $('#lab-save'), t = same() ? 'Salvato' : 'Salva'; if (b.textContent !== t) b.textContent = t; }
+  function keepIt(fresh) { const q = Lab.save(fresh ? { ...S, id: undefined, by: undefined } : S); if (!q) return; S = { ...q }; Automix.fxChoice = q.id; Lab.grid(); paint(); shut(); LabUI.bar(`"${q.name}" è tra i tuoi switch`); }
+  $('#lab-save').onclick = () => {
+    const el = panel($('#lab-save'), `<h2>In Automix</h2><p>Quanto spesso può sceglierlo da solo. A mano lo usi quando vuoi.</p><div class="lab-seg" id="lab-use">${Lab.USE.map((n, i) => `<button data-u="${i}">${n}</button>`).join('')}</div><button class="lab-pill w" data-s="1">${known() ? 'Aggiorna' : 'Salva'}</button>${known() ? '<button class="lab-pill" data-s="2">Salva come nuovo</button>' : ''}`, 'save'); if (!el) return;
+    const mark = () => el.querySelectorAll('[data-u]').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.u === S.use)); mark(); el.onclick = (e) => { const d = (e.target.closest('button') || { dataset: {} }).dataset; if (d.u) { S.use = +d.u; Lab.now = { ...S }; mark(); saved(); } else if (d.s) keepIt(d.s === '2'); };
+  };
+
+  // ---------- tastiera e chiusura. I tasti non devono arrivare ai deck ----------
+  document.addEventListener('keydown', (e) => {
+    const typing = e.target === $('#lab-name'); e.stopPropagation();
+    if (e.key === 'Escape') { e.preventDefault(); if (open) shut(); else if (typing) e.target.blur(); else close(); }
+    else if (e.key === 'Enter' && typing) e.target.blur();
+    else if (e.code === 'Space' && !(e.target.closest && e.target.closest('button,input'))) { e.preventDefault(); $('#lab-play').click(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !typing) { e.preventDefault(); $('#lab-undo').click(); }
+    else if (e.key === 'Tab') { const L = [...ov.querySelectorAll('button:not(:disabled),input')].filter((x) => x.offsetParent && getComputedStyle(x).visibility !== 'hidden'), a = L[0], z = L[L.length - 1], f = document.activeElement; if (!ov.contains(f) || (e.shiftKey ? f === a : f === z)) { e.preventDefault(); (e.shiftKey ? z : a).focus(); } }
+  }, { capture: true, signal: bye.signal });
+  document.addEventListener('keyup', (e) => e.stopPropagation(), { capture: true, signal: bye.signal });
+  ov.addEventListener('pointerdown', (e) => { if (open && !open.el.contains(e.target) && !open.by.contains(e.target)) shut(); }, true);
+  function close() {
+    if (dead) return; dead = true; bye.abort(); clearTimeout(timer); cancelAnimationFrame(raf); ro.disconnect(); if (node) { amp.gain.setTargetAtTime(0, ctx.currentTime, 0.015); try { node.stop(ctx.currentTime + 0.1); } catch (e) { } node = null; } R = null; if (ok) LabOrg.close(); LabSound.free(); Lab.store(); LabUI.cur = null;
+    ov.inert = true; ov.classList.add('bye'); setTimeout(() => ov.remove(), still ? 0 : 240); if (was && was.isConnected) was.focus({ preventScroll: true });
+  }
+  $('#lab-x').onclick = close;
+
+  $('#lab-name').value = S.name; size(); paint(); ov.focus({ preventScroll: true }); let cooking = null; document.fonts.ready.then(() => { if (dead) return; for (const k of KEYS) LB[k]._w = 0; strip(); wake(); setTimeout(() => dead || (cooking = cook(true)), 200); });
+  LabUI.cur = { get S() { return S; }, get R() { return R; }, get k() { return R ? beatAt(now()) : null; }, get real() { return real; }, get playing() { return playing; }, set, play, stop, close };
+  }
+};

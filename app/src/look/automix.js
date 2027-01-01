@@ -18,7 +18,7 @@ const AutomixUI = {
     filter: ['M2 18C24 18 34 14 42 3', 'M2 22c30 0 34-14 52-14'], reverb: ['M2 7c20 0 30 3 42 12M2 7c18 0 24 5 32 12M2 7c12 0 17 6 22 12', 'M34 19c8 0 8-13 20-13'],
     slam: ['M2 6h12v12h14', 'M30 20V4h24'], silence: ['M2 6h18v13', 'M36 19V6h18']
   },
-  fxGlyph(id) { const g = this.FXG[id]; return g ? `<svg class="fxg" viewBox="0 0 56 24" preserveAspectRatio="xMinYMid" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="o" d="${g[0]}"/><path class="i" d="${g[1]}"/></svg>` : ''; },
+  fxGlyph(id) { const g = this.FXG[id] || this.FXG[Lab.twin(id)]; return g ? `<svg class="fxg" viewBox="0 0 56 24" preserveAspectRatio="xMinYMid" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="o" d="${g[0]}"/><path class="i" d="${g[1]}"/></svg>` : ''; },
 
   init() {
     this.seg('#amLen', (o) => this.SHORT[o.value] || o.text);
@@ -103,6 +103,7 @@ const AutomixUI = {
     return `<div class="am-t ${cls}" data-d="${d}" data-cov="${t.id}">${covHtml(t)}<div><b>${escapeHtml(t.title)}</b><span>${sub}</span></div>${Jam.on ? `<em class="nm">${escapeHtml(Jam.label(decks[d]))}</em>` : `<em>${d}</em>`}</div>`;
   },
   status(am, msg) {
+    const inc = am.incoming, id = inc ? inc.id : ''; if (document.body.dataset.amin !== id) document.body.dataset.amin = id; // a switch partito, in libreria torna il tasto del deck che entra
     const el = $('#amState'), O = am.lead, now = ctx.currentTime;
     // appena finito lo switch il brano dopo sta arrivando: si cambia una volta sola, quando c'è, invece di accorciarsi e riallungarsi
     if (!msg && !am.trans && am._loading && el._k && performance.now() - (am._endAt || -9e9) < 1500) return;
@@ -120,7 +121,7 @@ const AutomixUI = {
         if (!this.wait || this.wait.k !== tk || left > this.wait.max) this.wait = { k: tk, max: left };
         prog = this.wait.max ? 1 - left / this.wait.max : 1; txt = fmtDur(left); key = 'on' + tk;
         h += this.bar(O.id, am.to.id) + this.card(am.to.id, nt, `${p.iBpm.toFixed(0)} BPM · ${p.keyLabel}`, 'next') +
-          `<div class="am-chips">${Sign.say ? `<span class="chip strong">Soul · ${Sign.say}</span>` : ''}<span class="chip strong">${STYLE_NAMES[p.style]}</span><span class="chip" title="${p.where}">${p.where.split(' (')[0].split(' · ')[0]}</span></div>` +
+          `<div class="am-chips">${Sign.say ? `<span class="chip strong">Soul · ${Sign.say}</span>` : ''}<span class="chip strong">${STYLE_NAMES[p.style]}</span><span class="chip" title="${p.where}">${p.where.split(' (')[0].split(' · ')[0]}</span><button class="chip am-whole" data-whole aria-pressed="${!!am.whole}" title="Lo switch parte solo alla fine di questo brano. Vale solo per lui">Lascia finire</button></div>` +
           `<div class="am-entry"><span class="am-k">Ingresso</span><div class="seg mini am-seg">${Object.entries(ENTRY_NAMES).map(([k, v]) => `<button data-ent="${k}" class="${k === ent ? 'on' : ''}">${v}</button>`).join('')}</div></div>`;
       } else if (O.remote) h += Jam.waiting();
       else h += `<div class="am-msg">${am._re ? `Cambio al volo: preparo «${escapeHtml(am._re.t.title)}», intanto il deck ${O.id} continua.` : !O.a ? 'Sto analizzando questo brano, poi preparo il prossimo.' : $('#amAuto').checked ? 'Nessun altro brano: resta questo fino alla fine.' : 'Automix parziale: carica tu il prossimo brano.'}</div>`;
@@ -176,7 +177,7 @@ const AutomixUI = {
     }
     if (cut0) cut0.remove();
     let cur = el.querySelector('.qitem:not(.bye)'); for (const d of list) { if (d === cur) cur = cur.nextElementSibling; else el.insertBefore(d, cur); }
-    if (mine && some && mine < list.length) { const c = cut0 || document.createElement('div'); c.className = 'am-cut'; c.textContent = 'Poi il percorso'; el.insertBefore(c, list[mine]); if (!cut0 && vis && !still) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); }
+    if (mine && some && mine < list.length) { const c = cut0 || document.createElement('div'); c.className = 'am-cut'; c.textContent = SetPath.picks.length ? 'Poi brani simili ai tuoi' : 'Poi il percorso'; el.insertBefore(c, list[mine]); if (!cut0 && vis && !still) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); }
     if (am.queue.length > list.length) { const h = document.createElement('div'); h.className = 'hint'; h.textContent = `e altri ${am.queue.length - list.length} brani`; el.append(h); }
     this.covers(el);
     if (!vis || still) return;
