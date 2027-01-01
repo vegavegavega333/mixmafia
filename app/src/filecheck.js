@@ -66,7 +66,7 @@ const FileCheck = {
       try { const b = await this.piece(t); await breathe(); this.data[t.key] = { c: this.cutoff(b) }; } catch (e) { if (e && e.name === 'EncodingError') this.data[t.key] = { c: 0, no: 1 }; } // chiavetta staccata a metà: non si segna, si riprova la prossima volta
       w.n++; if (++sv % 25 === 0) this.save(); if (this.win === w) this.paint(w); await breathe();
     }
-    if (sv) this.save(); if (this.win === w) { w.done = true; this.paint(w); }
+    if (sv) { this.save(); Quality.ver++; } if (this.win === w) { w.done = true; this.paint(w); }
   },
   // tiene il migliore: nelle playlist prende il posto degli altri, che escono dalla libreria. I file sul disco restano
   keep(l) {

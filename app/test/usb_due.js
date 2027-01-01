@@ -73,5 +73,10 @@ import os; s=os.stat(D+'/DUE/Musica/Reggaeton/c.wav'); os.utime(D+'/DUE/Musica/R
   await p.waitForFunction(() => !__dj.Usb.busy, null, { timeout: 30000 }); assert((await pls('DENON')).length > 6 && (await pls('DENON')).every(x => x[2]), 'playlist al secondo tentativo');
   // la console prepara il database un attimo dopo aver mostrato la chiavetta: quando compare si rilegge da sola
   await plug(); await E(() => { __dj.Playlists.list = []; __dj.Playlists.folders = []; }); await plug({ ...U, engine: false, pioneer: false, serato: false }); await plug(X); assert.equal(await E(() => __dj.Usb.devs.length), 1); assert((await pls('DENON')).length > 6, 'database arrivato dopo'); console.log('ok chiavetta nella console');
+  // letta solo in parte: una cartella lenta, una che non risponde mai (i suoi brani del database si trovano lo stesso), i brani copiati da Engine in "Engine Library/Music"
+  await plug(); fs.mkdirSync(D + '/UNO/Engine Library/Music/Tizio', { recursive: true }); fs.copyFileSync(D + '/UNO/Fuori/solo cartella.wav', D + '/UNO/Engine Library/Music/Tizio/copiato.wav');
+  const part = await E(async () => { const u = window.mmUsb, l = u.list; let n = 0; u.list = async (a, x) => { if (/Reggaeton$/.test(x)) throw new Error('mai'); if (/Fuori$/.test(x) && n++ < 2) throw new Error('lenta'); return l(a, x); }; const T = []; new MutationObserver(() => T.push(document.body.innerText.match(/letta solo in parte[^\n]*/))).observe(document.body, { childList: true, subtree: true, characterData: true }); window.__T = T; });
+  await plug(X); const nm = await E(() => __dj.lib.tracks.filter(t => __dj.Usb.on(t, 'DENON')).map(t => t.name).sort());
+  assert.deepEqual(nm, ['a.wav', 'a.wav', 'b.wav', 'c.wav', 'copiato.wav', 'solo cartella.wav'], 'tutti i brani'); assert(await E(() => __T.some(Boolean)), 'lo dice'); assert((await pls('DENON')).every(x => x[2]), 'playlist complete'); console.log('ok chiavetta letta a metà');
   assert.deepEqual(errs, []); console.log('ok tutto'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

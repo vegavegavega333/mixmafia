@@ -71,5 +71,5 @@ const Quality = {
       return b;
     });
   },
-  init() { FileCheck.load().then(() => { if (Object.keys(FileCheck.data).length) renderLibrary(true); }); }
+  init() { FileCheck.load().then(() => { if (Object.keys(FileCheck.data).length) { this.ver++; renderLibrary(true); } }); }
 };
