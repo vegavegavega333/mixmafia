@@ -1,14 +1,49 @@
 // I disegni degli switch in stile Soul: fasci di fili, polvere e cellule. Blu chi esce, arancio chi entra, viola dove si toccano.
-// Sono fermi: ognuno si dipinge una volta sola e resta un'immagine, quindi non pesano. Da sinistra a destra scorre il tempo dello switch.
+// Da soli sono fermi: ognuno si dipinge una volta sola e resta un'immagine, quindi non pesano. Da sinistra a destra scorre il tempo dello switch.
 const FxArt = {
   W: 100, H: 40, K: 3, A: [63, 162, 255], B: [255, 122, 61], V: [167, 139, 250], _u: {},
   // l'immagine entra subito se è già dipinta, sennò appena l'app è libera: uno alla volta, così l'apertura non rallenta
-  img(id) { const u = this._u[id]; if (!u) { this.todo.add(id); this.soon(); } return `<img class="fxg" ${u ? `src="${u}"` : `data-art="${id}"`} alt="" draggable="false">`; },
+  img(id) { const u = this._u[id]; if (!u) { this.todo.add(id); this.soon(); } return `<img class="fxg" data-k="${id}" ${u ? `src="${u}"` : `data-art="${id}"`} alt="" draggable="false">`; },
   todo: new Set(), soon() { if (this.wait) return; this.wait = true; (window.requestIdleCallback || ((f) => setTimeout(f, 60)))(() => { this.wait = false; const id = this.todo.values().next().value; if (!id) return; this.todo.delete(id); const u = this.url(id); document.querySelectorAll(`img[data-art="${id}"]`).forEach((e) => { e.src = u; e.removeAttribute('data-art'); }); if (this.todo.size) this.soon(); }, { timeout: 1500 }); },
   url(id) {
     if (this._u[id]) return this._u[id];
     const c = document.createElement('canvas'), K = this.K; c.width = this.W * K; c.height = this.H * K; const g = c.getContext('2d'); g.scale(K, K); g.globalCompositeOperation = 'lighter'; g.lineCap = g.lineJoin = 'round';
     let s = 7; for (const k of id) s = (s * 31 + k.charCodeAt(0)) % 2147483647; this.R = () => (s = (s * 16807) % 2147483647) / 2147483647; this.g = g; this.D[id](this); return (this._u[id] = c.toDataURL());
+  },
+  // ---------- al passaggio: una volta sola si vede lo switch accadere, poi torna il disegno fermo ----------
+  // Il disegno è già una linea del tempo: si abbassa la luce e la si riaccende da sinistra a destra, con un chiarore dove "suona adesso".
+  // HEAD = dove si è arrivati (0-100) al momento t (0-1), se non è un cammino regolare; SPIN = dischi e bobine che girano (sempre giri interi, così alla fine combaciano col disegno fermo); DROP = dove esplode il nuovo.
+  MS: 1700, DROP: { roll: 77, brake: 79, tapestop: 79, backspin: 74, scratch: 77, slam: 68, silence: 72 },
+  HEAD: {
+    roll: (t) => { const X = [4, 20, 33, 43, 50.5, 56, 60.5, 64, 77], i = X.length * Math.min(1, t / 0.72); return t < 0.72 ? X[Math.floor(i)] : 77 + (t - 0.72) * 90; },
+    brake: (t) => t < 0.72 ? 74 * (1 - (1 - t / 0.72) ** 2.2) : 77 + (t - 0.72) * 90, tapestop: (t) => t < 0.72 ? 64 * (1 - (1 - t / 0.72) ** 2.2) : 77 + (t - 0.72) * 90,
+    backspin: (t) => t < 0.66 ? 55 * Math.min(1, t / 0.2) : 72 + (t - 0.66) * 85, scratch: (t) => t < 0.72 ? 66 * t / 0.72 + 9 * Math.sin(t / 0.72 * 18.85) : 75 + (t - 0.72) * 95,
+    silence: (t) => t < 0.36 ? 38 * t / 0.36 : t < 0.64 ? 39 : 70 + (t - 0.64) * 85
+  },
+  SPIN: { brake: [[21, 20, 18, (t) => 12.566 * (1 - (1 - Math.min(1, t / 0.72)) ** 2.2)]], tapestop: [12, 46].map((x) => [x, 15, 10.8, (t) => 8.378 * (1 - (1 - Math.min(1, t / 0.72)) ** 2.2)]), backspin: [[26, 20, 22, (t) => -12.566 * Math.max(0, Math.min(1, (t - 0.12) / 0.54)) ** 2]] },
+  play(img) {
+    const id = img && img.dataset.k; if (!id || !img.naturalWidth || img._on || !img.offsetWidth || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const K = this.K, W = this.W * K, H = this.H * K, mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return [c, c.getContext('2d')]; }, [c, g] = mk(), [m, q] = mk(), head = this.HEAD[id] || ((t) => t * 104), drop = this.DROP[id], spin = this.SPIN[id] || [], t0 = performance.now();
+    c.className = 'fxg-live'; c.setAttribute('aria-hidden', 'true'); c.style.cssText = `left:${img.offsetLeft}px;top:${img.offsetTop}px;width:${img.offsetWidth}px;height:${img.offsetHeight}px`; img._on = true; img.after(c); img.style.visibility = 'hidden';
+    const end = () => { c.remove(); img._on = false; img.style.visibility = ''; }, lay = (x0, x1, stops, a, how) => { q.globalCompositeOperation = 'source-over'; q.clearRect(0, 0, W, H); q.drawImage(f, 0, 0); q.globalCompositeOperation = 'destination-in'; const z = q.createLinearGradient(x0 * K, 0, x1 * K, 0); stops.forEach((v, i) => z.addColorStop(i / (stops.length - 1), `rgba(0,0,0,${v})`)); q.fillStyle = z; q.fillRect(0, 0, W, H); g.globalCompositeOperation = how; g.globalAlpha = a; g.drawImage(m, 0, 0); };
+    const [f, fg] = mk(); let hit = 0;
+    const step = (now) => {
+      const T = (now - t0) / this.MS; if (T >= 1 || !c.isConnected) return end(); const t = Math.max(0, Math.min(1, (T - 0.06) / 0.82)), x = head(t), out = Math.max(0, (T - 0.88) / 0.12), low = 1 - 0.76 * Math.min(1, T / 0.06) * (1 - out);
+      // dischi e bobine: lo stesso disegno, girato dentro il suo cerchio
+      fg.setTransform(1, 0, 0, 1, 0, 0); fg.globalCompositeOperation = 'source-over'; fg.clearRect(0, 0, W, H); fg.drawImage(img, 0, 0, W, H);
+      for (const [cx, cy, r, a] of spin) { fg.save(); fg.beginPath(); fg.arc(cx * K, cy * K, r * K, 0, 6.3); fg.clip(); fg.clearRect(0, 0, W, H); fg.translate(cx * K, cy * K); fg.rotate(a(t)); fg.drawImage(img, -cx * K, -cy * K, W, H); fg.restore(); }
+      g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, W, H); g.globalAlpha = low; g.drawImage(f, 0, 0);
+      lay(x - 7, x + 1, [1, 0], 1, 'source-over'); if (t < 1) lay(x - 11, x + 4, [0, 1, 0], 0.9, 'lighter');
+      if (drop) { if (!hit && x >= drop - 1) hit = now; if (hit) { const e = (now - hit) / 420; if (e < 1) { const r = (8 + 20 * e) * K, z = g.createRadialGradient(drop * K, H / 2, 0, drop * K, H / 2, r); z.addColorStop(0, this.ink(this.B, 0.75 * (1 - e), 0.5)); z.addColorStop(1, this.ink(this.B, 0)); g.globalAlpha = 1; g.globalCompositeOperation = 'lighter'; g.fillStyle = z; g.fillRect(0, 0, W, H); } } }
+      requestAnimationFrame(step);
+    }; step(t0);
+  },
+  // col mouse parte fermandosi un attimo sul riquadro (attraversandolo no); col dito quando lo si sceglie
+  hover() {
+    let k; const art = (e) => { const b = e.target.closest && e.target.closest('.fxcard'); return b && b.querySelector('.fxg'); }, go = (e) => this.play(art(e));
+    document.addEventListener('pointerover', (e) => { const b = e.target.closest && e.target.closest('.fxcard'); if (e.pointerType !== 'mouse' || !b || b.contains(e.relatedTarget)) return; clearTimeout(k); k = setTimeout(go, 90, e); });
+    document.addEventListener('pointerout', (e) => { const b = e.target.closest && e.target.closest('.fxcard'); if (b && !b.contains(e.relatedTarget)) clearTimeout(k); });
+    document.addEventListener('click', (e) => { if (e.pointerType && e.pointerType !== 'mouse') go(e); });
   },
   ink: (c, a, hot = 0) => `rgba(${c.map((v) => Math.round(v + (255 - v) * hot))},${Math.max(0, Math.min(1, a)).toFixed(3)})`,
   dot(x, y, c, a, r = 0.45, hot = 0) { const g = this.g; g.fillStyle = this.ink(c, a, hot); g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill(); },
@@ -58,3 +93,4 @@ const FxArt = {
     silence(o) { o.strand(o.A, (u) => [2 + 32 * u, 20], { w: () => 8, n: 10, wide: true }); o.hit(35, 12, o.A); o.drop(72); }
   }
 };
+FxArt.hover();
