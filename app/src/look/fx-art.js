@@ -2,9 +2,9 @@
 // Da soli sono fermi: ognuno si dipinge una volta sola e resta un'immagine, quindi non pesano. Da sinistra a destra scorre il tempo dello switch.
 const FxArt = {
   W: 100, H: 40, K: 3, A: [63, 162, 255], B: [255, 122, 61], V: [167, 139, 250], _u: {},
-  // l'immagine entra subito se è già dipinta, sennò appena l'app è libera: uno alla volta, così l'apertura non rallenta
+  // l'immagine entra subito se è già dipinta, sennò un attimo dopo, uno alla volta, così l'apertura non rallenta (niente requestIdleCallback: a PC occupato li faceva aspettare mezzo minuto)
   img(id) { const u = this._u[id]; if (!u) { this.todo.add(id); this.soon(); } return `<img class="fxg" data-k="${id}" ${u ? `src="${u}"` : `data-art="${id}"`} alt="" draggable="false">`; },
-  todo: new Set(), soon() { if (this.wait) return; this.wait = true; (window.requestIdleCallback || ((f) => setTimeout(f, 60)))(() => { this.wait = false; const id = this.todo.values().next().value; if (!id) return; this.todo.delete(id); const u = this.url(id); document.querySelectorAll(`img[data-art="${id}"]`).forEach((e) => { e.src = u; e.removeAttribute('data-art'); }); if (this.todo.size) this.soon(); }, { timeout: 1500 }); },
+  todo: new Set(), soon() { if (this.wait) return; this.wait = true; setTimeout(() => { this.wait = false; const id = this.todo.values().next().value; if (!id) return; this.todo.delete(id); const u = this.url(id); document.querySelectorAll(`img[data-art="${id}"]`).forEach((e) => { e.src = u; e.removeAttribute('data-art'); }); if (this.todo.size) this.soon(); }, 20); },
   url(id) {
     if (this._u[id]) return this._u[id];
     const c = document.createElement('canvas'), K = this.K; c.width = this.W * K; c.height = this.H * K; const g = c.getContext('2d'); g.scale(K, K); g.globalCompositeOperation = 'lighter'; g.lineCap = g.lineJoin = 'round';
