@@ -94,12 +94,13 @@ const Learn = {
   // le regole che valgono adesso. Con una Soul ricevuta guida lei; quello che manca, e le abitudini nette di chi la usa, vengono da chi suona.
   // Senza, le proprie: solo se hanno indovinato meglio del percorso di sempre, e un po' alla volta
   rules() {
-    const u = Styles.cur, m = this._mix, on = this.on; if (m && m.u === u && m.t === Styles.trial && m.on === on && m.W === this.W && m.ok === this.test && m.r === this._rev) return m.w; const g = u && u.soul;
-    const own = this.on && !Styles.trial && this.W && this.test && this.test.good ? this.W : null, k = this.n / (this.n + 40), G = g && g.w ? g.w.map((x) => x / 100) : null, c = G ? g.n / (g.n + 12) : 0;
-    let w = null; if (own || G) { w = new Float64Array(this.NF); for (let i = 0; i < w.length; i++) w[i] = (G ? G[i] * c : 0) + (own ? own[i] * k * (1 - 0.7 * c) : 0); }
-    this._mix = { w, u, t: Styles.trial, on, W: this.W, ok: this.test, r: this._rev }; return w;
+    const u = Styles.src(6), v = Styles.src(8), m = this._mix, on = this.on; if (m && m.u === u && m.v === v && m.t === Styles.trial && m.on === on && m.W === this.W && m.ok === this.test && m.r === this._rev) return m.w;
+    const own = this.on && !Styles.trial && this.W && this.test && this.test.good ? this.W : null, k = this.n / (this.n + 40), get = (s) => { const g = s && s.soul; return { off: s === Styles.OFF, G: g && g.w ? g.w.map((x) => x / 100) : null, c: g && g.w ? g.n / (g.n + 12) : 0 }; }, S = [get(u), get(v)]; // due nodi: scelta dei brani ed energia della serata
+    let w = null; if (own || S[0].G || S[1].G) { w = new Float64Array(this.NF); for (let i = 0; i < w.length; i++) { const { off, G, c } = S[+this.NRG.has(i)]; if (!off) w[i] = (G ? G[i] * c : 0) + (own ? own[i] * k * (1 - 0.7 * c) : 0); } }
+    this._mix = { w, u, v, t: Styles.trial, on, W: this.W, ok: this.test, r: this._rev }; return w;
   },
   // spinta della Soul sul brano b dopo a, nella stessa misura dei punti del percorso (setpath.js). ahead: quanti brani più avanti nella serata
+  NRG: new Set([8, 9, 10, 17, 18, 19, 23, 24, 25, 32, 33]), // i motivi che parlano di quanto è carico un brano
   pull(a, b, cy = 0, pk = 0, ahead = 0) {
     const w = this.rules(); if (!w) return 0; const F = (f) => { const v = (f._ln = f._ln || {}), n = this._rn + '|' + this._pk; if (v.n !== n) { v.n = n; v.x = this.num(f.t); } return v.x; }, x = F(a), y = F(b), m = this.minutes() + ahead * 2.5; y[7] = a.art && a.art === b.art ? 1 : 0;
     return clamp(this.dot(w, this.phi(x, y, this.phase(m), cy, pk, this._x || (this._x = new Float64Array(this.NF)))) / this.BETA, -0.8, 0.8);

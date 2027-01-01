@@ -2129,7 +2129,7 @@ const Automix = {
     const short = o.bl && o.bl * 16 < 8.5 ? 24 : 16; // sopra i 113 BPM 16 beat passano in un attimo: 24, circa 10 secondi
     if (o.diff > 0.1) return short;
     const mine = SetMemory.len(false, o.genre); // 64 beat insieme solo in house e techno: con rap e reggaeton diventa confusione
-    let K = mine ? Math.min(mine, o.pace === 'club' || (Styles.cur && o.genre === 'club') ? 64 : 32) : o.pace === 'club' && o.keyS >= 0.8 ? 64 : 32;
+    let K = mine ? Math.min(mine, o.pace === 'club' || (Styles.src(9) && o.genre === 'club') ? 64 : 32) : o.pace === 'club' && o.keyS >= 0.8 ? 64 : 32;
     if (o.keyS < 0.4) K = Math.min(K, short);
     // intro corta: da 8 beat in su si ripete in loop fino ad arrivare a 32, più corta di così ci si ferma a 16
     if (o.intro < K) K = o.intro >= 32 ? Math.floor(o.intro / 16) * 16 : o.intro >= 8 ? Math.min(K, 32) : Math.min(K, short);
@@ -2525,13 +2525,27 @@ const Automix = {
       else if ((b >= 120 && b < 160) || (b >= 60 && b < 80)) a._genre = 'trap';
       else a._genre = 'open';
     }
-    return ((a._genre === 'rap' || a._genre === 'reggaeton') && t && this.tagGenre(t)) || a._genre;
+    return ((a._genre === 'rap' || a._genre === 'reggaeton') && t && ((typeof Genres !== 'undefined' && Genres.fam(t)) || this.tagGenre(t) || this.artistGenre(t))) || a._genre;
   },
   // 'reggaeton', 'rap' o '' se il file non lo dice, o li dice tutti e due
   tagGenre(t) {
     if (!t.genre) return ''; const L = Smart.of(t).map((x) => x[0]);
     const r = L.some((x) => /reg+aeton|dembow|perreo|latin|urbano|dancehall|moombahton/.test(x)), h = L.some((x) => /rap|hiphop|trap|drill|grime|rnb|^rb$/.test(x) && !/latin|urbano/.test(x));
     return r === h ? '' : r ? 'reggaeton' : 'rap';
+  },
+  // il ritmo da solo prende per dembow tanta trap e tanto rap tra 80 e 110 BPM: prima si guarda chi lo canta. Contano gli altri suoi brani in libreria
+  // (genere scritto nel file, o tempo da trap) e i nomi più noti. '' = non si sa, decide il ritmo
+  RAP: 'sferaebbasta,gue,guepequeno,paky,artie5ive,shiva,rondodasosa,geolier,lazza,marracash,tedua,capoplaza,babygang,simbalarue,kidyugi,nerissimaserpe,papav,tonyboy,tonyeffe,sidebaby,darkpologang,drefgold,villabanks,anna,nikysavage,neimaezza,rkomi,ernia,fabrifibra,noyznarcos,salmo,nightskinny,luche,gallagher,traffik,sayf,thasupreme,vybes,madame,emiskilla,jakelafuria,clubdogo,izi,ghali,travisscott,future,gunna,youngthug,lilbaby,21savage,playboicarti,kencarson,destroylonely,nettspend,osamason,yeat,kendricklamar,migos,offset,quavo,metroboomin,latto,sexyyred,cardib,megantheestallion,glorilla,centralcee,dababy,popsmoke,50cent,eminem,asaprocky,asapferg,fettywap,chiefkeef,juicewrld,lildurk,kodakblack'.split(','),
+  REG: 'badbunny,daddyyankee,karolg,jbalvin,maluma,ozuna,anuelaa,anuel,rauwalejandro,feid,myketowers,nickyjam,wisin,yandel,wisinyandel,donomar,farruko,sech,beckyg,nattinatasha,arcangel,delaghetto,jhayco,jhaycortez,lunay,mora,quevedo,ryancastro,blessd,tokischa,elalfa,planb,zionlennox,tegocalderon,ivyqueen,omarcourtz,youngmiko,yanglvcas,ynglvcas,kaydycain,saiko,badgyal,niogarcia,caspermagico,manuelturizo,lennytavarez,justinquiles,dalex,crismj,floyymenor'.split(','),
+  names(t) { const f = /[([]?\b(?:feat|ft|featuring|with)\b\.?\s+([^)\]]+)/i.exec(t.title || ''), head = (t.artist || '') + (/\s[-–]\s/.test(t.title || '') ? ',' + t.title.replace(/[([].*$/, '').split(/\s[-–]\s/).join(',') : ''); return [...new Set((head + ',' + (f ? f[1] : '')).split(/\s*(?:[,/;&|]|\bfeat\b\.?|\bft\b\.?|\bx\b)\s*/i).map((x) => Smart.norm(x)).filter((x) => x.length > 1))]; },
+  artistGenre(t) {
+    const L = lib.tracks, now = performance.now(), A = this._ag; if (!A || (A.n !== L.length + '|' + (lib.named || 0) && now - A.at > 3000)) { // si rifà solo se la libreria è cambiata, e non a raffica
+      const M = new Map(), put = (k, i, w) => { const r = M.get(k) || M.set(k, [0, 0]).get(k); r[i] += w; }; for (const k of this.RAP) put(k, 0, 3); for (const k of this.REG) put(k, 1, 3);
+      for (const x of L) { const g = this.tagGenre(x), i = g ? +(g === 'reggaeton') : x.a && x.a._genre === 'trap' ? 0 : -1; if (i >= 0) for (const k of this.names(x)) put(k, i, g ? 1 : 0.6); }
+      this._ag = { n: L.length + '|' + (lib.named || 0), at: now, M }; t._agK = null;
+    }
+    const r = t.artist + '|' + t.title; if (t._agK !== r || t._agM !== this._ag) { let a = 0, b = 0; for (const k of this.names(t)) { const v = this._ag.M.get(k); if (v) { const n = Math.max(3, v[0] + v[1]); a += v[0] / n; b += v[1] / n; } } t._agK = r; t._agM = this._ag; t._agV = a > b + 0.15 ? 'rap' : b > a + 0.15 ? 'reggaeton' : ''; }
+    return t._agV;
   },
   freeBpm(g) { return g === 'reggaeton' || g === 'rap'; }, // brani al loro BPM, salti anche grandi
   family(g) { return g === 'rap' ? 'trap' : g; },
@@ -3642,7 +3656,7 @@ const SetMemory = {
   // sono tagli o prove dei pulsanti effetto e non contano. Servono almeno 3 mix.
   // mine: i miei, anche con lo stile spento o con quello di un altro acceso (style.js)
   len(mine, g) {
-    const c = !mine && Styles.cur, h = c && c.soul && c.soul.h; if (c && ((h && h.len[Learn.GI.indexOf(Automix.family(g))]) || c.len || Styles.trial)) return (h && h.len[Learn.GI.indexOf(Automix.family(g))]) || c.len; // quello che la Soul ricevuta non sa lo mette chi suona
+    const c = !mine && Styles.src(9), h = c && c.soul && c.soul.h; if (c === Styles.OFF) return 0; if (c && ((h && h.len[Learn.GI.indexOf(Automix.family(g))]) || c.len || Styles.trial)) return (h && h.len[Learn.GI.indexOf(Automix.family(g))]) || c.len; // quello che la Soul ricevuta non sa lo mette chi suona
     if (!mine && !this.on) return 0;
     const b = (this.data.beats || []).filter(x => x >= 8).sort((x, y) => x - y); if (b.length < 3) return 0;
     const m = b[b.length >> 1]; return m >= 48 ? 64 : m >= 20 ? 32 : 16;
@@ -3650,7 +3664,8 @@ const SetMemory = {
   // la "mano" di Vega, ricavata dai suoi mix registrati nei dettagli: in che punto del passaggio (0-1) il nuovo si sente a metà
   // volume, quando i bassi cambiano di mano e quando il vecchio comincia a uscire. Mediana sugli ultimi mix lunghi; null se pochi.
   hand(mine) {
-    if (!mine && Styles.cur) { const c = Styles.cur.hand, o = Styles.trial || !this.on ? null : this.hand(true); return c && o ? { inn: c.inn ?? o.inn, out: c.out ?? o.out, bass: c.bass ?? o.bass, n: c.n } : c || o; }
+    const s = mine ? null : Styles.src(9); if (s === Styles.OFF) return null;
+    if (s) { const c = s.hand, o = Styles.trial || !this.on ? null : this.hand(true); return c && o ? { inn: c.inn ?? o.inn, out: c.out ?? o.out, bass: c.bass ?? o.bass, n: c.n } : c || o; }
     if (!mine && !this.on) return null;
     const L = (this.data.log || []).filter(m => m.beats >= 12 && m.ev && m.ev.length >= 3); if (L.length < 3) return null;
     if (this._hand && this._handN === this.data.n) return this._hand;
@@ -3717,7 +3732,7 @@ const SetMemory = {
   // stile preferito per questa distanza di BPM (pesato sulle volte che l'hai usato)
   pick(diff, avoid) {
     if (!this.on || Styles.cur) return null;
-    const m = this.data[this.bucket(diff)] || {}; let tot = 0; let ent = Object.entries(m).filter(([k]) => fxById(k)); if (ent.length > 1) ent = ent.filter(([k]) => k !== avoid);
+    const m = this.data[this.bucket(diff)] || {}; let tot = 0; let ent = Object.entries(m).filter(([k]) => fxById(k) && !Styles.of(k)); if (ent.length > 1) ent = ent.filter(([k]) => k !== avoid);
     for (const [, n] of ent) tot += n;
     if (tot < 2) return null;
     let r = Math.random() * tot; for (const [k, n] of ent) { r -= n; if (r <= 0) return k; }
@@ -4883,7 +4898,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { AppUpdate, DjSoul, Galaxy, Sign, Learn, Soul, Soul3, Styles, Pairs, Assist, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { AppUpdate, DjSoul, Galaxy, Sign, Learn, Look, Soul, Soul3, Styles, Pairs, Assist, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; const s = Jam.deck(d.id); for (const x of Object.values(decks)) x.el.classList.toggle('focus', x === s); }
