@@ -89,6 +89,7 @@ const Moves = {
   duoPlan(O, I, q) {
     const x = this.duo(O.track, I.track); if (Math.abs(q.rO - 1) > 0.06 || q.b.nBeats < q.drop + x.L) return null;
     const need = x.loop * q.b.beatLen * q.rO / q.a.beatLen, lo = Math.max(q.minStart, q.curBeat + q.R + 1.5); let m = q.m; while (m + need > q.endBeat && m - 4 >= lo) m -= 4;
+    if (m + need > q.endBeat) return null; // al vecchio non resta nemmeno un giro intero: passaggio normale
     return { m, L: x.L, inBeat: q.drop, land: q.drop, loopIn: null, far: null, own: false, oLoop: false, hook: null, style: 'looproll', kind: 'fx', duo: x.loop, where: `coppia fissa · ${x.L} beat insieme` };
   },
   duoGo(A, O, I, p, tPrep, q) {

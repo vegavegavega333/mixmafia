@@ -101,7 +101,7 @@ const Phones = {
       if (!this.live) { await new Promise((r) => setTimeout(r, 350)); await this.route(); } // appena collegata la scheda può metterci un attimo
       const why = this.why; this.fix = why === 'con2';
       // Windows dà solo due canali: la musica esce lo stesso dalla console, manca soltanto la cuffia
-      if (why === 'con2') { s.seen = s.asked = true; toast(`La musica esce dalla ${c.name}. ${this.NOTE.con2}`, 14000); this.open(true); return true; }
+      if (why === 'con2') { this.want = null; s.seen = s.asked = true; toast(`La musica esce dalla ${c.name}. ${this.NOTE.con2}`, 14000); this.open(true); return true; }
       if (!this.live) { [s.mode, s.card] = old; await this.route(); toast(this.NOTE[why] || this.NOTE.fail, 14000); return false; }
       s.seen = s.asked = true; toast(`Casse e cuffia ora escono dalla ${c.name}`, 4000); return true;
     } finally { this._con = false; this.save(); this.paint(); AudioOut.paint(); }
@@ -203,9 +203,10 @@ const Phones = {
   },
   // lasciati stare, i comandi si richiudono da soli (Vega, 31/12). Ogni tocco, anche dalla console, fa ripartire il tempo
   IDLE: 8000,
-  alive() {
+  // se aspetta che tu scelga l'uscita resta aperta quattro volte tanto, poi si chiude lo stesso
+  alive(again) { if (!again) this.wait = 0;
     clearTimeout(this.idle); if (!this.box) return;
-    this.idle = setTimeout(() => { const m = this.box; if (!m) return; if (this.want || this._con || m.querySelector('.drag') || (AutomixUI.close && m.contains(AutomixUI.close.a))) return this.alive(); this.close(); }, this.IDLE);
+    this.idle = setTimeout(() => { const m = this.box; if (!m) return; if ((this.want && ++this.wait < 4) || this._con || m.querySelector('.drag') || (AutomixUI.close && m.contains(AutomixUI.close.a))) return this.alive(true); this.close(); }, this.IDLE);
   },
   open(auto) {
     if (this.box) return this.paint();
@@ -292,8 +293,8 @@ const AudioOut = {
   el: null, t: 0, shut: false,
   win: /Windows/i.test(navigator.userAgent),
   can() { return !!ctx && !!ctx.setSinkId && !!Phones.card(); },
-  // la musica adesso esce dalla console? Vale anche se è lei l'uscita di Windows
-  now() { const c = Phones.card(), p = c && Phones.plan(c), m = Phones.mainDev(); return p && m && m.deviceId === p.main.deviceId ? 'con' : 'pc'; },
+  // la musica adesso esce dalla console? Conta l'uscita vera del motore, non quella scelta: se il cambio non riesce suona il computer. Vale anche se è lei l'uscita di Windows
+  now() { const c = Phones.card(), p = c && Phones.plan(c), y = Phones.sys(), id = ctx.sinkId || y && y.deviceId; return p && id === p.main.deviceId ? 'con' : 'pc'; },
   named() { return Phones.outs().some((d) => d.label); }, // senza permesso il browser non dice i nomi: non si può sapere se manca
   // la console ha una scheda audio sua ma il sistema non la mostra
   lacks() { const c = Phones.card(); return !!(c && c.re && this.named() && !Phones.plan(c)); },
