@@ -74,6 +74,7 @@ const Assist = {
     const key = L.loadToken + ':' + F.loadToken + ':' + L.id + ':' + L.a.bpm + ':' + F.a.bpm;
     if (this.key !== key) { this.key = key; this.far = null; this.mult = bestTempoRatio(L.a.bpm * L.rateNow, F.a.bpm).mult; }
     this.F = F; const mult = this.mult, hF = F.a.bpm * mult / L.a.bpm; // velocità del primo a cui il secondo suona al suo BPM
+    if ([L, F].some((d) => d.playing && d.segs[0].t > ctx.currentTime)) return; // saltato adesso, riparte fra un attimo: misurarlo ora darebbe un errore che non c'è
     if (this.odd(L) || this.odd(F) || hl || hf) { sF.corr = 0; if (hl) this.far = null; return; }
     // BPM lontani: il tempo comune scivola dal primo al secondo seguendo i volumi, così nessuno dei due viene tirato troppo
     const vl = this.vol(L), vf = this.vol(F), both = vl > 0 && vf > 0; let far = this.far;
