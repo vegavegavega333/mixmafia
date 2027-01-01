@@ -12,6 +12,9 @@
 //  {action:"faces", nos:[...]}             foto
 //  {action:"near", on}                     ci sono (o non ci sono più): chi altro è adesso sulla mia stessa Wi-Fi. Chi si nasconde non vede e non è visto
 //  {action:"ring", no, ev, code?, lib?}    invito a suonare tra DJ vicini che non sono amici, e la risposta (ev: play | playx | playok | playno)
+//  {action:"dj", dj|null}                  mostra agli amici che DJ sono (solo somme e medie), o smette
+//  {action:"djs", nos:[...]}               che DJ sono gli amici che hanno scelto di mostrarlo
+//  {action:"played", no, min, first}       abbiamo suonato insieme altri "min" minuti (lo dice solo chi ha aperto il back to back)
 // Gli altri si indicano sempre con il loro numero: l'id interno dell'account non esce mai. Ogni azione riguarda solo coppie in cui c'è chi chiede.
 export function makeHandler(deps: any) {
 const { db, userFromDevice, poke, netOf } = deps;
@@ -21,7 +24,7 @@ const no = (error: string, status = 400) => json({ error }, status);
 const MAX_BODY = 40_000, PAGE = 40, MAX_FRIENDS = 80, MAX_WAITING = 20, MAX_STYLE = 14_000, MAX_NEAR = 40, AWAY = 7 * 60e3;
 
 // freno per chi insiste, in memoria: quante volte al minuto la stessa persona può fare la stessa cosa
-const PER_MIN = { sync: 60, ask: 10, reply: 40, drop: 30, chat: 120, send: 60, unsend: 40, read: 120, styles: 60, faces: 60, near: 40, ring: 12 }, hits = new Map();
+const PER_MIN = { sync: 60, ask: 10, reply: 40, drop: 30, chat: 120, send: 60, unsend: 40, read: 120, styles: 60, faces: 60, near: 40, ring: 12, dj: 10, djs: 60, played: 4 }, hits = new Map();
 function tooFast(k: string, max: number) {
   const now = Date.now(); if (hits.size > 5000) for (const [x, v] of hits) if (now - v.t > 60e3) hits.delete(x);
   let v = hits.get(k); if (!v || now - v.t > 60e3) hits.set(k, v = { n: 0, t: now }); return ++v.n > max;
@@ -58,6 +61,16 @@ const show = (m: any, me: string) => ({ id: m.id, me: m.by === me, kind: m.kind,
 // ciò che si vede nell'elenco: poche parole, mai tutto il messaggio
 const brief = (m: any) => ({ by: m.by, kind: m.kind, at: m.created_at, text: m.kind === 'text' ? m.body.text.replace(/\s+/g, ' ').slice(0, 80) : m.kind === 'track' ? m.body.title.slice(0, 80) : '' });
 
+// quanto ci siamo sentiti: solo conteggi
+const TIE = ['msg', 'track', 'soul', 'play', 'min'], tieOf = (t: any) => Object.fromEntries(TIE.map((k) => [k, Math.floor(num(t?.[k], 0, 1e9))]));
+const more = (t: any, o: any) => { const v: any = tieOf(t); for (const k in o) v[k] += o[k]; return v; };
+// che DJ è: passano solo i campi previsti, e sono numeri. Di testo c'è solo il nome dei generi
+function djOf(x: any) {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null; const n = (v, lo, hi, d = 0) => +num(v, lo, hi).toFixed(d), maybe = (v, lo, hi, d = 3) => (typeof v === 'number' && Number.isFinite(v) ? n(v, lo, hi, d) : null);
+  const g = (Array.isArray(x.g) ? x.g : []).slice(0, 8).map((e) => (Array.isArray(e) ? [clean(e[0], 24), n(e[1], 0, 1, 3)] : ['', 0])).filter((e) => e[0]), bpm = Array.isArray(x.bpm) && x.bpm.length === 3 ? x.bpm.map((b) => n(b, 0, 400)) : null, curve = Array.isArray(x.curve) && x.curve.length === 10 ? x.curve.map((c) => n(c, -1, 1, 3)) : null;
+  return { v: 1, nights: n(x.nights, 0, 1e5), hours: n(x.hours, 0, 1e6, 1), tracks: n(x.tracks, 0, 1e6), moves: n(x.moves, 0, 1e7), g, bpm, curve, jump: maybe(x.jump, 0, 2), harm: maybe(x.harm, 0, 1), air: maybe(x.air, 0, 3600, 0), fresh: maybe(x.fresh, 0, 1), auto: maybe(x.auto, 0, 1) };
+}
+
 function body(kind: string, b: any) {
   if (!b || typeof b !== 'object') return null;
   if (kind === 'text') { const text = clean(b.text, 2000, true); return text ? { text } : null; }
@@ -70,15 +83,16 @@ function body(kind: string, b: any) {
   return null;
 }
 
+const stamp = (p: any) => (p?.dj_at ? Date.parse(p.dj_at) : 0);
 const acts = {
   async sync(me) {
-    const P = await profile(me), rows = must(await db.from('mm_friends').select('*').or(`a.eq.${me},b.eq.${me}`)) || [];
+    const P = await profile(me), rows = must(await db.from('mm_friends').select('*').or(`a.eq.${me},b.eq.${me}`)) || [], mineDj = must(await db.from('mm_profiles').select('dj_at').eq('id', me).maybeSingle());
     const other = (r) => (r.a === me ? r.b : r.a), ids = [...new Set(rows.map(other))], who = new Map();
-    if (ids.length) for (const p of must(await db.from('mm_profiles').select('id,dj_name,friend_no,avatar_h').in('id', ids))) who.set(p.id, p);
-    const out = { me: { name: nameOf(P), no: P.friend_no }, inbox: P.inbox, friends: [], asks: [], sent: [] };
+    if (ids.length) for (const p of must(await db.from('mm_profiles').select('id,dj_name,friend_no,avatar_h,dj_at').in('id', ids))) who.set(p.id, p);
+    const out = { me: { name: nameOf(P), no: P.friend_no, dj: stamp(mineDj) }, inbox: P.inbox, friends: [], asks: [], sent: [] };
     for (const r of rows) {
       const p = who.get(other(r)); if (!p) continue; const v = { no: p.friend_no, name: nameOf(p) }, mine = r.a === me;
-      if (r.state === 'ok') { const l = r.last; out.friends.push({ ...v, face: p.avatar_h || '', room: r.room, host: mine, since: Date.parse(r.updated_at), fresh: !!l && l.by !== me && r.last_id > (mine ? r.read_a : r.read_b), last: l ? { me: l.by === me, kind: l.kind, text: l.text, at: Date.parse(l.at) } : null }); }
+      if (r.state === 'ok') { const l = r.last; out.friends.push({ ...v, face: p.avatar_h || '', dj: stamp(p), tie: tieOf(r.tie), room: r.room, host: mine, since: Date.parse(r.updated_at), fresh: !!l && l.by !== me && r.last_id > (mine ? r.read_a : r.read_b), last: l ? { me: l.by === me, kind: l.kind, text: l.text, at: Date.parse(l.at) } : null }); }
       else if (mine) { if (!r.hid) out.sent.push({ ...v, note: !!r.note }); }          // rifiutata o no, chi ha chiesto vede "in attesa"
       else if (r.state === 'ask') out.asks.push({ ...v, face: p.avatar_h || '', note: r.note || '', at: Date.parse(r.created_at) });
     }
@@ -128,9 +142,10 @@ const acts = {
   async send(me, b) {
     const f = await friend(me, b.no); if (!f) return no('Non siete amici', 403);
     const o = body(b.kind, b.body), cid = String(b.cid || ''); if (!o || !/^[\w-]{6,40}$/.test(cid)) return no('Messaggio non valido');
-    const row = { pair: f.r.id, by: me, kind: b.kind, body: o, cid }; let { data: m, error } = await db.from('mm_friend_msgs').insert(row).select('*').single();
-    if (error && error.code === '23505') m = must(await db.from('mm_friend_msgs').select('*').eq('pair', row.pair).eq('by', me).eq('cid', cid).maybeSingle()); else if (error) throw error;
+    let again = false; const row = { pair: f.r.id, by: me, kind: b.kind, body: o, cid }; let { data: m, error } = await db.from('mm_friend_msgs').insert(row).select('*').single();
+    if (error && error.code === '23505') { again = true; m = must(await db.from('mm_friend_msgs').select('*').eq('pair', row.pair).eq('by', me).eq('cid', cid).maybeSingle()); } else if (error) throw error;
     must(await db.from('mm_friends').update({ last: brief(m), last_id: m.id }).eq('id', f.r.id).lt('last_id', m.id));   // un invio più vecchio arrivato dopo non copre il più nuovo
+    if (!again) must(await db.from('mm_friends').update({ tie: more(f.r.tie, { [b.kind === 'text' ? 'msg' : b.kind === 'track' ? 'track' : 'soul']: 1 }) }).eq('id', f.r.id));
     poke(f.p.inbox); return json({ msg: show(m, me) });
   },
   async unsend(me, b) {
@@ -166,6 +181,19 @@ const acts = {
     const r = await pairOf(me, p.id); if (ev === 'play' && r && r.state === 'no' && r.b === p.id) return json({ ok: true });   // ha rifiutato la mia amicizia: l'invito non gli arriva, e non si dice
     const P = await profile(me); poke(p.inbox, 'near-' + ev, { no: P.friend_no, name: nameOf(P), ...(ev === 'play' ? { code: b.code, lib: !!b.lib } : ev === 'playno' ? { why: b.why === 'busy' ? 'busy' : '' } : {}) });
     return json({ ok: true });
+  },
+  async dj(me, b) {
+    const dj = b.dj ? djOf(b.dj) : null; if (b.dj && !dj) return no('Scheda non valida'); await profile(me);
+    const at = dj ? new Date().toISOString() : null; must(await db.from('mm_profiles').update({ dj, dj_at: at }).eq('id', me)); return json({ ok: true, at: at ? Date.parse(at) : 0 });
+  },
+  async djs(me, b) {
+    const want = (Array.isArray(b.nos) ? b.nos : []).filter((n) => Number.isInteger(n)).slice(0, MAX_FRIENDS); if (!want.length) return json({ djs: [] });
+    const rows = must(await db.from('mm_friends').select('a,b,state').or(`a.eq.${me},b.eq.${me}`)) || [], ok = new Set(rows.filter((r) => r.state === 'ok').map((r) => (r.a === me ? r.b : r.a)));
+    const L = must(await db.from('mm_profiles').select('id,friend_no,dj,dj_at').in('friend_no', want)) || []; return json({ djs: L.filter((p) => ok.has(p.id) && p.dj).map((p) => ({ no: p.friend_no, at: stamp(p), dj: p.dj })) });
+  },
+  async played(me, b) {
+    const f = await friend(me, b.no); if (!f) return no('Non siete amici', 403);
+    must(await db.from('mm_friends').update({ tie: more(f.r.tie, { min: Math.round(num(b.min, 0, 10)), play: b.first ? 1 : 0 }) }).eq('id', f.r.id)); return json({ ok: true });
   },
   async faces(me, b) {
     const want = (Array.isArray(b.nos) ? b.nos : []).filter((n) => Number.isInteger(n)).slice(0, 12); if (!want.length) return json({ faces: [] });
