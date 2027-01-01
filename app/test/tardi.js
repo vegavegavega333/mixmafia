@@ -23,13 +23,14 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log(c ? 'ok  ' : '
       am.commit = function (...q) { if (++n === 1 && stall) { const h = this.introLift; this.introLift = function (...y) { this.introLift = h; const t = performance.now(); while (performance.now() - t < stall); return h.apply(this, y); }; } return c.apply(this, q); };
       const far = !!am.plan.far, O = decks.A; O.seek(O.posOfBeat(am.prepBeat(am.plan)) - 2.3); let quiet = 0, top = 0, last = performance.now(); const t0 = last;
       while (performance.now() - t0 < 45000 && !(am.lead === decks.B && !am.trans)) { await w(50); an.getFloatTimeDomainData(buf); let s = 0; for (const v of buf) s += v * v; const t = performance.now(); quiet = Math.sqrt(s / 2048) < 0.004 ? quiet + Math.min(200, t - last) : 0; top = Math.max(top, quiet); last = t; }
-      return { far, n, top: Math.round(top), fast, done: am.lead === decks.B && am.on && decks.B.playing, g: +decks.B.ch.autoGain.gain.value.toFixed(2) };
+      return { far, n, top: Math.round(top), fast, tunes, done: am.lead === decks.B && am.on && decks.B.playing, g: +decks.B.ch.autoGain.gain.value.toFixed(2) };
     }, [stall, style, mute]); await p.close(); return r;
   };
   const good = (r) => r.far && r.done && r.n > 1 && r.top < 300 && !r.fast;
   const A = await mix(3500, 'echo'); ok('pagina bloccata 3,5 s mentre programma lo switch: si rifà e non c\'è silenzio', good(A), A);
   const B = await mix(2800, 'filter'); ok('lo stesso con un altro effetto', good(B), B);
-  const C = await mix(0, 'echo', true); ok('la tonalità corretta non arriva: si rimanda, il vecchio non suona accelerato', good(C), C);
+  // filter: con echo e simili, a BPM così lontani, il vecchio chiude al suo tempo (Moves.owns) e non c'è niente da intonare
+  const C = await mix(0, 'filter', true); ok('la tonalità corretta non arriva: si rimanda, il vecchio non suona accelerato', good(C) && C.tunes > 2, C);
   { const p = await open(), r = await p.evaluate(async () => {
       const { decks: { A, B }, lib } = __dj, w = (ms) => new Promise((r) => setTimeout(r, ms)), L = lib.tracks.slice().sort((x, y) => x.a.bpm - y.a.bpm); let x = L[0], y = L[1], d = 9;
       for (const u of L) for (const v of L) { const q = Math.abs(u.a.bpm / v.a.bpm - 1); if (q > 0.004 && q < d) { d = q; x = u; y = v; } }
