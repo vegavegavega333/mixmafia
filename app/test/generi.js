@@ -58,6 +58,12 @@ const { chromium } = require('playwright-core'), path = require('path'), fs = re
     A.queue = []; A.addMany([lo]); out.coda = A.queue.slice(0, 1).map(nm); lib.tracks.splice(lib.tracks.indexOf(hi), 1); lib.tracks.splice(lib.tracks.indexOf(near), 1); out.tolta = Q.up([lo]).map(nm); return out;
   });
   assert.deepEqual(best.up, ['hi', 'near', 'hi', 'rmx']); assert.deepEqual(best.air, ['lo'], 'il brano in onda non si cambia'); assert.deepEqual(best.free, ['hi', 'near', 'rmx']); assert.equal(best.hot, 1, 'gli hot cue seguono'); assert.deepEqual(best.coda, ['hi']); assert.deepEqual(best.tolta, ['lo'], 'la migliore non c\'è più: suona quella che c\'è'); ok('Automix sulla copia migliore');
+  // la stima dal peso sbagliava (copertina grande): letti i kbps veri, la copia migliore si ricalcola
+  const late = await E(async () => {
+    const { Quality: Q } = __dj, w = (mb, n) => mk('Alba chiara', 'Ghali', '', '', 100, 'UNO', { file: { size: mb * 1e6, name: n + '.mp3' }, name: n + '.mp3' }), x = w(9, 'x'), y = w(3, 'y'); x.a = Object.assign({}, x.a, { duration: 200 }); y.a = Object.assign({}, x.a); delete x.kb; delete y.kb;
+    const nm = (t) => t === x ? 'x' : 'y', a = nm(Q.up([y])[0]), old = Q.mp3; Q.mp3 = async (f) => f === x.file ? 96 : 320; Q.read(x); Q.read(y); await new Promise((r) => setTimeout(r, 300)); Q.mp3 = old; return [a, nm(Q.up([y])[0]), nm(Q.up([x])[0])];
+  });
+  assert.deepEqual(late, ['x', 'y', 'y']); ok('copia migliore dopo i kbps veri');
 
   // ---------- chiavette nel browser: Windows non dice il nome della radice ----------
   const nav = await E(async () => {

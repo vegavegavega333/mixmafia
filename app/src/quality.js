@@ -40,13 +40,14 @@ const Quality = {
   },
   q: [], run: 0,
   read(t) { if (this.ext(t) !== 'mp3' || t.kb || t.peer) return; this.q.push(t); while (this.run < 4 && this.q.length) this.next(); },
-  async next() { this.run++; while (this.q.length) { const t = this.q.shift(), was = this.kb(t); try { t.kb = await this.mp3(t.file) || 0; } catch (e) { /* chiavetta staccata: resta la stima */ } if (this.kb(t) !== was) renderRow(t); } this.run--; },
+  async next() { this.run++; while (this.q.length) { const t = this.q.shift(), was = this.kb(t); try { t.kb = await this.mp3(t.file) || 0; } catch (e) { /* chiavetta staccata: resta la stima */ } if (this.kb(t) !== was) { this.fresh = true; renderRow(t); } }
+    if (!--this.run && this.fresh) { this.fresh = false; this.ver++; } }, // kbps veri diversi dalla stima: finita la lettura le copie migliori si ricalcolano, una volta sola
 
   // ---------- la copia migliore ----------
   // stesso pezzo in più file: brano -> file migliore, solo se la differenza si sente e i due durano uguale (una versione più corta è un'altra cosa,
   // a meno che sia un'anteprima da 30 secondi). In un generatore: la prima volta su migliaia di brani si fa a pezzetti
-  swap: new Map(),
-  sig() { let n = 0; for (const t of lib.tracks) if (t.a) n++; return libSign() + '|' + n + '|' + Usb.cur + Usb.fused + Usb.devs.length; },
+  swap: new Map(), ver: 0,
+  sig() { let n = 0; for (const t of lib.tracks) if (t.a) n++; return libSign() + '|' + this.ver + '|' + n + '|' + Usb.cur + Usb.fused + Usb.devs.length; },
   *build() {
     const s = this.sig(); if (this._s === s) return; const L = Usb.pool().filter((t) => t.a && t.status !== 'errore' && !Automix.broken.has(t.id)), g = Same.group([], 'copy'), G = new Map(); let i = 0;
     for (const t of L) { const f = g.find(t); if (f) { const r = G.get(f); if (r) r.push(t); else G.set(f, [f, t]); } else g.add(t); if (++i % 32 === 0) yield; }
