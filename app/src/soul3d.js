@@ -174,7 +174,7 @@ n*=smoothstep(.04,.3,d/q.x)*mix(1.,.38,clamp((d-q.x)/1.7,0.,1.))*l*(1.+s.z*.4*L)
       W.turned = true; const D = to.D, N = clamp(D / f, me.MIN, W.D0 * 1.35), g = 1 - N / D; if (f > 1) { let z = 0, best = 150; for (const p of node ? [node] : W.nodes || []) { const [a, b] = W.at(p), d = Math.hypot(a - x, b - y); if (node || d < best) { best = d; z = view(p, to)[2]; } } const s = node ? view(node, to) : [(x - w / 2) * (D - z) / (me.FOV * h / 2), (y - h / 2) * (D - z) / (me.FOV * h / 2), z], m = world([s[0] * g, s[1] * g, s[2] * Math.min(1, g * 2.5)], to); to.t = to.t.map((q, i) => q + m[i]); }
       else if (N > D) { const e = clamp((N - D) / Math.max(0.01, W.D0 - D), 0, 1); to.t = to.t.map((q, i) => q + (W.home[i] - q) * e); } to.D = N; limit(); go();
     };
-    W.close = () => { W.alive = false; cancelAnimationFrame(raf); cv.removeEventListener('webglcontextlost', lost); cv.removeEventListener('webglcontextrestored', back); const x = gl && gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); gl = null; };
+    W.close = () => { W.alive = false; cancelAnimationFrame(raf); cv.removeEventListener('webglcontextlost', lost); cv.removeEventListener('webglcontextrestored', back); Soul.letGo(gl, cv); gl = null; };
     W.lum = 0.35 + 0.65 * ripe; return W;
   },
 };

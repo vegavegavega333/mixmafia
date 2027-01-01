@@ -154,7 +154,7 @@ float w=a.w*s.w*(a.w>12.?l.y*clamp(g.w/d,.35,2.6):clamp(sqrt(g.w/d),.8,2.4));if(
     };
     W.fly = (p, D) => { W.turned = true; spin = [0, 0]; to.t = [...p]; to.D = Math.min(D, D0); limit(); go(); };
     Object.defineProperty(W, 'D0', { get: () => D0 });
-    W.close = () => { W.alive = false; cancelAnimationFrame(raf); cv.removeEventListener('webglcontextlost', lost); cv.removeEventListener('webglcontextrestored', back); const x = gl && gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); gl = null; };
+    W.close = () => { W.alive = false; cancelAnimationFrame(raf); cv.removeEventListener('webglcontextlost', lost); cv.removeEventListener('webglcontextrestored', back); Soul.letGo(gl, cv); gl = null; };
     return W;
   },
 };
