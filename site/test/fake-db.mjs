@@ -1,7 +1,7 @@
 // Database finto in memoria: la parte di supabase-js usata dalle Edge Function, con le chiavi uniche che contano.
 // down: insieme di tabelle che rispondono con un errore. log: operazioni fatte, con i filtri.
 import { createHash } from 'node:crypto';
-const UNIQUE = { mm_switch_votes: ['user_id', 'a', 'b'], mm_req_votes: ['request_id', 'client_hash'], mm_req_sessions: ['code'], mm_invite_codes: ['code_hash'], mm_device_codes: ['user_code'], mm_profiles: ['id'], mm_settings: ['key'], mm_friend_msgs: ['pair', 'by', 'cid'] };
+const UNIQUE = { mm_switch_votes: ['user_id', 'a', 'b'], mm_req_votes: ['request_id', 'client_hash'], mm_req_sessions: ['code'], mm_invite_codes: ['code_hash'], mm_device_codes: ['user_code'], mm_profiles: ['id'], mm_settings: ['key'], mm_near: ['user_id'], mm_friend_msgs: ['pair', 'by', 'cid'] };
 const DEFAULTS = { mm_requests: { votes: 1, status: 'new' }, mm_friends: { state: 'ask', hid: false, read_a: 0, read_b: 0, last_id: 0, last: null } };
 const md5 = (s) => (s ? createHash('md5').update(s).digest('hex') : null);
 // quello che nel database vero fanno trigger, valori di partenza e colonne calcolate

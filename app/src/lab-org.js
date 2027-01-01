@@ -32,7 +32,7 @@ gl_Position=vec4((p.x*uCam.w/z*uView.x+uView.z),(p.y*uCam.w/z+uView.w),0.,1.);fl
   },
   rnd: (() => { let s = 77; return () => (s = (s * 16807) % 2147483647) / 2147483647; })(),
   // alla chiusura si libera la scheda grafica
-  close() { const x = this.gl && this.gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); this.gl = this.cv = this.N = this.L = this.Dt = this.seed = null; Object.assign(this, { zoom: 1, pan: [0, 0, 0], yaw: -0.18, pitch: 0.1, D: 1.45, time: 0, t0: 0, morph: 1 }); },
+  close() { Soul.letGo(this.gl, this.cv); this.gl = this.cv = this.N = this.L = this.Dt = this.seed = null; Object.assign(this, { zoom: 1, pan: [0, 0, 0], yaw: -0.18, pitch: 0.1, D: 1.45, time: 0, t0: 0, morph: 1 }); },
   build() {
     const R = this.rnd, L = [], D = [], G = () => (R() + R() + R() - 1.5) / 1.5, mix = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k), put = (T, p, c, a, sz, g, u, f, q = p) => T.push(...p, ...q, ...c, a, sz, g, u, f), ball = () => { const z = R() * 2 - 1, f = R() * 6.283, q = Math.sqrt(1 - z * z); return [q * Math.cos(f), q * Math.sin(f), z]; };
     const { B, O, V, P, W } = this;

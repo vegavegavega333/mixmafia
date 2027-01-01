@@ -13,7 +13,13 @@ const { chromium } = require('playwright-core'), path = require('path'), fs = re
     ['Secreto', 'Anuel AA, KAROL G', '', '', 92, 'reggaeton'], ['Suave (Remix)', 'El Alfa', '', 'LATINA', 120, 'dembow'], ['Patricinha', 'Mc Pedrinho/Ecologyk', '', '', 132, 'funk'], ['Sua amiga deu', 'MC Levin', '', '', 130, 'funk'], ['COWBOY FUNK', 'Young Madz, Mc Zudo', '', '', 130, 'funk'],
     ['Uptown Funk', 'Nessuno', '', '', 115, 'house'], ['Pezzo sconosciuto', 'Tizio', '', 'DJ SET 2k21/AFTERLIFE', 124, 'techno'], ['Senza nome', 'Caio', '', 'DJ SET 2k21/LATINA', 100, 'reggaeton'], ['Groove', 'Sempronio', 'Tech House', '', 128, 'house'], ['Peak', 'Sempronio', 'Techno (Peak Time)', '', 138, 'techno'],
     ['Come mai', 'Rapper nuovo', 'Hip-Hop', '', 90, 'trapita'], ['Money', 'New rapper', 'Hip-Hop', '', 90, 'trapusa'], ['Dub uno', 'Ignoto A', '', '2026 TECH DUB SET', 126, 'house'], ['Dub due', 'Ignoto B', '', '2026 TECH DUB SET', 140, 'techno'],
-    ['Con lui', 'Amico Nuovo, Shiva', '', '', 140, 'trapita'], ['Da solo', 'Amico Nuovo', '', '', 140, 'trapita'], ['Hips', 'Shakira', '', '', 100, 'altro']
+    ['Con lui', 'Amico Nuovo, Shiva', '', '', 140, 'trapita'], ['Da solo', 'Amico Nuovo', '', '', 140, 'trapita'], ['Hips', 'Shakira', '', '', 100, 'altro'],
+    // segnalati da Vega l'1/1/2027: rapper italiani e "Mc Drive" finiti nel funk; un titolo brasiliano senza artista non trovava posto
+    ['Body (feat. Guè)', 'Enny P, Guè', '', '', 78, 'trapita'], ["Ratchet O'Clock (feat. Artie 5ive)", 'Enny P, Artie 5ive', '', '', 150, 'trapita'], ['Mc Drive', '', '', 'HL/TRAP 2016', 136, 'trapita'], ['Come Mc Pao', 'Mc Pao, Baby Kirua', '', '', 140, 'trapita'],
+    ['Jogando Pro Ladrão', '', '', '', 85, 'funk'], ['Vai Novinha', 'DJ Mai Sentito', '', '', 130, 'funk'], ['Aquecimento', 'DJ Tizio da ZL', '', '', 130, 'funk'], ['Solta', 'Caio SP', '', '', 130, 'funk'], ['Mc Ignoto - Base nova', '', '', '', 130, 'funk'],
+    ['Da Funk', 'Daft Punk', '', '', 111, 'house'], ['Disco Funk', 'Purple Disco Machine', '', '', 120, 'house'], ['Baile Inolvidable', 'Bad Bunny', '', '', 100, 'reggaeton'], ['Dejala que baile', '', '', 'LATINA', 100, 'reggaeton'],
+    // lo stesso brano due volte, una senza artista
+    ['Giro di notte (feat. Shiva)', 'MamboLosco', '', '', 140, 'trapita'], ['Giro di notte', '', '', '', 140, 'trapita']
   ];
   const r = await E((G) => {
     const { lib, Usb, Genres, Playlists: P } = __dj, o = lib.tracks[0]; lib.tracks.length = 0; let id = 100; Usb.devs = ['UNO', 'DUE'].map((name) => ({ name, kind: 'desktop', root: name })); Usb.cur = 'UNO'; Usb.fused = false;

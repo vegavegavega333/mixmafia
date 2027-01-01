@@ -166,7 +166,7 @@
   // Sezione Amici (friends.js): stessa chiave del computer collegato, altra funzione del server. null = senza rete o senza account
   async function friends(q) {
     const dev = localStorage.getItem(K.dev); if (!dev) return null;
-    try { const r = await fetch(API.replace(/\/api\/?$/, '/friends'), { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + dev }, body: JSON.stringify(q) }); return { status: r.status, data: await r.json().catch(() => ({})) }; } catch { return null; }
+    try { const r = await fetch(API.replace(/\/api\/?$/, '/friends'), { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + dev }, keepalive: q.action === 'near', body: JSON.stringify(q) }); return { status: r.status, data: await r.json().catch(() => ({})) }; } catch { return null; }
   }
 
   // Codice invito (per le Impostazioni): lo controlla il server, poi arriva una licenza firmata come le altre.
