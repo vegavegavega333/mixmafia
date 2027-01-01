@@ -39,7 +39,7 @@ ok('chi ha rifiutato l\'amicizia non riceve inviti, e chi li manda non lo sa', (
 await l.click('.nr-me [data-n=eye]'); ok('nascosto: sparisce agli altri e non vede nessuno', await sees(v, 1377) && !(await cells(l)).length && /Nessuno ti vede/.test(await txt(l, '.nr-me')) && !T.mm_near.some((r) => r.user_id === ID(3))); await shot(l, '40-nascosto');
 ok('a chi è nascosto non si arriva', (await api(v, { action: 'ring', no: 9042, ev: 'play', code: 'AAAABBBBCCCC' }))[0] === 409 && (await api(v, { action: 'ask', handle: 'Lia#9042', note: 'ehi' }))[0] === 409);
 await l.reload(); await l.waitForFunction(() => window.__dj && __dj.Friends.me); await amici(l); await sleep(400); ok('e resta nascosto riaprendo', !T.mm_near.some((r) => r.user_id === ID(3))); await l.click('.nr-me [data-n=eye]'); ok('poi torna', await sees(v, 1377, 9042));
-await l.evaluate(() => { location.href = '/friends'; }); ok('chiudendo sparisce subito', await sees(v, 1377));
+await sees(m, 4821, 9042); await l.evaluate(() => { location.href = '/friends'; }); ok('chiudendo sparisce subito', await sees(v, 1377)); await sees(m, 4821);   // m ha già richiamato il server: da qui tace
 T.mm_near.find((r) => r.user_id === ID(2)).seen = new Date(Date.now() - 8 * 60e3).toISOString(); await v.evaluate(() => dispatchEvent(new Event('online'))); ok('chi è andato via senza salutare scade', await sees(v));
 
 // ---------- tanti, telefono, fermo ----------
