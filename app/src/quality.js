@@ -50,10 +50,13 @@ const Quality = {
   *build() {
     const s = this.sig(); if (this._s === s) return; const L = Usb.pool().filter((t) => t.a && t.status !== 'errore' && !Automix.broken.has(t.id)), g = Same.group([], 'copy'), G = new Map(); let i = 0;
     for (const t of L) { const f = g.find(t); if (f) { const r = G.get(f); if (r) r.push(t); else G.set(f, [f, t]); } else g.add(t); if (++i % 32 === 0) yield; }
-    const m = new Map(), sec = (t) => Same.of(t).sec; for (const l of G.values()) for (const t of l) {
-      let best = null, bs = (this.score(t) || 0) + 24; const cut = sec(t) < 45;
-      for (const x of l) { if (x === t || !(Math.abs(sec(x) - sec(t)) <= 4 || (cut && sec(x) > 90))) continue; const v = (this.score(x) || 0) + (cut && sec(x) > 90 ? 1000 : 0); if (v >= bs) { best = x; bs = v + 0.01; } }
-      if (best) m.set(t, best);
+    const m = new Map(); for (const l of G.values()) {
+      const I = []; for (const t of l) { I.push({ t, sec: Same.of(t).sec, v: this.score(t) || 0 }); if (++i % 32 === 0) yield; }
+      for (const a of I) {
+        let best = null, bs = a.v + 24; const cut = a.sec < 45;
+        for (const x of I) { if (++i % 2048 === 0) yield; if (x === a || !(Math.abs(x.sec - a.sec) <= 4 || (cut && x.sec > 90))) continue; const v = x.v + (cut && x.sec > 90 ? 1000 : 0); if (v >= bs) { best = x.t; bs = v + 0.01; } }
+        if (best) m.set(a.t, best);
+      }
     }
     this.swap = m; this._s = s;
   },
