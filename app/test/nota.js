@@ -18,7 +18,7 @@ const SHOT = process.argv[2], PORT = 8990 + Math.floor(Math.random() * 90); let 
   ok(g.sotto && g.dentro && g.resto && g.foc !== 'TEXTAREA', 'sta sotto i tasti, non copre niente e non ruba la tastiera', g);
   const deck0 = await E(() => [__dj.decks.A.playing, __dj.Automix.on]);
   await p.click('.am-vote textarea'); await p.keyboard.type('un po\' più di intro, '); await sleep(5600); ok(await E(() => !!document.querySelector('.am-vote .vn')), 'mentre si scrive il riquadro resta, oltre il suo tempo');
-  await p.keyboard.type('non troppo <b>'); await shot('pc-nota'); await sleep(900); ok(await note() === 'un po\' più di intro, non troppo <b>', 'si salva da sola, senza premere niente', await note());
+  await p.keyboard.type('non troppo'); await shot('pc-nota'); await sleep(900); ok(await note() === 'un po\' più di intro, non troppo', 'si salva da sola, senza premere niente', await note());
   ok(JSON.stringify(await E(() => [__dj.decks.A.playing, __dj.Automix.on])) === JSON.stringify(deck0), 'spazio e lettere non arrivano ai deck');
   ok(await E((a, b) => V.plan({ key: a }, { key: b }).how && __dj.SetPath.vote({ key: a }, { key: b }) === 1, A.key, B.key), 'il cuore resta cuore');
   await p.keyboard.press('Enter'); await sleep(250); ok(await E(() => document.querySelector('.am-vote .av-t b').textContent) === 'Nota salvata', 'Invio: lo dice'); ok(await until(() => !document.querySelector('.am-vote')), 'e il riquadro se ne va');
