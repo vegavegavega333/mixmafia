@@ -4,6 +4,8 @@
 // gonfie quelle che quel DJ usa di più; il codice della scheda decide pieghe e colori. Stessi numeri = stessa anima su ogni PC.
 // È una nuvola di punti scritta direttamente nei pixel: un solo giro di disegno per tutte, solo per quelle che si vedono. Con meno movimento, ferme.
 const Soul = {
+  // libera la scheda video solo quando la tela non è più sullo schermo: una tela che perde il contesto diventa bianca, e durante la dissolvenza si vedeva un lampo
+  letGo(gl, cv) { const x = gl && gl.getExtension('WEBGL_lose_context'), go = () => { if (cv.isConnected) setTimeout(go, 120); else setTimeout(() => x.loseContext(), 200); }; if (x) go(); },
   MAX: 8, vis: new Set(), data: new WeakMap(), seen: new Set(), timer: 0, F: 11, // F: numeri per punto
   RGB: [[63, 162, 255], [98, 118, 255], [160, 128, 255], [226, 112, 214], [255, 108, 92], [255, 158, 66]],
   // zone sulla corteccia (davanti è a sinistra): fronte, tempia, sommità, nuca alta, nuca; la sesta è il cervelletto
