@@ -35,6 +35,11 @@ import os; s=os.stat(D+'/DUE/Musica/Reggaeton/c.wav'); os.utime(D+'/DUE/Musica/R
   await E(() => { const P = __dj.Playlists; P.list = [{ id: 1, name: 'Warmup', keys: [], src: 'engine', dev: 'D', parent: null, ord: 1 }]; P.seq = 2; P.migrate && P.migrate(); });
   await plug(U, V); assert.deepEqual(await where(), ALL); assert.equal(await E(() => __dj.Playlists.byId(1).dev), 'DENON', 'dalla lettera al nome');
   assert.equal(await p.locator('#usbTree .usbrow').count(), 2);
+  // le playlist stanno già aperte sotto il nome della loro chiavetta, senza passare da "Engine DJ"; i file in una sezione sola
+  const sotto = (n) => p.$$eval('#usbTree .stick', (L, n) => { const x = L.find(e => e.querySelector('.nm').textContent === n); return [...x.querySelectorAll('.stin .tnm')].map(e => e.textContent); }, n);
+  for (const n of ['DENON', 'DENON E']) { const L = await sotto(n); assert(L.includes('Warmup') && !L.includes('Engine DJ') && !L.includes('Cartelle'), n + ': ' + L); }
+  assert.deepEqual(await p.$$eval('#dirTree .tg .tnm', r => r.map(e => e.textContent)), ['DENON', 'DENON E']); assert.equal(await p.locator('#usbTree .stnote').count(), 0);
+  await E(() => { const P = __dj.Playlists; __dj.setLibView('pl:' + P.list.find(x => x.dev === 'DENON E' && x.name === 'Warmup').id); }); assert.equal(await p.textContent('#plBar .ondev'), 'DENON E'); await E(() => { __dj.setLibView('all'); __dj.Usb.use('DENON'); });
   // ogni playlist trova i brani della sua chiavetta, anche con file dallo stesso nome
   const pls = (dev) => E((dev) => __dj.Playlists.list.filter(x => x.dev === dev).map(x => [x.src, x.name, __dj.Playlists.tracks(x).every(t => t.srcs.some(s => s.dev === dev)) && x.keys.every(k => !k.startsWith('rb-missing'))]), dev);
   const a = await pls('DENON'), z = await pls('DENON E'); assert(a.length > 6); assert.deepEqual(a.map(x => x[1]).sort(), z.map(x => x[1]).sort()); assert([...a, ...z].every(x => x[2]), JSON.stringify([a, z]));
@@ -62,7 +67,7 @@ import os; s=os.stat(D+'/DUE/Musica/Reggaeton/c.wav'); os.utime(D+'/DUE/Musica/R
   // ne tolgo una: i brani copiati su tutte e due si leggono dall'altra, le playlist restano in grigio
   await plug(V); assert.deepEqual(await where(), [...TWO, 'c.wav:DENON E', 'solo cartella.wav:DENON E'].sort()); assert.equal(await p.locator('.tgr.off').count(), 1);
   assert.equal(await E(async () => { const t = __dj.lib.tracks.find(t => t.name === 'c.wav'); return (await t.file.arrayBuffer()).byteLength === t.file.size; }), true);
-  assert.equal(await p.locator('#usbFuse').count(), 0); assert.equal(await p.locator('#usbBox .usbrow').count(), 1);
+  assert.equal(await p.locator('#usbFuse').count(), 0); assert.equal(await p.locator('#usbTree .usbrow').count(), 1);
   // tasto Scollega: resta fuori finché è inserita, torna togliendola e rimettendola
   await plug(U, V); await p.locator('[data-usboff="DENON"]').click(); await plug(U, V); assert.equal(await E(() => __dj.Usb.devs.length), 1); await plug(V); await plug(U, V); assert.equal(await E(() => __dj.Usb.devs.length), 2);
   // tolta mentre la si legge: non resta niente
@@ -78,5 +83,14 @@ import os; s=os.stat(D+'/DUE/Musica/Reggaeton/c.wav'); os.utime(D+'/DUE/Musica/R
   const part = await E(async () => { const u = window.mmUsb, l = u.list; let n = 0; u.list = async (a, x) => { if (/Reggaeton$/.test(x)) throw new Error('mai'); if (/Fuori$/.test(x) && n++ < 2) throw new Error('lenta'); return l(a, x); }; const T = []; new MutationObserver(() => T.push(document.body.innerText.match(/letta solo in parte[^\n]*/))).observe(document.body, { childList: true, subtree: true, characterData: true }); window.__T = T; });
   await plug(X); const nm = await E(() => __dj.lib.tracks.filter(t => __dj.Usb.on(t, 'DENON')).map(t => t.name).sort());
   assert.deepEqual(nm, ['a.wav', 'a.wav', 'b.wav', 'c.wav', 'copiato.wav', 'solo cartella.wav'], 'tutti i brani'); assert(await E(() => __T.some(Boolean)), 'lo dice'); assert((await pls('DENON')).every(x => x[2]), 'playlist complete'); console.log('ok chiavetta letta a metà');
+  // la seconda mostra le playlist mentre la prima sta ancora preparando i brani
+  await plug(); await E(() => { const E = __dj.Usb; window.__ord = []; const t = E.turn; E.turn = function (fs) { if (fs.done) return; __ord.push('nomi'); return t.call(this, fs).then(() => { __ord.push('resto'); }); }; });
+  await plug(U, V); assert.deepEqual(await E(() => __ord), ['nomi', 'nomi', 'resto', 'resto']); console.log('ok playlist di tutte prima del resto');
+  // una chiavetta senza playlist o col database illeggibile lo dice sotto il suo nome, e si rilegge da lì
+  const nota = () => p.textContent('#usbTree .stnote span'), DB = path.join(D, 'DUE/Engine Library/Database2/m.db'), sano = fs.readFileSync(DB), via = () => E(() => { __dj.Playlists.list = []; __dj.Playlists.folders = []; });
+  await plug(); await via(); await E(() => { mmUsb.list = (r, x) => __ul(r, x); }); for (const d of ['PIONEER', '_Serato_']) fs.rmSync(path.join(D, 'DUE', d), { recursive: true, force: true });
+  fs.writeFileSync(DB, 'rovinato'); await plug(V); assert.match(await nota(), /Playlist di Engine DJ non lette/);
+  fs.writeFileSync(DB, sano); await p.click('[data-usbagain]'); await p.waitForFunction(() => !__dj.Usb.busy && __dj.Playlists.list.length, null, { timeout: 20000 }); assert.equal(await p.locator('.stnote').count(), 0);
+  await plug(); await via(); fs.rmSync(path.join(D, 'DUE/Engine Library'), { recursive: true }); await plug(V); assert.match(await nota(), /Nessuna playlist/); console.log('ok chiavetta senza playlist');
   assert.deepEqual(errs, []); console.log('ok tutto'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

@@ -36,7 +36,7 @@ const R = (rel) => path.join(U, String(rel || ''));
   assert.equal(await p.locator('[data-pla=del],[data-act=up]').count(), 0, 'chiavetta in sola lettura');
   // cartelle vere: il brano fuori dalle playlist si analizza solo aprendo la cartella
   const lazy = () => p.evaluate(() => __dj.lib.tracks.find(t => t.name === 'solo cartella.wav').lazy);
-  assert.equal(await lazy(), true); await row('Cartelle').click(); await row('Fuori').click(); await p.waitForFunction(() => __dj.lib.tracks.every(t => t.a), null, { timeout: 60000 });
+  assert.equal(await lazy(), true); await p.click('#dirTree .tg'); await row('Fuori').click(); await p.waitForFunction(() => __dj.lib.tracks.every(t => t.a), null, { timeout: 60000 });
   await row('Musica').click(); assert.equal(await p.locator('#libBody tr').count(), 4); await row('Musica').click(); assert.equal(await row('Reggaeton').count(), 0, 'secondo clic chiude');
   console.log('ok interfaccia');
   // compatibilità: la lista si vede prima, e l'Automix parte proprio in quell'ordine
