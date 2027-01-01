@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         gruppo: [insieme, solo]   # due metà su due macchine: in fila superavano il tempo massimo
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
