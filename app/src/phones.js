@@ -199,6 +199,12 @@ const Phones = {
       <label class="hp-vol" title="Volume della cuffia">${vol}<input type="range" data-hp="vol" min="0" max="1" step="0.01" aria-label="Volume della cuffia"></label>
       <button class="hp-out" data-hp="out" aria-haspopup="listbox" aria-expanded="false"><b></b>${AutomixUI.svg('M7 10l5 5 5-5')}</button>`;
   },
+  // lasciati stare, i comandi si richiudono da soli (Vega, 31/12). Ogni tocco, anche dalla console, fa ripartire il tempo
+  IDLE: 8000,
+  alive() {
+    clearTimeout(this.idle); if (!this.box) return;
+    this.idle = setTimeout(() => { const m = this.box; if (!m) return; if (this.want || this._con || m.querySelector('.drag') || (AutomixUI.close && m.contains(AutomixUI.close.a))) return this.alive(); this.close(); }, this.IDLE);
+  },
   open(auto) {
     if (this.box) return this.paint();
     const btn = $('#hpBtn'), bar = $('#hpBar'), m = this.box = document.createElement('div'); this.auto = !!auto; m.className = 'hp-box'; m.setAttribute('role', 'group'); m.setAttribute('aria-label', 'Cuffia'); m.innerHTML = this.html();
@@ -210,7 +216,8 @@ const Phones = {
     hit.ondblclick = () => this.mix(0.3); inp.oninput = () => this.mix(+inp.value);
     m.querySelector('[data-hp=vol]').oninput = (e) => { if (this.byHand()) return; this.s.vol = +e.target.value; this.levels(); this.save(); };
     m.querySelector('[data-hp=out]').onclick = () => this.menuOut();
-    m.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); this.close(); btn.focus({ preventScroll: true }); } };
+    m.onpointerdown = m.onpointermove = () => this.alive();
+    m.onkeydown = (e) => { this.alive(); if (e.key === 'Escape') { e.stopPropagation(); this.close(); btn.focus({ preventScroll: true }); } };
     this.paint(); this.unroll(m);
   },
   // si srotola dal tasto; poi i padiglioni si chiudono sull'archetto con lo stesso scatto dell'icona
@@ -264,7 +271,7 @@ const Phones = {
     const { A, B } = this.cue, c = A && B ? 'ab' : A ? 'a' : B ? 'b' : '';
     for (const b of $$('[data-pfl]')) { const on = this.cue[b.dataset.pfl]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
     const h = $('#hpBtn'); h.classList.toggle('on', this.live); h.dataset.c = c;
-    const m = this.box; if (!m) return; const s = this.s, q = (x) => m.querySelector(x);
+    const m = this.box; if (!m) return; this.alive(); const s = this.s, q = (x) => m.querySelector(x);
     m.dataset.c = c; // sempre accesi, anche senza cuffia o deck scelti: si regolano prima. Che manca l'uscita lo dice il tasto bianco
     const o = q('.hp-arc').style; o.setProperty('--r', (s.mix * 2 - 1) * this.ARC.a + 'deg'); o.setProperty('--d', Math.cos(s.mix * Math.PI / 2).toFixed(3)); o.setProperty('--m', Math.sin(s.mix * Math.PI / 2).toFixed(3));
     // la lettera diventa scura quando il suo padiglione e' abbastanza acceso da leggerla

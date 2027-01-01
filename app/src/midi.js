@@ -10,7 +10,7 @@ const MIDI_ACTIONS = [
   ['jumpb', 'Salta indietro di 4 beat'], ['jumpf', 'Salta avanti di 4 beat'], ['bendm', 'Rallenta finché tieni premuto'], ['bendp', 'Accelera finché tieni premuto'], ['vinyl', 'Vinile: il tocco fa lo scratch'], ['fxbeat', 'Rotella: tempo dell\'effetto'],
   ['loopin', 'Inizio del loop (LOOP IN)'], ['censor', 'Al contrario finché tieni premuto (CENSOR)'], ['skipb', 'Torna all\'inizio del brano'], ['skipf', 'Carica il brano dopo in elenco'], ['shift', 'Shift: col pad cancella l\'hot cue'], ['mate', 'Controllo back to back']
 ];
-const MIDI_GLOBAL = [['xf', 'Crossfader'], ['automix', 'Avvia/ferma Automix'], ['mixnow', 'Mixa ora'], ['fxswitch', 'Switch con effetto'], ['browse', 'Rotella: scorri i brani'], ['loadfree', 'Carica sul deck libero'], ['listprev', 'Playlist precedente'], ['listnext', 'Playlist successiva'], ['view', 'Ingrandisci la libreria'], ['bank', 'In B2B: i tuoi due deck o i due del socio']];
+const MIDI_GLOBAL = [['xf', 'Crossfader'], ['automix', 'Avvia/ferma Automix'], ['mixnow', 'Mixa ora'], ['whole', 'Lascia finire il brano'], ['fxswitch', 'Switch con effetto'], ['browse', 'Rotella: scorri i brani'], ['loadfree', 'Carica sul deck libero'], ['listprev', 'Playlist precedente'], ['listnext', 'Playlist successiva'], ['view', 'Ingrandisci la libreria'], ['bank', 'In B2B: i tuoi due deck o i due del socio']];
 // comandi di un deck che valgono anche sui deck del socio in B2B (li esegue il suo PC) e, tra questi, quelli da tenere premuti
 const MIDI_DECK = new Set(['play', 'cue', 'sync', 'hot1', 'hot2', 'hot3', 'hot4', 'loop', 'loopsel', 'fxsel', 'rollsel', 'roll', 'fxon', 'loopoff', 'loopin', 'brake', 'bpmback', 'keylock', 'jumpb', 'jumpf', 'bendm', 'bendp', 'fxbeat', 'censor', 'skipb', 'pad']);
 const MIDI_HOLD = new Set(['touch', 'roll', 'fxon', 'cue', 'bendm', 'bendp', 'pad', 'censor', 'shift']);
@@ -306,6 +306,7 @@ const Midi = {
       case 'load': if (lib.sel) Jam.put(lib.sel, P); else toast('Seleziona un brano in libreria'); break;
       case 'automix': Automix.toggle(); break;
       case 'mixnow': Automix.mixNow(); break;
+      case 'whole': if (Automix.setWhole(!Automix.whole)) toast(Automix.whole ? 'Questo brano finisce, poi parte lo switch' : 'Switch di nuovo automatico'); break;
       case 'fxswitch': Automix.fxSwitch(Automix.fxChoice); break;
       case 'skipf': this.loadNext(d); break;
       case 'bank': Jam.sel(!Jam.bank); break;

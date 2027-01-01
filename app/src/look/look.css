@@ -476,3 +476,10 @@ html:not(.phone) .side .lvd+.lvd{margin-right:0}
 #usbBox #usbFuse>svg{width:22px;height:11px;margin:0 -3.5px}
 html:not(.phone) :is(#jamLib:not([hidden]),#usbBox:not(:empty),#jamLib:not([hidden])+*){margin-top:8px}
 .phone .sideh:not(:first-child){margin-top:8px}
+
+/* tasti dei brani: con l'Automix acceso A e B lasciano il posto a "suona dopo"; a switch partito torna il deck che entra, per cambiare brano al volo */
+.rowact [data-act=N],body.am-live:not(.b2b-on) .rowact :is([data-act=A],[data-act=B]){display:none!important}
+body.am-live:not(.b2b-on) .rowact [data-act=N]{display:grid!important}
+body.am-live[data-amin=A]:not(.b2b-on) .rowact [data-act=A],body.am-live[data-amin=B]:not(.b2b-on) .rowact [data-act=B]{display:grid!important}
+.am-chips .am-whole{cursor:pointer;color:var(--dim);transition:background .2s,color .2s,transform .14s}.am-chips .am-whole:hover{color:var(--text)}.am-chips .am-whole:active{transform:scale(.95)}
+.am-chips .am-whole[aria-pressed=true]{background:#eef0f6;color:#0b0d12}

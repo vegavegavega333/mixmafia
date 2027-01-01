@@ -33,6 +33,28 @@ const SetPath = {
     if (few.length) { const all = F.map((f) => f.x).sort((a, b) => a - b); for (const f of few) { let k = 0; while (k < all.length && all[k] < f.x) k++; f.p = all.length > 1 ? k / (all.length - 1) : 0.5; } }
   },
 
+  // ---------- il mood che sceglie il DJ ----------
+  // Se comincia a cambiare lui i brani vuol dire che il mood di prima non gli andava: il percorso vira verso quelli che mette (Vega, 31/12)
+  // e si allontana da quelli che ha sostituito. Uno solo conta a metà, dal terzo in poi in pieno; si attenua piano mentre scorrono i brani dell'Automix
+  picks: [], noes: [], turned: false,
+  chose(t, instead) {
+    if (!t || !Automix.on) return; this.picks = [...this.picks.filter((x) => x.t !== t), { t, w: 1 }].slice(-4); this.turned = true;
+    if (instead && instead !== t) { this.noes = [...this.noes.filter((x) => x !== instead), instead].slice(-3); this.skip.add(instead.id); }
+  },
+  passed(t) { if (this.picks.some((x) => x.t === t)) return; for (const x of this.picks) x.w *= 0.88; this.picks = this.picks.filter((x) => x.w > 0.25); if (!this.picks.length) this.noes = []; },
+  forget() { this.picks = []; this.noes = []; this.turned = false; },
+  alike(f, g) {
+    const x = f.mood, y = g.mood;
+    return (Automix.family(f.g) === Automix.family(g.g) ? 0.45 : 0) + 0.2 * Math.max(0, 1 - Math.abs(bestTempoRatio(f.bpm, g.bpm).r - 1) / 0.12)
+      + 0.2 * (x && y ? 1 - Math.min(1, Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) / 0.3) : 0.5) + 0.15 * Math.max(0, 1 - Math.abs(f.x - g.x) / 3);
+  },
+  lean(f) {
+    const P = this.picks.filter((x) => x.t.a); if (!P.length) return 0; let s = 0, w = 0, n = 0;
+    P.forEach((p, i) => { const k = p.w * (1 + i); s += k * this.alike(f, this.feat(p.t)); w += k; n += p.w; }); // l'ultimo scelto conta di più
+    for (const t of this.noes) if (t.a) n && (s -= w * 0.25 * this.alike(f, this.feat(t)) / this.noes.length);
+    return 0.7 * Math.min(1, 0.2 + n * 0.3) * (s / w);
+  },
+
   // ---------- quanto sta bene b dopo a ----------
   // stesse regole di compat(): se il tempo cambia tanto, la tonalità di chi esce si sposta
   key(a, b, r) {
@@ -88,7 +110,7 @@ const SetPath = {
   // seq = brani già suonati o decisi (l'ultimo è quello da cui si parte), pool = brani tra cui scegliere. Cede il passo a ogni riga: vedi drive()
   *search(seq, pool, n, o) {
     const F = [], S = [];
-    for (let i = 0; i < pool.length; i++) { F.push(this.feat(pool[i])); if (i % 8 === 7) yield; }
+    for (let i = 0; i < pool.length; i++) { { const f = this.feat(pool[i]); f.ln = this.lean(f); F.push(f); } if (i % 8 === 7) yield; }
     for (const t of seq) S.push(this.feat(t));
     this.rank([...new Set([...F, ...S])]); yield;
     const mode = o.mode, seed = o.seed, old = o.old || new Map(), rows = new Map();
@@ -114,7 +136,7 @@ const SetPath = {
         for (const e of row(b.st.f)) {
           const f = e.f; if (used.some((t) => Same.song(t, f.t))) continue; // stesso pezzo da un altro file o in un'altra versione: no
           const k = this.kind(b.st, e);
-          out.push({ e, k, b, sc: b.sc + e.s + 0.55 * this.tempo(b.st, e, mode) + this.shape(b.st, e, k, mode) + Learn.pull(b.st.f, f, b.st.cyc, b.st.peak, d) - (f.art && art.indexOf(f.art) > 0 ? 0.06 : 0) });
+          out.push({ e, k, b, sc: b.sc + e.s + 0.55 * this.tempo(b.st, e, mode) + this.shape(b.st, e, k, mode) + f.ln + Learn.pull(b.st.f, f, b.st.cyc, b.st.peak, d) - (f.art && art.indexOf(f.art) > 0 ? 0.06 : 0) });
         }
         yield;
       }
@@ -167,13 +189,13 @@ const SetPath = {
     const run = this.run = (this.run || 0) + 1, AM = Automix;
     if (fresh) this.seed = (Math.random() * 1e9) | 0;
     const n0 = this.fixed(); if (n0 >= this.SIZE) { if (n0 < AM.queue.length) { AM.queue = AM.queue.slice(0, n0); AM.renderQueue(); } return; } // coda del DJ già lunga: decide lui
-    let seq = this.before(); const head = AM.queue.slice(0, n0), tail = AM.queue.slice(n0), old = new Map(fresh ? [] : this.links);
+    let seq = this.before(); const head = AM.queue.slice(0, n0), tail = AM.queue.slice(n0), old = new Map(fresh || this.turned ? [] : this.links);
     if (!seq.length) { const t = head.find((x) => x.a) || (lib.sel && lib.sel.a ? lib.sel : Usb.pool().find((x) => x.a)); if (!t) return; seq = [t]; }
     const busy = new Set([...AM.played, ...AM.broken, ...seq.map((t) => t.id), ...head.map((t) => t.id)]); for (const d of [decks.A, decks.B]) if (d.track && (AM.on || d.track === seq[0])) busy.add(d.track.id);
     // canzoni già suonate, in onda o in coda: non tornano nemmeno da un altro file
     const songs = Same.group(Same.ids(busy).filter((t) => !AM.broken.has(t.id))); // se un file non si legge, l'altra copia va bene
     seq = [...seq, ...head.filter((t) => t.a && !seq.includes(t))];
-    const keep = []; if (!fresh) for (const t of tail) { if (busy.has(t.id) || songs.has(t) || !t.a || this.links.get(t.id) !== seq[seq.length - 1].id) break; keep.push(t); seq.push(t); busy.add(t.id); songs.add(t); }
+    const keep = []; if (!fresh && !this.turned) for (const t of tail) { if (busy.has(t.id) || songs.has(t) || !t.a || this.links.get(t.id) !== seq[seq.length - 1].id) break; keep.push(t); seq.push(t); busy.add(t.id); songs.add(t); }
     const n = this.SIZE - head.length - keep.length; let add = [];
     if (n > 0) {
       const free = await this.drive(this.free(busy, songs)); if (run !== this.run) return this.p;
@@ -189,7 +211,7 @@ const SetPath = {
     let prev = seq[seq.length - 1 - keep.length];
     for (const t of keep) { auto.add(t.id); links.set(t.id, prev.id); roles.set(t.id, this.roles.get(t.id) || ''); prev = t; }
     for (const { t, k } of add) { auto.add(t.id); links.set(t.id, prev.id); roles.set(t.id, k); prev = t; }
-    this.ids = auto; this.links = links; this.roles = roles;
+    this.ids = auto; this.links = links; this.roles = roles; this.turned = false;
     AM.queue = [...head, ...keep, ...add.map((x) => x.t)]; AM.renderQueue();
   }
 };

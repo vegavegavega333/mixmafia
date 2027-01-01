@@ -119,6 +119,7 @@ const Learn = {
     // brani scelti da lui: caricati a mano (schermo, console, telefono) o messi in coda; quelli presi dall'Automix sono segnati in _auto
     wrap(Deck.prototype, 'load', function (go, t) { const auto = this._auto === t, old = this.track, heard = this._lh; this._auto = null; safe(() => { if (t && !auto && !me.off) { me.pick.add(t.id); if (old && old !== t && old.a && !heard) me.no(old); } }); this._lh = false; return go(); });
     wrap(Automix, 'add', function (go, t) { const r = go(); if (r !== false && t) me.pick.add(t.id); return r; });
+    wrap(Automix, 'next', async function (go, t) { const r = await go(); if (r && t) me.pick.add(t.id); return r; });
     wrap(Automix, 'addMany', (go, L) => { if (L.length <= 3) for (const t of L) me.pick.add(t.id); return go(); });
     wrap(Automix, 'moveTo', function (go, i, j) { const t = this.queue[i]; if (t && j < i) me.pick.add(t.id); return go(); });
     wrap(Automix, 'remove', function (go, i) { const t = this.queue[i]; if (t) { me.pick.delete(t.id); me.no(t); } return go(); });

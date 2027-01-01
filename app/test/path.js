@@ -25,7 +25,7 @@ const DIR = process.argv[2] || '/tmp/sim', SHOT = process.argv[3]; let bad = 0; 
   const s3 = await E(async () => { const a = q(); __dj.Automix.move(5, -1); await settle(); const c = q(); return { pin: c[4] === a[5], head: a.slice(0, 4).join() === c.slice(0, 4).join(), n: c.length, fixed: __dj.SetPath.fixed() }; });
   ok(s3.pin && s3.head && s3.n === 10 && s3.fixed === 5, 'spostare: resta dove l\'ho messo', s3);
   const s4 = await E(async () => { const t = __dj.lib.tracks.find(t => !q().includes(t.id) && t.id > 50); __dj.Automix.add(t); await settle(); return { at: q().indexOf(t.id), n: q().length }; });
-  ok(s4.at === 5 && s4.n === 10, '+Q: dopo i miei, prima del percorso', s4);
+  ok(s4.at === 0 && s4.n === 10, '+Q: primo in coda, davanti al percorso', s4);
   if (SHOT) { await sleep(500); await E(() => { document.querySelector('.am-cut').scrollIntoView({ block: 'center' }); }); await sleep(300); await p.screenshot({ path: SHOT + '/miei-e-percorso.png' }); }
   // un cambio vero: entra il brano che era sul deck, poi si carica il primo della coda e in fondo ne arriva uno nuovo
   const a5 = await E(() => { const O = __dj.Automix.lead; O.seek(O.posOfBeat(__dj.Automix.prepBeat(__dj.Automix.plan) - 6)); return { q: q(), next: O.other.track.id }; });

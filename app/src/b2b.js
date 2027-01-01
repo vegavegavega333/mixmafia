@@ -254,8 +254,12 @@ const B2B = (() => {
   // le modifiche si vedono subito anche da chi le fa; chi ospita poi rimanda la coda giusta a tutti e due
   function jamDo(op) { if (S.role === 'host') jamOp(op, null); else { applyLocal(op); C.send('jop', op, partner && partner.id); } }
   function applyLocal(op) { const i = jam.findIndex((x) => x.j === op.j); if (op.op === 'add') jam.push(op.item); else if (op.op === 'move' && i >= 0) { const [x] = jam.splice(i, 1); jam.splice(op.to, 0, x); } else if (op.op === 'rm' && i >= 0) jam.splice(i, 1); else if (op.op === 'played' && i >= 0) jam[i].played = true; paintJam(); }
-  function addTrack(t) { if (!t || !linked()) return false; if (!rowData(t)) { toast('Aspetta che il brano sia analizzato'); if (!t.peer) Analyzer.bump(t); return false; }
-    if (jam.some((x) => !x.played && x.k === t.key)) { toast(`«${t.title}» è già in coda`); return false; } const it = jamItem(t); jamDo({ op: 'add', j: it.j, item: it }); }
+  // top: "suona dopo", in cima alla coda ma dietro a quelli già chiesti così
+  const tops = new Set();
+  function toTop(j) { let i = jam.findIndex((x) => !x.played); while (jam[i] && jam[i].j !== j && tops.has(jam[i].j)) i++; tops.add(j); if (i >= 0 && jam[i] && jam[i].j !== j) jamDo({ op: 'move', j, to: i }); }
+  function addTrack(t, top) { if (!t || !linked()) return false; if (!rowData(t)) { toast('Aspetta che il brano sia analizzato'); if (!t.peer) Analyzer.bump(t); return false; }
+    const had = top && jam.find((x) => !x.played && x.k === t.key); if (had) return toTop(had.j);
+    if (jam.some((x) => !x.played && x.k === t.key)) { toast(`«${t.title}» è già in coda`); return false; } const it = jamItem(t); jamDo({ op: 'add', j: it.j, item: it }); if (top) toTop(it.j); }
   // brano della jam nella mia libreria?
   const libIdx = { sig: '', m: new Map() };
   function mine(it) {
