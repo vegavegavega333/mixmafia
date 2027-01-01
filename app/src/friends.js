@@ -3,6 +3,7 @@
 // Il server (funzione "friends") tiene amicizie e messaggi. Le canzoni no: passano da PC a PC (friend-files.js).
 // Tempo reale (link.js): una stanza segreta mia, dove il server avvisa "c'è una novità", e una per ogni amico, per sapere chi è online,
 // invitarsi a suonare e chiedersi i file. Se un avviso si perde l'app ricontrolla comunque da sola.
+// Senza una chat aperta, al centro c'è la rete degli amici (friend-sky.js); che DJ sono, se lo mostrano: friend-card.js.
 // Trascinare un brano sulle foto e "Manda a": friend-send.js. I DJ sulla stessa Wi-Fi, in cima: friend-near.js.
 const Friends = (() => {
   const svg = (d, w = 1.8) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -44,7 +45,7 @@ const Friends = (() => {
   const whole = (d) => !!(d && d.me && d.inbox && [d.friends, d.asks, d.sent].every(Array.isArray));
   function take(d) {
     if (me && me.no !== d.me.no) reset();
-    const was = handle(), old = new Map(list.map((f) => [f.no, f])); me = d.me; asks = d.asks; sent = d.sent; list = d.friends; tried = true;
+    const was = handle(), old = new Map(list.map((f) => [f.no, f])), had = !!me; me = d.me; asks = d.asks; sent = d.sent; list = d.friends; tried = true;
     if (!box || box.key !== d.inbox) { if (box) box.close(); box = MMLink.join({ topic: 'mmu-' + d.inbox, role: 'guest', p2p: false, calm: true, onMsg: (ev, p) => { if (ev === 'new') soon(); else Near.heard(ev, p); } }); box.key = d.inbox; }
     for (const [no, r] of rooms) if (!F(no) || F(no).room !== r.key) { r.C.close(); rooms.delete(no); chats.delete(no); }
     for (const f of list) if (!rooms.has(f.no)) enter(f);
@@ -52,7 +53,7 @@ const Friends = (() => {
     // chat già aperte in cui è cambiato qualcosa
     for (const f of list) { const c = chats.get(f.no), o = old.get(f.no); if (c && c.loaded && (!o || JSON.stringify(o.last) !== JSON.stringify(f.last))) { c.stale = true; if (f.no === sel && shown) load(f.no); } }
     if (was !== handle()) { if (window.B2B) B2B.profileChanged(); if (!$('#settings').hidden && Settings.sec === 'account') Settings.render(); }
-    order(); told(); paint(); loadFaces(); if (B2B.linked) B2B.core.repaint(); Files.kick(); Near.start();
+    order(); told(); paint(); loadFaces(); DjCard.load(list).then((v) => v && paint()); DjCard.fresh(); if (had) for (const f of list) { const o = old.get(f.no); if (f.last && o && (o.last || {}).at !== f.last.at) Sky.news(f.no, f.last.me); } if (B2B.linked) B2B.core.repaint(); Files.kick(); Near.start();
   }
   let soonT = 0; const soon = () => { clearTimeout(soonT); soonT = setTimeout(sync, 60); };
   const when = (f) => (f.last ? f.last.at : f.since);
@@ -123,8 +124,8 @@ const Friends = (() => {
     await sync(); if (d.state === 'ok' || !note) toast(d.state === 'ok' ? `Tu e ${d.name} siete amici` : `Richiesta mandata a ${d.name}`); return d;
   }
   async function reply(no, yes) {
-    const a = asks.find((x) => x.no === no); asks = asks.filter((x) => x.no !== no); told(); paint();
-    const r = await api('reply', { no, yes }); if (!r || r.status !== 200) toast(r ? r.data.error : 'Non riesco a contattare il server'); await sync(); if (yes && F(no)) { toast(`Tu e ${a ? a.name : F(no).name} siete amici`); if (shown) open(no); }
+    const a = asks.find((x) => x.no === no), net = Sky.shown && Sky.pick === no; asks = asks.filter((x) => x.no !== no); told(); paint();
+    const r = await api('reply', { no, yes }); if (!r || r.status !== 200) toast(r ? r.data.error : 'Non riesco a contattare il server'); await sync(); if (yes && F(no)) { toast(`Tu e ${a ? a.name : F(no).name} siete amici`); if (shown) { if (net && !sel) Sky.choose(no); else open(no); } }
   }
   async function drop(no) { const f = F(no); if (invite && invite.no === no) cancel(); const r = await api('drop', { no }); if (!r || r.status !== 200) return toast('Non riesco a contattare il server'); if (f) toast(`${f.name} non è più tra gli amici`); await sync(); }
   async function copy() { if (!me) return; const h = `${me.name} #${me.no}`; try { await navigator.clipboard.writeText(h); toast('Copiato: mandalo al tuo socio'); } catch (e) { toast('Il tuo nome utente è ' + h, 5000); } }
@@ -186,7 +187,7 @@ const Friends = (() => {
       <section class="panel fr-chat"><header class="fr-top"></header><div class="fr-msgs" tabindex="-1"></div><div class="fr-pick" hidden><input type="search" placeholder="Quale brano?" aria-label="Cerca un brano da mandare"><div class="fr-found"></div></div>
       <form class="fr-say" hidden><button type="button" class="fr-ic" data-f="pick" title="Manda un brano" aria-label="Manda un brano" aria-expanded="false">${I.note}</button>${typeof Styles !== 'undefined' ? `<button type="button" class="fr-ic" data-f="style" title="Manda la tua Automix Soul" aria-label="Manda la tua Automix Soul">${I.star}</button>` : ''}<textarea rows="1" maxlength="2000" placeholder="Scrivi" aria-label="Messaggio"></textarea><button class="fr-ic fr-go" title="Invia" aria-label="Invia">${I.send}</button></form></section>
       <aside class="panel fr-prof"></aside>`;
-    $('.bottom').append(root); Near.mount(root);
+    $('.bottom').append(root); Sky.mount(root); Near.mount(root);
     root.addEventListener('click', click);
     q('.fr-add').onsubmit = async (e) => {
       e.preventDefault(); const i = q('.fr-add input'), v = i.value.trim(); if (!v || root._ask) return; root._ask = true; q('.fr-err').textContent = ''; const r = await ask(v); root._ask = false;
@@ -213,7 +214,8 @@ const Friends = (() => {
   function sure(b, text, run) { if (b._sure) { b._sure = 0; return run(); } const t = b.innerHTML; b._sure = 1; b.classList.add('sure'); b.textContent = text; setTimeout(() => { if (b._sure) { b._sure = 0; b.classList.remove('sure'); b.innerHTML = t; } }, 3000); }
   function click(e) {
     const b = e.target.closest('[data-f]'); if (!b) return; const a = b.dataset.f, no = +b.dataset.no || sel;
-    if (a === 'copy') copy(); else if (a === 'login') lic().link(); else if (a === 'retry') sync(); else if (a === 'add') adding(!wantAdd);
+    if (a === 'copy') copy(); else if (a === 'login') lic().link(); else if (a === 'retry') sync(); else if (a === 'add') adding(!wantAdd); else if (a === 'skall') Sky.all(); else if (a === 'unpick') Sky.choose(null);
+    else if (a === 'share') { b.disabled = true; DjCard.share(!me.dj).then((v) => { b.disabled = false; if (v) toast(me.dj ? 'Ora i tuoi amici vedono che DJ sei' : 'Spento: i tuoi amici non lo vedono più'); paintProf(); }); }
     else if (a === 'open') open(no); else if (a === 'yes' || a === 'no') reply(no, a === 'yes'); else if (a === 'unask') drop(no); else if (a === 'play') play(no); else if (a === 'back') { sel = 0; phoneList(); paint(); }
     else if (a === 'drop') sure(b, 'Clicca di nuovo per togliere', () => drop(no)); else if (a === 'pick') picking(q('.fr-pick').hidden);
     else if (a === 'style') { const c = Styles.mine(); if (c) send(sel, 'style', { style: c }); else Styles.ask(Styles.need()); }
@@ -238,13 +240,15 @@ const Friends = (() => {
     const ta = q('.fr-say textarea'); if (swap) { ta.value = c.draft; q('.fr-msgs')._no = 0; } paint(); root._grow(); if (swap) paintChat('open'); if (!c.loaded || c.stale) load(no); else seen(); if (!Phone.on) ta.focus();
     if (swap && !Motion.still) for (const [s, x] of [['.fr-top', 0], ['.fr-prof', 22]]) q(s).animate([{ opacity: 0, transform: `translateX(${x}px)` }, { opacity: 1, transform: 'none' }], { duration: 320, easing: Motion.OUT });
   }
+  let left = 0;
   // entrando le tre colonne arrivano dai loro lati, come i deck
   function show(v) {
-    if (v === shown) return; shown = v; document.body.classList.toggle('friends', v); told(); if (!v) return;
-    if (linked() && (!tried || Date.now() - lastSync > 15e3)) sync(); if (!sel && !Phone.on && list.length) { const f = list.find((x) => x.fresh) || list[0]; open(f.no); } else { paint(); if (sel && (chat(sel).stale || !chat(sel).loaded)) load(sel); else seen(); }
-    if (!Motion.still) [['.fr-side', 'translateX(-28px)'], ['.fr-chat', 'translateY(22px)'], ['.fr-prof', 'translateX(28px)'], ['.fr-near', 'translateY(-18px)']].forEach(([s, t], i) => q(s).animate([{ opacity: 0, transform: t }, { opacity: 1, transform: 'none' }], { duration: 420, delay: i * 45, easing: Motion.OUT, fill: 'backwards' }));
+    if (v === shown) return; shown = v; document.body.classList.toggle('friends', v); told(); if (!v) { left = Date.now(); Sky.paint(); return; }
+    // si entra dalla rete, a meno che qualcuno ti abbia appena scritto. La chat di poco fa resta dov'era
+    if (sel && Date.now() - left > 600e3) { sel = 0; phoneList(); } if (linked() && (!tried || Date.now() - lastSync > 15e3)) sync(); const f = !sel && !Phone.on && list.find((x) => x.fresh); if (f) open(f.no); else { paint(); if (sel && (chat(sel).stale || !chat(sel).loaded)) load(sel); else seen(); }
+    if (!Motion.still) [['.fr-side', 'translateX(-28px)'], ['.fr-chat', 'translateY(22px)'], ['.fr-sky', 'none'], ['.fr-prof', 'translateX(28px)'], ['.fr-near', 'translateY(-18px)']].forEach(([s, t], i) => q(s).animate([{ opacity: 0, transform: t }, { opacity: 1, transform: 'none' }], { duration: 420, delay: i * 45, easing: Motion.OUT, fill: 'backwards' }));
   }
-  function paint() { if (!root || !shown) return; Near.paint(); paintList(); paintChat(); paintProf(); }
+  function paint() { if (!root || !shown) return; Near.paint(); Sky.paint(); paintList(); paintChat(); paintProf(); }
   function paintList() {
     if (!root || !shown) return; const ready = !!me; root.classList.toggle('none', ready && !list.length); q('.fr-add').hidden = !ready || !(wantAdd || !list.length);
     put(q('.fr-me'), ready ? `<button class="fr-id" data-f="copy" title="Il tuo nome utente: clicca per copiarlo">${Profile.avatar(Profile.get())}<b>${esc(me.name)}<i>#${me.no}</i></b>${I.copy}</button>${list.length ? `<button class="fr-ic" data-f="add" title="Aggiungi un amico" aria-label="Aggiungi un amico">${I.add}</button>` : ''}` : '');
@@ -261,7 +265,7 @@ const Friends = (() => {
   function paintChat(how) {
     if (!root || !shown) return; const f = F(sel), top = q('.fr-top'), ms = q('.fr-msgs'), c = f && chat(sel); q('.fr-say').hidden = top.hidden = !f;
     if (!f) { ms._no = 0; if (!q('.fr-pick').hidden) q('.fr-pick').hidden = true; put(ms, empty()); return; }
-    put(top, `<button class="fr-ic fr-back" data-f="back" title="Tutti gli amici" aria-label="Tutti gli amici">${I.back}</button><span class="fr-av${on(sel) ? ' live' : ''}">${face(f)}</span><span class="fr-who"><b>${esc(f.name)}</b><small>${status(f)}</small></span><button class="fr-duo" data-f="play"${on(sel) || invite ? '' : ' disabled'}>${invite ? 'Annulla' : 'Suona insieme'}</button>`);
+    put(top, `<button class="fr-ic fr-back" data-f="back" title="La tua rete" aria-label="La tua rete">${I.back}</button><span class="fr-av${on(sel) ? ' live' : ''}">${face(f)}</span><span class="fr-who"><b>${esc(f.name)}</b><small>${status(f)}</small></span><button class="fr-duo" data-f="play"${on(sel) || invite ? '' : ' disabled'}>${invite ? 'Annulla' : 'Suona insieme'}</button>`);
     if (ms._no !== sel) { ms._no = sel; ms._h = null; ms.textContent = ''; }
     if (!c.msgs.length) { ms.innerHTML = `<div class="fr-void">${!c.loaded ? (c.off ? `<p>Non riesco a leggere i messaggi</p><button data-f="open" data-no="${sel}">Riprova</button>` : '') : `<b>Scrivi a ${esc(f.name)}</b><p>I messaggi arrivano anche se non è online. I brani passano da PC a PC. Dopo 30 giorni i messaggi si cancellano da soli.</p>`}</div>`; ms._void = 1; return; }
     if (ms._void) { ms.textContent = ''; ms._void = 0; }
@@ -297,11 +301,12 @@ const Friends = (() => {
     if (!list.length) return `<div class="fr-void">${star}<b class="fr-big">${esc(me.name)}<i>#${me.no}</i></b><p>Questo sei tu. Dallo al tuo socio, oppure scrivi il suo qui a sinistra.</p><button class="primary" data-f="copy">Copia</button></div>`;
     return `<div class="fr-void">${star}<b>Scegli un amico</b></div>`;
   }
+  // a destra chi è: l'amico della chat, oppure quello toccato nella rete
   function paintProf() {
-    if (!root || !shown) return; const f = F(sel), el = q('.fr-prof'); el.classList.toggle('off', !f); if (!f) return put(el, '');
-    const c = chat(sel), w = invite && invite.no === f.no, has = typeof Styles !== 'undefined'; if (has && !c.styles) { c.styles = []; const no = sel; api('styles', { no }).then((r) => { if (!r || r.status !== 200 || !r.data.styles.length) return; c.styles = r.data.styles; if (no === sel) paintProf(); }); }
-    const L = has ? c.styles.map((m) => Styles.valid(m.body.style)).filter(Boolean) : [];
-    if (put(el, `<div class="fr-card"><span class="fr-av big${on(sel) ? ' live' : ''}">${face(f)}</span><b>${esc(f.name)}</b><small>${status(f)}</small><button class="${w ? '' : 'primary'}" data-f="play"${on(sel) || w ? '' : ' disabled'}>${w ? 'Annulla' : 'Suona insieme'}</button></div>${L.length ? `<h4>Le sue Automix Soul</h4><div class="fr-stys" data-n="${L.map((s) => JSON.stringify(s).length)}"></div>` : ''}<button class="fr-out" data-f="drop">Togli dagli amici</button>`)) { const b = el.querySelector('.fr-stys'); if (b) b.append(...L.map((s) => Styles.bubble(s, { mine: false, from: f.no }))); }
+    if (!root || !shown) return; const net = !sel && Sky.shown ? Sky.pick : null, f = F(sel || net), el = q('.fr-prof'), side = net !== null ? Sky.panel() : ''; el.classList.toggle('off', !f && !side); root.classList.toggle('pick', net !== null); if (!f) return put(el, side);
+    const no = f.no, c = chat(no), w = invite && invite.no === no, has = typeof Styles !== 'undefined'; if (has && !c.styles) { c.styles = []; api('styles', { no }).then((r) => { if (!r || r.status !== 200 || !r.data.styles.length) return; c.styles = r.data.styles; paintProf(); }); }
+    const L = has ? c.styles.map((m) => Styles.valid(m.body.style)).filter(Boolean) : [], go = `<button class="${w || net !== null ? '' : 'primary'}" data-f="play" data-no="${no}"${on(no) || w ? '' : ' disabled'}>${w ? 'Annulla' : 'Suona insieme'}</button>`;
+    if (put(el, `${net !== null ? `<button class="fr-ic sk-x" data-f="unpick" title="Chiudi" aria-label="Chiudi">${I.no}</button>` : ''}<div class="fr-card"><span class="fr-av big${on(no) ? ' live' : ''}">${face(f)}</span><b>${esc(f.name)}</b><small>${status(f)}</small>${net !== null ? `<button class="primary" data-f="open" data-no="${no}">Scrivi</button>` : ''}${go}</div>${Sky.about(f)}${L.length ? `<h4>Le sue Automix Soul</h4><div class="fr-stys" data-n="${L.map((s) => JSON.stringify(s).length)}"></div>` : ''}<button class="fr-out" data-f="drop" data-no="${no}">Togli dagli amici</button>`)) { const b = el.querySelector('.fr-stys'); if (b) b.append(...L.map((s) => Styles.bubble(s, { mine: false, from: no }))); }
   }
 
   // ---------- dentro il back to back: chiedere l'amicizia al socio ----------
@@ -318,8 +323,8 @@ const Friends = (() => {
     setInterval(() => { if (linked() && !document.hidden && Date.now() - lastSync > (down ? 30e3 : shown ? OLD : IDLE)) sync(); }, 15e3);
     if (linked()) sync();
   }
-  return { init, show, open, sync, ask, called, avatar: () => Profile.avatar(Profile.get()), noted: (no) => sent.some((x) => x.no === no && x.note), pick: (no) => { open(no); if (sel === no) picking(true); }, sendTrack, sendStyle, play, bond, jamBtn, jamIcon, ranked, face, on, tell, api, chat, F, I, copy, paintChat: () => paintChat(), go: () => (Phone.on ? Phone.go('friends') : $('#viewSeg [data-view=friends]').click()), add: () => { Friends.go(); adding(true); },
-    get linked() { return linked(); }, get me() { return me; }, get handle() { return handle(); }, get list() { return list; }, get asks() { return asks; }, get sel() { return sel; }, get shown() { return shown; }, get ids() { return (no) => (rooms.get(no) || { ids: [] }).ids; }, get invite() { return invite; } };
+  return { init, show, open, sync, ask, called, avatar: () => Profile.avatar(Profile.get()), noted: (no) => sent.some((x) => x.no === no && x.note), pick: (no) => { open(no); if (sel === no) picking(true); }, sendTrack, sendStyle, play, bond, paintProf: () => paintProf(), jamBtn, jamIcon, ranked, face, on, tell, api, chat, F, I, copy, paintChat: () => paintChat(), go: () => (Phone.on ? Phone.go('friends') : $('#viewSeg [data-view=friends]').click()), add: () => { Friends.go(); adding(true); },
+    get linked() { return linked(); }, get me() { return me; }, get handle() { return handle(); }, get list() { return list; }, get asks() { return asks; }, get sent() { return sent; }, get sel() { return sel; }, get shown() { return shown; }, get ids() { return (no) => (rooms.get(no) || { ids: [] }).ids; }, get invite() { return invite; } };
 })();
 window.Friends = Friends;
-queueMicrotask(() => { Friends.init(); if (window.__dj) Object.assign(window.__dj, { Friends, Files, SendTo, Near }); });
+queueMicrotask(() => { Friends.init(); if (window.__dj) Object.assign(window.__dj, { Friends, Files, SendTo, Near, Sky, DjCard }); });
