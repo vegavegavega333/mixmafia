@@ -13,11 +13,15 @@ const Smart = {
   norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ''); },
   clean(raw) {
     const out = new Map();
-    for (let x of String(raw || '').replace(/\((\d+)\)/g, (m, n) => (this.ID3[n] || '') + ';').split(/\s+\/\s+|[;,|\u0000]/)) { x = x.trim(); if (/^\d+$/.test(x)) x = this.ID3[x] || ''; const k = this.norm(x); if (k && k !== 'other' && k !== 'unknown' && !out.has(k)) out.set(k, x); }
+    for (let x of String(raw || '').replace(/\((\d+)\)/g, (m, n) => (this.ID3[n] || '') + ';').split(/\s+\/\s+|[;,|\u0000]/)) { x = x.trim(); if (/^\d+$/.test(x)) x = this.ID3[x] || ''; const k = this.norm(x); if (k && !Genres.JUNK.test(k) && !out.has(k)) out.set(k, x); }
     return [...out.values()].join('; ');
   },
-  // chi non ha il genere nel file usa quello che si legge in libreria, stimato dal ritmo
-  of(t) { const a = t.genre ? null : t.a; if (t._gRaw !== t.genre || t._gA !== a) { t._gRaw = t.genre; t._gA = a; const g = a && genreView(t); t._g = g ? [[this.norm(g.name), g.name]] : (t.genre || '').split('; ').filter(Boolean).map((x) => [this.norm(x), x]); } return t._g || []; },
+  // il genere scritto nel file e quello di genres.js; chi non ne ha usa quello che si legge in libreria, stimato dal ritmo
+  of(t) {
+    const k = Genres.index().id + '|' + t.genre + '|' + t.gm + '|' + !!t.a; if (t._gK === k && t._gA === t.a) return t._g; t._gK = k; t._gA = t.a;
+    const own = (t.genre || '').split('; ').filter(Boolean), g = Genres.of(t), n = g && g.id !== 'altro' && !(own.length && g.est) ? Genres.name(g.id) : ''; if (n && !own.some((x) => this.norm(x) === this.norm(n))) own.push(n);
+    return (t._g = own.map((x) => [this.norm(x), x]));
+  },
   // genere arrivato da rekordbox, Engine DJ o VirtualDJ: vale solo se nel file non c'è
   outside(t, raw) { const g = this.clean(raw); if (!g || t.gx === g) return false; t.gx = g; if (!t.genre) t.genre = g; this.soon(); return true; },
   tag(t, tags) {
@@ -38,7 +42,7 @@ const Smart = {
     const now = Date.now(), g = skip === 'genres' || !r.genres.length ? null : new Set(r.genres.map((x) => this.norm(x))), [lo, hi] = skip === 'bpm' ? [null, null] : r.bpm, last = r.rest ? this.played() : null;
     return (t) => {
       if (t.status === 'errore') return false;
-      if (g && !this.of(t).some((x) => g.has(x[0]))) return false;
+      if (g && !this.of(t).some((x) => g.has(x[0]) || (/^trap(italiana|americana)$/.test(x[0]) && !t.genre && (g.has('trap') || g.has('rap'))))) return false; // regole di prima della divisione in trap italiana e americana
       if (lo != null || hi != null) { if (!t.a) return false; const b = Math.round(trackBpm(t)); if ((lo != null && b < lo) || (hi != null && b > hi)) return false; }
       if (last) { const at = last.get(t.key); if (at && (r.rest < 0 || now - at < r.rest * this.DAY)) return false; }
       return !(r.fresh && now - (t.added || 0) > r.fresh * this.DAY);
@@ -67,7 +71,7 @@ const Smart = {
 
   // ---------- aggiornamento ----------
   // arrivano analisi, generi o ascolti nuovi: si guarda al massimo una volta al secondo e si ridisegna solo se cambia qualcosa
-  soon() { if (this._t || !Playlists.list.some((p) => p.smart)) { if (this.win) this.win.later(); return; } this._t = setTimeout(() => { this._t = 0; this.refresh(); }, 1000); },
+  soon() { Genres.soon(); if (this._t || !Playlists.list.some((p) => p.smart)) { if (this.win) this.win.later(); return; } this._t = setTimeout(() => { this._t = 0; this.refresh(); }, 1000); },
   refresh() {
     const L = Playlists.list.filter((p) => p.smart), was = this._sig || new Map(), now = new Map(), up = []; this._c = null;
     for (const p of L) { const k = this.keys(p).join('\n'); now.set(p.id, k); if (was.get(p.id) !== k) up.push(p); } this._sig = now;

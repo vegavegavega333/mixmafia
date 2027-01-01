@@ -156,8 +156,8 @@ const SetPath = {
 
   // brani ancora da suonare, a pezzetti: la prima volta vanno letti titolo e artisti di tutta la libreria
   *free(busy, songs) {
-    const L = Usb.pool(), out = [];
-    for (let i = 0; i < L.length; i++) { const t = L[i]; if (t.a && t.status !== 'errore' && !busy.has(t.id) && !songs.has(t)) out.push(t); if (i % 32 === 31) yield; }
+    yield* Quality.build(); const L = Usb.pool(), out = [];
+    for (let i = 0; i < L.length; i++) { const t = L[i]; if (t.a && t.status !== 'errore' && !busy.has(t.id) && !songs.has(t) && !Quality.worse(t)) out.push(t); if (i % 32 === 31) yield; }
     return out;
   },
 

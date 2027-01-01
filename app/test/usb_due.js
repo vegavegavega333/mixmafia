@@ -67,5 +67,11 @@ import os; s=os.stat(D+'/DUE/Musica/Reggaeton/c.wav'); os.utime(D+'/DUE/Musica/R
   await plug(U, V); await p.locator('[data-usboff="DENON"]').click(); await plug(U, V); assert.equal(await E(() => __dj.Usb.devs.length), 1); await plug(V); await plug(U, V); assert.equal(await E(() => __dj.Usb.devs.length), 2);
   // tolta mentre la si legge: non resta niente
   await plug(V); await E((l) => { __usbCb(l[0]); setTimeout(() => __usbCb(l[1]), 30); }, [[U, V], [V]]); await p.waitForTimeout(100); await p.waitForFunction(() => !__dj.Usb.busy); assert(!(await where()).some(x => /DENON(\+|$)/.test(x)), 'niente brani della chiavetta tolta');
+  // chiavetta nella console in Computer Mode: i primi tentativi non rispondono, poi i brani si vedono prima del database, che è lento, e infine le playlist
+  await plug(); await E(() => { const u = window.mmUsb, l = u.list, r = u.read; window.__no = 3; window.__db = 0; u.list = async (a, x) => { if (window.__no > 0) { window.__no--; throw new Error('non pronta'); } return l(a, x); }; u.read = async (a, x, s, e) => { if (/m\.db$/.test(x)) { if (!window.__db++) throw new Error('errore di lettura'); await new Promise(ok => setTimeout(ok, 1200)); } return r(a, x, s, e); }; });
+  const X = { ...U, engine: true, pioneer: true, serato: true }; await E((l) => { __usbCb(l); }, [X]); await p.waitForFunction(() => __dj.Usb.count('DENON') === 5 && __dj.Usb.busy, null, { timeout: 15000 }); assert(await p.locator('#libBody tr.trk').count() >= 5, 'brani subito');
+  await p.waitForFunction(() => !__dj.Usb.busy, null, { timeout: 30000 }); assert((await pls('DENON')).length > 6 && (await pls('DENON')).every(x => x[2]), 'playlist al secondo tentativo');
+  // la console prepara il database un attimo dopo aver mostrato la chiavetta: quando compare si rilegge da sola
+  await plug(); await E(() => { __dj.Playlists.list = []; __dj.Playlists.folders = []; }); await plug({ ...U, engine: false, pioneer: false, serato: false }); await plug(X); assert.equal(await E(() => __dj.Usb.devs.length), 1); assert((await pls('DENON')).length > 6, 'database arrivato dopo'); console.log('ok chiavetta nella console');
   assert.deepEqual(errs, []); console.log('ok tutto'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });
