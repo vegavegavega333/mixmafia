@@ -104,5 +104,6 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log((c ? 'OK   ' :
   });
 
   console.log('--- cuffia'); await E(() => { __dj.Phones.IDLE = 900; __dj.Phones.open(); }); await sleep(500); await E(() => __dj.Phones.mix(0.6)); await sleep(600); ok('toccandola resta aperta', await E(() => !!__dj.Phones.box)); await p.mouse.move(700, 600); ok('lasciata stare si chiude da sola', await wf(() => !__dj.Phones.box, 3000));
+  await E(() => { const P = __dj.Phones; P.open(); P.want = 'A'; }); await sleep(1500); ok('se aspetta la scelta dell\'uscita resta aperta di più', await E(() => !!__dj.Phones.box)); ok('ma poi si chiude anche lei', await wf(() => !__dj.Phones.box, 4500));
   ok('nessun errore', !errs.length, errs.slice(0, 3)); await b.close(); console.log(bad ? bad + ' falliti' : 'Tutto ok'); process.exit(bad ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
