@@ -17,8 +17,8 @@ const Near = (() => {
 
   // ---------- chi c'è ----------
   async function hello() {
-    clearTimeout(t); if (!Friends.me) return; if (!seen() || mobile()) { L = []; can = !mobile(); return paint(); }
-    const n = ++run, r = await Friends.api('near', { on: true }); if (n !== run || !Friends.me) return; clearTimeout(t); t = setTimeout(hello, r && r.status === 200 ? BEAT : 40e3);
+    clearTimeout(t); t = 0; if (!Friends.me) return; if (!seen() || mobile()) { L = []; can = !mobile(); return paint(); }
+    const n = ++run, r = await Friends.api('near', { on: true }); if (n !== run || !Friends.me) return; if (!t) t = setTimeout(hello, r && r.status === 200 ? BEAT : 40e3);   // un avviso arrivato nel frattempo ha già il suo giro: non si cancella
     if (!r || r.status !== 200 || !Array.isArray(r.data.near)) { L = []; can = false; return paint(); }   // server di prima, o senza rete: la fascia non c'è
     can = true; L = r.data.near.filter((x) => Number.isInteger(x.no) && typeof x.name === 'string').map((x) => ({ no: x.no, name: x.name.slice(0, 60) })); if (writing && !who(writing)) writing = 0; paint();
   }

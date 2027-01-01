@@ -40,8 +40,8 @@ const pc = async (tok) => { const c = await b.newContext({ viewport: { width: 14
 const enter = (p, tok) => p.evaluate(async (t) => { localStorage.setItem('mm_device', t); await MixMafiaLicense.refresh(); }, tok);
 const rows = (u) => T.mm_switch_votes.filter((x) => x.user_id === u), until = async (f, ms = 9000) => { for (const t = Date.now(); Date.now() - t < ms;) { if (await f()) return true; await sleep(60); } return false; };
 const cast = (p, a, z, st, v, diff = 0.02, g = 'trap') => p.evaluate(([a, z, st, v, diff, g]) => __dj.Votes.cast(a, z, { style: st, L: 32, diff, g }, v), [a, z, st, v, diff, g]);
-// quante volte su 4000 esce un tipo, per brani mai votati
-const share = (p, st, { diff = 0.02, g = 'trap', sel = 'random', keyS = 1 } = {}) => p.evaluate(([st, diff, g, sel, keyS]) => { const A = __dj.Automix; let n = 0; A.lastStyle = null; for (let i = 0; i < 4000; i++) n += A.chooseStyle(sel, diff, false, false, { pace: 'fast', keyS, genre: g, no: null, yes: null }) === st; return n / 4000; }, [st, diff, g, sel, keyS]);
+// quante volte su 4000 esce un tipo, per brani mai votati. Sorte sempre uguale (stessa sequenza a ogni misura): cambia solo ciò che cambiano i voti, non la fortuna
+const share = (p, st, { diff = 0.02, g = 'trap', sel = 'random', keyS = 1 } = {}) => p.evaluate(([st, diff, g, sel, keyS]) => { const A = __dj.Automix, R = Math.random; let n = 0, z = 7; Math.random = () => { z = (z + 0x6D2B79F5) | 0; let t = Math.imul(z ^ (z >>> 15), 1 | z); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; A.lastStyle = null; for (let i = 0; i < 4000; i++) n += A.chooseStyle(sel, diff, false, false, { pace: 'fast', keyS, genre: g, no: null, yes: null }) === st; Math.random = R; return n / 4000; }, [st, diff, g, sel, keyS]);
 
 // ---------- stile di ciascuno, senza account ----------
 const p = await pc();
@@ -82,7 +82,7 @@ const q = await pc('mmd_uno'); await cast(q, 'q1|1|9', 'q2|1|9', 'slam', 1); awa
 ok('altro computer: arrivano i voti e lo stile', await until(() => q.evaluate(() => __dj.Votes.from.size === 15 && __dj.Taste.top()[0] === 'Echo out')) && await share(q, 'echo') > e0 * 2.5);
 ok('e i suoi si aggiungono', await until(() => rows(U1).length === 15)); ok('il cuore si porta dietro com\'era lo switch', await q.evaluate(() => { const r = __dj.Votes.get('a2|1', 'b2|1'); return r.how && r.how.L === 32; })); ok('e la nota', await q.evaluate(() => __dj.Votes.noteOf('a2|1', 'b2|1', 'echo')) === 'un po\' più di "intro" <b>');
 const w = await pc('mmd_due'); await cast(w, 'w1|1|9', 'w2|1|9', 'roll', 1); await w.waitForSelector('.vs-note', { timeout: 9000 }); await w.click('.vs-note .primary'); await until(() => rows(U2).length === 1);
-ok('un\'altra persona ha il suo stile, non quello degli altri', rows(U2).length === 1 && await w.evaluate(() => __dj.Votes.from.size) === 1 && Math.abs(await share(w, 'echo') - e0) < 0.02 && await share(w, 'roll') > r0 * 1.3);
+ok('un\'altra persona ha il suo stile, non quello degli altri', rows(U2).length === 1 && await w.evaluate(() => __dj.Votes.from.size) === 1 && Math.abs(await share(w, 'echo') - e0) < 0.02 && await share(w, 'roll') > r0 * 1.3, [e0, r0, rows(U2).length, await share(w, 'echo'), await share(w, 'roll')]);
 await enter(q, 'mmd_due'); ok('due account sullo stesso computer non si mescolano', await until(() => q.evaluate(() => !!document.querySelector('.vs-note'))) && (await q.click('.vs-note .primary'), await until(() => q.evaluate(() => __dj.Votes.from.size === 16)), await sleep(800), rows(U2).length === 1) && await q.evaluate(() => __dj.Taste.n) === 1, [rows(U2).length, await q.evaluate(() => __dj.Taste.n)]);
 
 // ---------- spegnere ----------
