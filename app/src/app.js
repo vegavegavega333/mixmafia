@@ -4832,7 +4832,7 @@ function init() {
   Settings.init(); SetHistory.bind(); DjSoul.init(); Usb.init(); Phones.init();
   { const q = $('#quantize'), setQ = (on) => { q.checked = on; q.classList.toggle('on', on); q.setAttribute('aria-pressed', on); localStorage.setItem('mmQuantize', on ? '1' : '0'); }; setQ(localStorage.getItem('mmQuantize') !== '0'); q.onclick = () => setQ(!q.checked); }
   $('#coachBtn').classList.toggle('on', Coach.on); $('#coachBtn').onclick = () => Coach.toggle();
-  OnTime.init(); Replay.init(); Pairs.init(); Assist.init(); Learn.init(); Styles.init();
+  Kit.init(); OnTime.init(); Replay.init(); Pairs.init(); Assist.init(); Learn.init(); Styles.init();
   Tidy.init(); setTimeout(() => Phone.init()); // dopo Tidy.tabs
   document.addEventListener('keydown', (e) => {
     if (e.target.matches('input[type=search],input[type=text],input:not([type]),select,textarea')) return;
@@ -4898,7 +4898,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { AppUpdate, DjSoul, Galaxy, Sign, Learn, Look, Soul, Soul3, Styles, Pairs, Assist, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { AppUpdate, DjSoul, Galaxy, Kit, Sign, Learn, Look, Soul, Soul3, Styles, Pairs, Assist, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; const s = Jam.deck(d.id); for (const x of Object.values(decks)) x.el.classList.toggle('focus', x === s); }

@@ -66,6 +66,8 @@ const Backup = {
     const arr = (x) => { if (!Array.isArray(x)) throw new Error('dato non valido: ' + k); return x; };
     if (k === '__votes') return arr(v).filter((r) => Array.isArray(r) && typeof r[0] === 'string' && typeof r[1] === 'string' && r[2] && typeof r[2].s === 'object' && r[2].s).map(([a, b, r]) => [a, b, this.clean(r)]);
     if (k === '__styles') return Styles.stored(v);
+    if (k === '__pads') return Kit.valid(v); // i set di suoni; i file sono righe a parte
+    if (k.startsWith('__padsnd:')) { if (!v || !(v.d instanceof Uint8Array)) throw new Error('suono non valido'); return { name: String(v.name || '').slice(0, 60), d: v.d }; }
     if (k === '__learn') return Learn.valid(v); // cosa ha imparato la Soul
     if (k === '__pairs') return Pairs.valid(this.clean(arr(v)));
     if (k === '__history') return this.clean(arr(v)).filter((s) => s && s.id && Array.isArray(s.items)).map((s) => Object.assign(s, { start: +s.start || 0, end: +s.end || 0, rec: Array.isArray(s.rec) ? s.rec : [] }));
@@ -127,6 +129,7 @@ const Backup = {
     const vo = put.get('__votes'); if (vo) { const m = new Map(vo.map((r) => [r[0] + '\n' + r[1], r])); for (const r of await DB.get('meta', '__votes') || []) { const k = r[0] + '\n' + r[1], o = m.get(k); if (!o || (o[2].at || 0) < (r[2].at || 0)) m.set(k, r); } put.set('__votes', [...m.values()]); }
     const pr = put.get('__pairs'); if (pr) put.set('__pairs', Pairs.merge(pr, Pairs.list)); // lo stesso per i mix ricordati
     const sy = put.get('__styles'); if (sy) put.set('__styles', { id: sy.id || Styles.id, list: Styles.merge(sy.list, Styles.list), look: sy.look ?? Styles.look, mix: { ...Styles.mix, ...sy.mix } }); // e per gli Automix ricevuti
+    const kt = put.get('__pads'); if (kt) put.set('__pads', Kit.merge(kt, Kit.S)); // e i set di suoni fatti dopo
     const ln = put.get('__learn'); if (ln && Learn.data) put.set('__learn', Learn.merge(ln, Learn.data)); // e per quello che ha imparato la Soul
     if (c.img) put.set('__bgimg', c.img);
     if (c.ls.mmFxSong) { const o = JSON.parse(c.ls.mmFxSong) || {}, n = {}; for (const k in o) n[to(k)] = o[k]; c.ls.mmFxSong = JSON.stringify(n); }
