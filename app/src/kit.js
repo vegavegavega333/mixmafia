@@ -8,7 +8,7 @@ const Kit = (() => {
   const LIB = {
     horn: ['Horn', '<path d="M3 10v4l11 4V6zM6 15v4h3v-3M17 7l3-2M18 12h3M17 17l3 2"/>'], horn2: ['Horn lungo', '<path d="M3 10v4l11 4V6zM6 15v4h3v-3M14 9a3 3 0 0 1 0 6M17.500 6.500a7 7 0 0 1 0 11"/>'], stomp2: ['Stomp folla', '<path d="M5 3h4v6l4 2v3H5zM14 5h3v5l4 2v2h-5M4 18h16M7 21h10"/>'],
     sirena: ['Sirena', '<path d="M6 18v-5a6 6 0 0 1 12 0v5zM4 21h16M12 4V2M4.5 6.500L3 5M19.5 6.500L21 5"/>'], riser: ['Riser', '<path d="M3 20C11 20 17 14 20 4M15 7l5-3 1 6"/>'],
-    spari: ['Sparo', '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>'], stomp: ['Stomp', '<path d="M8 2h5v8l6 3v3H8zM4 20h3M10 20h4M17 20h3"/>'], stomp3: ['Stomp cupo', '<path d="M8 2h5v7l6 3v3H8zM5 18.500h14M8 22h8"/>']
+    spari: ['Sparo', '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>'], stomp3: ['Stomp', '<path d="M8 2h5v7l6 3v3H8zM5 18.500h14M8 22h8"/>'], stomp: ['Stomp secco', '<path d="M8 2h5v8l6 3v3H8zM4 20h3M10 20h4M17 20h3"/>']
   };
   const I = { own: svg('<path d="M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4"/>'), add: svg('<path d="M12 5v14M5 12h14"/>'), edit: svg('<path d="M4 20l1-4L16.5 4.500a2 2 0 0 1 3 3L8 19z"/>'), down: svg('<path d="M7 10l5 5 5-5"/>'), list: svg('<path d="M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01"/>'), up: svg('<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>'), bin: svg('<path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13"/>'),
     tab: '<rect x="3" y="4" width="7" height="7" rx="2"/><rect x="14" y="4" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>' };
@@ -43,6 +43,11 @@ const Kit = (() => {
     }
     if (D) { const d = Math.round(D * sr); for (let i = d; i < n; i++) x[i] += x[i - d] * g; const c = Math.round(0.25 * sr); for (let i = n - c; i < n; i++) x[i] *= (n - i) / c; }
     return room(x, sr, 0.1, 0.45, seed);
+  }
+  // riverbero di una sala grande dietro a un colpo secco: rumore che si spegne, prima gli acuti e poi i medi, diverso a destra e a sinistra. Fasce [da, a, secondi per sparire, quanto]
+  function hall(sr, C, seed, L) {
+    C.forEach((x, ch) => { const R = rnd(seed + ch * 17), D = Math.round(0.022 * sr), n = x.length, f = Math.round(0.5 * sr); for (const [lo, hi, sec, v] of L) { const a = band(sr, lo, 0.7, 'hp'), b = band(sr, hi, 0.7, 'lp'), full = Math.sqrt(sr / 2 / (hi - lo)) * 0.6 * v; for (let i = D; i < n; i++) { const t = (i - D) / sr; x[i] += b(a(R())) * full * Math.min(1, t / 0.035) * Math.pow(10, -3 * t / sec) * Math.min(1, (n - i) / f); } } });
+    return C;
   }
   // `H` = quando e quanto pesta ogni piede; `[da, a, calo, durata]` = il tonfo; legno, suola, stanza (quanta e quanto dura), spinta
   function stamp(sr, sec, seed, H, [hi, lo, drop, len], wood, sole, wet, tail, push) {
@@ -96,8 +101,8 @@ const Kit = (() => {
     stomp: (sr) => stamp(sr, 1.5, 9, [[0, 1], [0.011, 0.5], [0.023, 0.4]], [112, 43, 0.045, 0.2], 1, 1.15, 0.45, 0.9, 2.6),
     // tanti piedi insieme: ripetizioni a distanze senza rapporto tra loro (numeri primi), larghe a destra e a sinistra e senza eco
     stomp2: (sr) => stamp(sr, 1.1, 21, [[0, 1], [0.007, 0.5], [0.013, 0.6], [0.019, 0.5], [0.029, 0.55], [0.037, 0.45], [0.047, 0.4], [0.059, 0.32], [0.073, 0.24], [0.089, 0.16]], [96, 52, 0.035, 0.13], 1.5, 1.5, 0.12, 0.4, 1.7),
-    // il colpo da film: più basso, quasi senza schiocco, con una stanza enorme dietro
-    stomp3: (sr) => stamp(sr, 3, 33, [[0, 1], [0.017, 0.45]], [88, 33, 0.07, 0.42], 0.75, 0.5, 0.9, 2.6, 2.2)
+    // quello scelto da Vega (1/1/2027): il colpo da film, più basso, quasi senza schiocco, con un riverbero enorme dietro
+    stomp3: (sr) => hall(sr, stamp(sr, 4.6, 33, [[0, 1], [0.017, 0.45]], [88, 33, 0.07, 0.42], 0.75, 0.5, 0.5, 1.6, 2.2), 91, [[130, 480, 4.2, 1.1], [480, 1700, 3.4, 0.7], [1700, 5200, 1.9, 0.3]])
   };
   // stesso volume all'orecchio: conta il decimo di secondo più forte, e nessun picco oltre 0,9
   function level(C, sr, to = 0.26) {
@@ -107,14 +112,14 @@ const Kit = (() => {
 
   // ---------- set e file ----------
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36), txt = (s, n) => String(s == null ? '' : s).slice(0, n);
-  const OLD = { rewind: 'stomp2', horn3: 'stomp2', impact: 'stomp', crash: 'stomp', boom: 'stomp' };
-  const start = () => ({ v: 1, cur: 'base', vol: 0.9, sets: [{ id: 'base', name: 'Il mio set', pads: ['horn', 'horn2', 'stomp2', 'sirena', 'riser', 'spari', 'stomp'].map((s) => ({ s, name: LIB[s][0], mode: 'one', vol: 1 })).concat(null) }] });
+  const OLD = { rewind: '', horn3: '', impact: 'stomp3', crash: 'stomp3', boom: 'stomp3' };
+  const start = () => ({ v: 1, cur: 'base', vol: 0.9, sets: [{ id: 'base', name: 'Il mio set', pads: ['horn', 'horn2', null, 'sirena', 'riser', 'spari', 'stomp3', null].map((s) => s && { s, name: LIB[s][0], mode: 'one', vol: 1 }) }] });
   // quello che c'è su disco o in un backup può essere di chiunque: si tiene solo ciò che ha la forma giusta
   function valid(v) {
     if (!v || !Array.isArray(v.sets)) return start(); const n01 = (x, d) => (Number.isFinite(x) ? clamp(x, 0, 1) : d);
-    // i primi suoni pronti (1/1/2027) non piacevano a Vega: chi non li ha spostati trova il set nuovo, negli altri set si passa al più vicino
+    // i primi suoni pronti (1/1/2027) non piacevano a Vega: chi non li ha spostati trova il set nuovo, negli altri set i suoni tolti diventano lo stomp o lasciano il pad vuoto
     const v0 = v.sets.find((x) => x && x.id === 'base' && Array.isArray(x.pads)); if (v0 && v0.pads.map((p) => (p ? p.s : '')).join() === 'horn,sirena,spari,rewind,riser,impact,crash,') v = { ...v, sets: v.sets.map((x) => (x === v0 ? { ...x, pads: start().sets[0].pads } : x)) };
-    const old = (p) => (p && Object.hasOwn(OLD, p.s) ? { ...p, s: OLD[p.s], name: LIB[OLD[p.s]][0] } : p);
+    const old = (p) => (p && Object.hasOwn(OLD, p.s) ? OLD[p.s] && { ...p, s: OLD[p.s], name: LIB[OLD[p.s]][0] } : p);
     const pad = (p) => (p && typeof p.s === 'string' && (Object.hasOwn(LIB, p.s) || /^u:[a-z0-9]{6,30}$/.test(p.s)) ? { s: p.s, name: txt(p.name, 24) || (LIB[p.s] || ['Suono'])[0], mode: MODES.some((m) => m[0] === p.mode) ? p.mode : 'one', vol: n01(p.vol, 1) } : null);
     const sets = v.sets.filter((s) => s && /^[a-z0-9]{3,30}$/.test(s.id) && Array.isArray(s.pads)).slice(0, 60).map((s) => ({ id: s.id, name: txt(s.name, 30) || 'Set', pads: Array.from({ length: N }, (_, i) => pad(old(s.pads[i]))) }));
     if (!sets.length) return start(); return { v: 1, cur: sets.some((s) => s.id === v.cur) ? v.cur : sets[0].id, vol: n01(v.vol, 0.9), sets };
