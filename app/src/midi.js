@@ -47,7 +47,7 @@ const MIDI_PRIME2 = (() => {
   });
   // livelli dei canali: CC 10 sui canali del mixer, undici gradini con le soglie in dB scritte nelle assegnazioni della console
   const vu = { A: 0xB0, B: 0xB1, cc: 10, db: [-34, -31, -27, -22, -21, -19, -15, -9.5, -4.9, 0, 15], v: [14, 27, 40, 53, 66, 79, 92, 105, 117, 127, 127] };
-  return { name: 'Denon DJ Prime 2', vu, audio: { name: 'Prime 2', re: /prime[\s_-]*2(?![\d.])|jc16/i, mix: true }, match: [], re: /(^|[^a-z0-9])prime[\s_-]*2(?![\d.])|jc16/i, map: m };
+  return { name: 'Denon DJ Prime 2', vu, audio: { name: 'Prime 2', re: /prime[\s_-]*2(?![\d.])|jc16/i, mix: true, driver: 'https://cdn.inmusicbrands.com/denondj/Prime2/Install-DENON-DJ-PRIME-2-1_0_3.exe' }, match: [], re: /(^|[^a-z0-9])prime[\s_-]*2(?![\d.])|jc16/i, map: m };
 })();
 MIDI_PRESETS.push(MIDI_PRIME2);
 const Midi = {
@@ -128,7 +128,7 @@ const Midi = {
     const outs = [...(this.access.outputs ? this.access.outputs.values() : [])].filter(o => o.state !== 'disconnected');
     for (const i of this.inputs.values()) { i.noteMap = null; const o = outs.find(x => x.name === i.name) || outs.find(x => this.port(x.name) === this.port(i.name)) || null; if (o !== i.out) { i.out = o; i.led.clear(); } }
     clearInterval(this.ledT); this.ledT = [...this.inputs.values()].some(i => i.out) ? setInterval(() => { this.leds(); this.meters(); }, 60) : null;
-    this.renderPanel();
+    this.renderPanel(); if (typeof AudioOut !== 'undefined') { if (this.inputs.size) AudioOut.meet(); else AudioOut.gone(); }
   },
   // Windows chiama le porte in più "MIDIIN2 (nome)" in entrata e "MIDIOUT2 (nome)" in uscita: sono la stessa
   port(n) { return (n || '').replace(/^MIDI(IN|OUT)(?=\d)/i, 'MIDI'); },
@@ -413,6 +413,7 @@ const Midi = {
   // fa saltare: comanda di nuovo da quando ci passa sopra. A deck fermo prende subito la posizione vera.
   abs(info, a, d, id, x) {
     const one = MIDI_ONE.has(a), hp = a === 'hpvol' || a === 'hpmix', live = hp ? Phones.live : one ? Jam.deck('A').playing || Jam.deck('B').playing : d.playing;
+    if (a === 'xf' && !Jam.any && Automix.on && Guard.on) return this.cont(a, d, id, x); // in Automix non muove il volume: fa partire lo switch (setXfader)
     if (this.soft && MIDI_PICK[a] && !(hp && (a === 'hpmix' || Phones.hw()))) { // il bilanciamento lo senti solo tu: segue subito la manopola. Il volume no, per non saltare forte nelle orecchie
       const key = info.name + '|' + a + '|' + (one ? '' : id || d.id), c = this.ctl.get(key) || {}, cur = this.curVal(a, d, id); this.ctl.set(key, c);
       const mine = c.set != null && cur != null && Math.abs(cur - c.set) < 0.004;
