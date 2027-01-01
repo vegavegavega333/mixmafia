@@ -64,6 +64,12 @@ const { chromium } = require('playwright-core'), path = require('path'), fs = re
     const nm = (t) => t === x ? 'x' : 'y', a = nm(Q.up([y])[0]), old = Q.mp3; Q.mp3 = async (f) => f === x.file ? 96 : 320; Q.read(x); Q.read(y); await new Promise((r) => setTimeout(r, 300)); Q.mp3 = old; return [a, nm(Q.up([y])[0]), nm(Q.up([x])[0])];
   });
   assert.deepEqual(late, ['x', 'y', 'y']); ok('copia migliore dopo i kbps veri');
+  // "Controlla i file" scopre un 320 finto: la copia migliore cambia appena finito il controllo
+  const fin = await E(async () => {
+    const { Quality: Q, FileCheck: F, lib } = __dj, w = (kb) => mk('Ombre', 'Ghali', '', '', 100, 'UNO', { kb, key: 'ombre' + kb, name: kb + '.mp3' }), x = w(320), y = w(192); x.a = Object.assign({}, x.a, { duration: 200 }); y.a = Object.assign({}, x.a); const nm = (t) => t === x ? 'x' : 'y', a = nm(Q.up([y])[0]);
+    const pc = F.piece, cu = F.cutoff, po = F.pool; F.pool = () => [x]; F.piece = async () => 0; F.cutoff = () => 16; F.win = { el: null }; const pa = F.paint; F.paint = () => {}; await F.run(F.win); Object.assign(F, { piece: pc, cutoff: cu, pool: po, paint: pa, win: null }); return [a, nm(Q.up([y])[0]), nm(Q.up([x])[0])];
+  });
+  assert.deepEqual(fin, ['x', 'y', 'y']); ok('copia migliore dopo il controllo dei file');
 
   // ---------- chiavette nel browser: Windows non dice il nome della radice ----------
   const nav = await E(async () => {
