@@ -169,7 +169,7 @@ ipcMain.handle('usb:list', async (e, root, rel) => {
   const dir = inside(root, rel), out = [];
   for (const d of await fs.promises.readdir(dir, { withFileTypes: true })) {
     if (d.isDirectory()) out.push({ name: d.name, dir: true });
-    else if (d.isFile()) { try { const st = await fs.promises.stat(path.join(dir, d.name)); out.push({ name: d.name, dir: false, size: st.size, mtime: st.mtimeMs }); } catch { } }
+    else if (d.isFile()) { try { const st = await fs.promises.stat(path.join(dir, d.name)); out.push({ name: d.name, dir: false, size: st.size, mtime: st.mtimeMs }); } catch { out.push({ name: d.name, dir: false }); } } // senza risposta: l'app lo richiede da sola, non deve sparire
   }
   return out;
 });

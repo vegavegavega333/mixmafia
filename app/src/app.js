@@ -4366,7 +4366,7 @@ const RekordboxPdb = {
 // Più chiavette insieme: ognuna con la sua riga e il suo albero. Separate, "Tutti i brani", ricerca e Automix usano il PC e la chiavetta
 // su cui si sta (cur); unite (∞) usano tutto, come una libreria sola.
 const Usb = {
-  devs: [], cur: '', fused: false, jobs: 0, msg: '', saved: [], names: [], off: new Set(), SKIP: /^(\.|\$|System Volume Information$|RECYCLER$|PIONEER$|Engine Library$|_Serato_)/i,
+  devs: [], cur: '', fused: false, jobs: 0, msg: '', saved: [], names: [], off: new Set(), SKIP: /^(\.|\$|System Volume Information$|RECYCLER$|PIONEER$|_Serato_)/i,
   get busy() { return this.jobs > 0; },
   get dev() { return this.get(this.cur) || this.devs[0] || null; },
   get(name) { return this.devs.find(d => d.name === name); },
@@ -4416,18 +4416,22 @@ const Usb = {
       }
     };
   },
-  // tutti i brani audio della chiavetta con la loro cartella (salta le cartelle di sistema e dei software DJ)
+  // tutti i brani audio della chiavetta con la loro cartella (salta le cartelle di sistema e dei software DJ). "Engine Library/Music" no: lì Engine DJ
+  // mette i brani che copia sulla chiavetta. out.miss = cartelle che non hanno risposto nemmeno riprovando: la chiavetta è letta solo in parte
   async index(fs) {
-    const out = [], q = [['', 0]];
-    while (q.length && out.length < 20000) {
-      const [rel, depth] = q.shift(); let ents = [];
-      try { ents = await fs.list(rel); } catch (e) { await new Promise(r => setTimeout(r, 300)); try { ents = await fs.list(rel); } catch (e) { out.bad = true; continue; } } // una cartella che non risponde si riprova una volta
-      if (!rel && !ents.length) out.bad = true;
+    const out = [], q = [['', 0]], dir = async ([rel, depth]) => {
+      const ents = await fs.list(rel); if (!rel && !ents.length) out.bad = true;
       for (const e of ents) {
         const p = rel ? rel + '/' + e.name : e.name;
-        if (e.dir) { if (depth < 8 && !this.SKIP.test(e.name)) q.push([p, depth + 1]); }
+        if (e.dir) { if (depth < 12 && !this.SKIP.test(e.name) && !(/^Engine Library$/i.test(rel) && !/^Music$/i.test(e.name))) q.push([p, depth + 1]); }
         else if (AUDIO_EXT.test(e.name) && !e.name.startsWith('._')) out.push({ rel: p, dir: rel, name: fileKey(e.name), info: e.size != null ? { size: e.size, mtime: e.mtime } : null });
       }
+    };
+    out.miss = [];
+    for (let k = 0; k < 4 && q.length && !fs.gone; k++) {
+      if (k) await new Promise(r => setTimeout(r, 300 * k * k)); const again = [];
+      while (q.length && out.length < 20000 && !fs.gone) { const d = q.shift(); try { await dir(d); } catch (e) { again.push(d); if (!d[0]) out.bad = true; } }
+      q.push(...again); out.miss = again.map(d => d[0]);
     }
     return out;
   },
@@ -4467,11 +4471,15 @@ const Usb = {
     try {
       // prima i nomi dei brani, che arrivano subito: un database Engine da centinaia di MB, letto attraverso la console, può metterci minuti
       let idx = await this.index(fs); for (let k = 0; k < 4 && !fs.gone && !idx.length && idx.bad; k++) { await new Promise(r => setTimeout(r, 1500)); idx = await this.index(fs); } // appena entrata in Computer Mode la console può non rispondere ancora
-      const files = [], dirs = new Map(), name = new Map(), has = (k, d) => fs.has && fs.has[k] ? true : d;
-      for (let i = 0; i < idx.length && i < 8000 && !fs.gone; i += 24) {
-        const got = await Promise.all(idx.slice(i, i + 24).map(async v => { try { return [v, await fs.file(v.rel, v.info)]; } catch (e) { return null; } }));
-        for (const g of got) if (g) { files.push(g[1]); dirs.set(g[1], [g[0].dir]); name.set(g[1], g[0].name); }
-      }
+      const files = [], dirs = new Map(), name = new Map(), has = (k, d) => fs.has && fs.has[k] ? true : d, low = (x) => x.normalize('NFC').toLowerCase(), seen = new Set();
+      // apre i file trovati, a gruppi. Torna quelli che non si leggono
+      const open = async (L) => {
+        const no = []; for (let i = 0; i < L.length && !fs.gone; i += 24) {
+          const g = L.slice(i, i + 24), got = await Promise.all(g.map(v => fs.file(v.rel, v.info).catch(() => null)));
+          g.forEach((v, j) => { const f = got[j]; if (!f) return no.push(v); seen.add(low(v.rel)); files.push(f); dirs.set(f, [v.dir]); name.set(f, v.name); });
+        } return no;
+      };
+      let bad = await open(idx); if (bad.length && !fs.gone) { await new Promise(r => setTimeout(r, 1000)); bad = await open(bad); }
       if (fs.gone) return;
       await addFiles(files, { usb: fs.name, quiet: true, dirs, lazy: new Set(files) }); if (fs.gone) return this.forget(fs.name); Playlists.renderSide();
       const lost = [], take = async (k, rel, what, tell) => { let b = await this.tryBytes(fs, rel, tell); for (let i = 0; !b && i < 3 && !fs.gone && has(k, false); i++) { await new Promise(r => setTimeout(r, 1500)); b = await this.tryBytes(fs, rel, tell); } if (!b && has(k, false)) lost.push(what); return b; };
@@ -4483,6 +4491,15 @@ const Usb = {
         if (eng) { try { edb = SQLiteRO.open(eng); for (const r of edb.select('Track', ['filename', 'path']) || []) want.add(DJImport.base(r.filename || r.path)); } catch (e) { console.warn(e); } }
         if (pdb) { try { for (const r of RekordboxPdb.parse(pdb).tracks.values()) want.add(DJImport.base(r.file || r.path)); } catch (e) { console.warn(e); } }
       }
+      // brani che stanno nel database Engine ma non nelle cartelle lette (una cartella che non ha risposto): si cercano uno per uno
+      if (edb && !fs.gone) {
+        const L = []; try { for (const r of edb.select('Track', ['path']) || []) {
+          const at = ['Engine Library']; for (const x of String(r.path || '').split('/')) { if (x === '..') at.pop(); else if (x && x !== '.') at.push(x); } const rel = at.join('/'), k = low(rel);
+          if (!/^(\/|[a-z]:)/i.test(r.path || '') && AUDIO_EXT.test(rel) && !seen.has(k)) { seen.add(k); L.push({ rel, dir: at.slice(0, -1).join('/'), name: fileKey(rel), info: null }); }
+        } } catch (e) { console.warn(e); }
+        const n = files.length; if (L.length) await open(L); const more = files.slice(n); if (more.length && !fs.gone) await addFiles(more, { usb: fs.name, quiet: true, dirs, lazy: new Set(more) });
+        bad = bad.filter(v => !more.some(f => name.get(f) === v.name));
+      }
       // Serato: i crate della chiavetta (_Serato_/Subcrates)
       const crates = [];
       try { for (const e of await fs.list('_Serato_/Subcrates')) if (!e.dir && /\.crate$/i.test(e.name)) { const b = await this.tryBytes(fs, '_Serato_/Subcrates/' + e.name); if (b) crates.push([e.name, b]); } } catch (e) { }
@@ -4492,7 +4509,7 @@ const Usb = {
       const go = new Set(files.filter(f => !want || want.has(name.get(f)))), up = lib.tracks.filter(t => t.lazy && srcsOf(t).some(x => x.dev === fs.name && go.has(x.file)));
       for (let i = 0, n = 30; i < up.length && !fs.gone; i += n, n = 150) await Promise.all(up.slice(i, i + n).map(prepTrack)); // a gruppi, come addFiles
       if (fs.gone) return this.forget(fs.name);
-      const msgs = lost.map(x => x + ': la chiavetta non risponde, toglila e rimettila');
+      const msgs = lost.map(x => x + ': la chiavetta non risponde, toglila e rimettila'); if (bad.length || idx.miss.length) msgs.push(`letta solo in parte (${[idx.miss.length && (idx.miss.length === 1 ? '1 cartella' : idx.miss.length + ' cartelle'), bad.length && brani(bad.length)].filter(Boolean).join(' e ')} senza risposta): toglila e rimettila`);
       if (eng) { try { msgs.push((await EngineDJ.importFile(edb || SQLiteRO.open(eng), fs.name)).msg); } catch (e) { msgs.push('Engine DJ: database non leggibile'); console.warn(e); } eng = edb = null; }
       if (pdb) { try { msgs.push((await RekordboxPdb.import(pdb, (p) => fs.bytes(p.replace(/^\/+/, '')), fs.name)).msg); } catch (e) { msgs.push('rekordbox: database non leggibile'); console.warn(e); } }
       if (crates.length) { try { msgs.push(DJImport.serato(crates, fs.name).msg); } catch (e) { msgs.push('Serato: crate non leggibili'); console.warn(e); } }
