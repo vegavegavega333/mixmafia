@@ -61,7 +61,7 @@ I test nel browser usano `playwright` o `playwright-core`; con `CHROME` si indic
 `/termini`, `/licenza`, `/recesso`, `/privacy`, `/cookie`, `/licenze`, `/guida`, `/assistenza`. Il piè di pagina è copiato uguale in ogni pagina: se lo cambi, cambialo in tutte. Se aggiungi una libreria o un servizio esterno aggiorna `/licenze` e `/privacy`. Test: `bash site/vercel-build.sh && node site/test/pages.mjs`.
 
 ## App Windows: aggiornamenti e SmartScreen
-- Ogni modifica in `app/` su `main` compila un nuovo `MixMafia-Setup.exe` (versione 0.1.<numero build>) e lo pubblica nei Release. L'app installata controlla all'avvio, scarica l'aggiornamento in background e lo installa alla chiusura (electron-updater). Il link "Scarica per Windows" punta sempre all'ultima versione.
+- Ogni modifica in `app/` su `main` compila un nuovo `MixMafia-Setup.exe` (versione 0.1.<numero build>) e lo pubblica nei Release. L'app installata controlla all'avvio e ogni 30 minuti e mostra il tasto Aggiorna: scarica con una barra di avanzamento, poi si riavvia da sola (electron-updater, `app/src/update.js`). Prova vera, da una versione alla successiva: `app/electron/test/aggiorna.js`. Il link "Scarica per Windows" punta sempre all'ultima versione.
 - SmartScreen avvisa finché l'.exe non è firmato. Quando c'è il certificato (consigliato: Azure Trusted Signing, circa 10 $/mese, richiede verifica dell'identità), si aggiungono a `build.win` in `app/electron/package.json` le `azureSignOptions` e nei secrets del repo le credenziali Azure (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`).
 
 ## Sicurezza

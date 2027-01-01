@@ -15,3 +15,10 @@ ipcRenderer.on('save:done', (e, url, state) => { const f = waiting.get(url); if 
 contextBridge.exposeInMainWorld('mmSave', { wait: (url) => new Promise((ok) => { if (saves.has(url)) { ok(saves.get(url)); saves.delete(url); } else waiting.set(String(url), ok); }) });
 // apre il pannello audio di Windows, dove si sceglie Quadrifonico per avere la cuffia nella console
 if (process.platform === 'win32') contextBridge.exposeInMainWorld('mmSound', { panel: () => ipcRenderer.invoke('sound:panel') });
+// aggiornamenti: la pagina vede a che punto è e può solo chiedere di scaricare o di riavviare (vedi main.js)
+contextBridge.exposeInMainWorld('mmUpdate', {
+  get: () => ipcRenderer.invoke('update:get'),
+  download: () => ipcRenderer.invoke('update:download'),
+  install: () => ipcRenderer.invoke('update:install'),
+  onChange: (cb) => ipcRenderer.on('update:state', (e, s) => cb(s))
+});

@@ -140,8 +140,8 @@ html.phone{--wv:72px;--mb:46px;--gap:6px;--sx:max(env(safe-area-inset-left,0px),
 .phone #libBody tr.trk .rowact{right:0;gap:2px;padding:0 4px 0 0;opacity:1;pointer-events:auto;background:none}
 .phone #libBody tr.trk .rowact button{width:42px;height:36px;font:700 14px var(--num);border:0;border-radius:9px;background:rgba(255,255,255,.07)}
 .phone .rowact [data-act=A]{color:var(--a)}.phone .rowact [data-act=B]{color:var(--b)}
-.phone #libBody tr.trk:not(.sel) .rowact button:not([data-act=A],[data-act=B],[data-act=Q]){display:none}
-.phone .rowact button:not([data-act=A],[data-act=B],[data-act=Q]){order:-1}/* A, B e Q non si spostano mai da sotto il dito */
+.phone #libBody tr.trk:not(.sel) .rowact button:not([data-act=A],[data-act=B],[data-act=Q],[data-act=N]){display:none}
+.phone .rowact button:not([data-act=A],[data-act=B],[data-act=Q],[data-act=N]){order:-1}/* A, B, N e Q non si spostano mai da sotto il dito */
 .phone .plact .seg{display:none}
 .phone #libBody tr.trk.sel .rowact{padding-left:26px;background:linear-gradient(90deg,transparent,#23262e 24px)}
 

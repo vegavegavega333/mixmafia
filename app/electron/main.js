@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const { execFile } = require('child_process');
 const SITE_HOSTS = ['mixmafia.vercel.app'];
-// aggiornamenti automatici dai Release GitHub: scarica in background e installa alla chiusura
+// aggiornamenti dai Release GitHub: li scarica e li installa l'app quando premi Aggiorna (vedi setupUpdates)
 let autoUpdater = null;
 try { ({ autoUpdater } = require('electron-updater')); } catch { /* in sviluppo senza dipendenze */ }
 let mainWin = null;
@@ -70,7 +70,7 @@ function createWindow() {
   // finestra chiusa per sbaglio mentre la musica suona: si chiede conferma (senza questo la X non farebbe niente)
   win.webContents.on('will-prevent-unload', (e) => {
     const r = dialog.showMessageBoxSync(win, { type: 'warning', buttons: ['Continua a suonare', 'Chiudi'], defaultId: 0, cancelId: 0, title: 'MixMafia', message: 'C\'è musica in onda.', detail: 'Se chiudi MixMafia la musica si ferma.' });
-    if (r === 1) e.preventDefault();
+    if (r === 1) e.preventDefault(); else if (upd.state === 'installing') setUpd({ state: 'ready' });   // si resta a suonare: niente riavvio
   });
   win.loadFile(path.join(__dirname, 'index.html'));
   // il titolo della pagina non deve coprire il numero di versione (serve per capire se l'app è aggiornata)
@@ -213,29 +213,35 @@ function listen() {
   if (live() === (awake != null)) return;
   if (awake == null) awake = powerSaveBlocker.start('prevent-display-sleep'); else { powerSaveBlocker.stop(awake); awake = null; }
 }
-// Aggiornamenti: controlla all'avvio e ogni 30 minuti; quando la nuova versione è scaricata, e non c'è musica in onda, chiede se riavviare subito
-// (altrimenti si installa da sola alla chiusura).
+// ---------- aggiornamenti ----------
+// Controlla all'avvio e ogni 30 minuti e lo dice alla pagina (src/update.js). Si scarica solo quando si preme Aggiorna, con l'avanzamento, e si installa
+// quando si preme Riavvia. Chi rimanda dopo averla scaricata la trova installata alla prossima apertura.
+let upd = { state: 'none' };   // none, new, down, ready, installing, error
+function setUpd(x) { upd = { ...upd, ...x }; if (mainWin && !mainWin.isDestroyed() && isLocal(mainWin.webContents)) mainWin.webContents.send('update:state', upd); }
+const updater = () => (autoUpdater && app.isPackaged ? autoUpdater : null);
 function setupUpdates() {
-  if (!autoUpdater || !app.isPackaged) return;
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
-  let asked = false;
-  autoUpdater.on('update-downloaded', async (info) => {
-    if (asked) return; asked = true;
-    for (listen(); live(); listen()) await new Promise((r) => setTimeout(r, 5000));
-    const win = mainWin && !mainWin.isDestroyed() ? mainWin : BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && isLocal(w.webContents));
-    if (!win) return;
-    const { response } = await dialog.showMessageBox(win, {
-      type: 'info', buttons: ['Riavvia e aggiorna', 'Più tardi'], defaultId: 0, cancelId: 1,
-      title: 'Aggiornamento MixMafia', message: `È pronta MixMafia ${info.version}`,
-      detail: 'Riavvia ora per usarla. Se scegli "Più tardi", si installa da sola quando chiudi MixMafia.',
-    });
-    if (response === 0) setImmediate(() => autoUpdater.quitAndInstall(true, true));
-  });
-  autoUpdater.on('error', (e) => console.error('aggiornamento', e?.message || e));
-  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  const u = updater(); if (!u) return;
+  u.autoDownload = false;
+  u.autoInstallOnAppQuit = true;
+  u.on('update-available', (i) => { const f = (i.files || []).find((x) => /\.exe$/i.test(x.url || '')); setUpd({ state: 'new', version: i.version, size: (f && f.size) || 0 }); });
+  u.on('download-progress', (p) => { if (upd.state === 'down') setUpd({ percent: p.percent, done: p.transferred, total: p.total, speed: p.bytesPerSecond }); });
+  u.on('update-downloaded', () => setUpd({ state: 'ready', percent: 100 }));
+  u.on('error', (e) => { console.error('aggiornamento', e?.message || e); if (upd.state === 'down') setUpd({ state: 'error' }); });
+  // mentre scarica o quando è già pronta un altro controllo la farebbe ripartire da capo
+  const check = () => { if (['none', 'new', 'error'].includes(upd.state)) u.checkForUpdates().catch(() => {}); };
   check();
   setInterval(check, 30 * 60e3);
 }
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+ipcMain.handle('update:get', (e) => { assertLocal(e); return { ...upd, current: app.getVersion() }; });
+ipcMain.handle('update:download', async (e) => {
+  assertLocal(e); const u = updater(); if (!u || (upd.state !== 'new' && upd.state !== 'error')) return;
+  setUpd({ state: 'down', percent: 0, done: 0, total: 0, speed: 0 });
+  try { await u.downloadUpdate(); } catch (err) { console.error('aggiornamento', err?.message || err); if (upd.state !== 'ready') setUpd({ state: 'error' }); }
+});
+// Prima si chiude la finestra, così la pagina può ancora dire di no se c'è musica; l'installatore parte solo a finestra chiusa.
+ipcMain.handle('update:install', (e) => { assertLocal(e); if (!updater() || upd.state !== 'ready' || !mainWin) return; setUpd({ state: 'installing' }); setTimeout(() => { if (mainWin && !mainWin.isDestroyed()) mainWin.close(); }, 900); });
+app.on('window-all-closed', () => {
+  if (upd.state === 'installing') { updater().quitAndInstall(true, true); setTimeout(() => app.quit(), 5000); return; }   // se l'installatore non parte si chiude e basta
+  if (process.platform !== 'darwin') app.quit();
+});
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

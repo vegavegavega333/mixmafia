@@ -22,7 +22,7 @@ const Sign = {
   // ---------- cosa si sa ----------
   // la firma che vale adesso: di ogni gesto quante volte l'ora in ognuno dei tre posti, e quanto cambia con la serata e col genere
   get list() {
-    const u = Styles.cur, on = Learn.on, m = this._l; if (m && m.u === u && m.t === Styles.trial && m.on === on && m.r === Learn._rev) return m.L;
+    const u = Styles.src(10), on = Learn.on, m = this._l; if (u === Styles.OFF) return []; if (m && m.u === u && m.t === Styles.trial && m.on === on && m.r === Learn._rev) return m.L;
     const M = new Map(), put = (g, k) => { for (const x of g) {
       const n = x.slice(3, 6).reduce((a, b) => a + b, 0) || 1, P = x.slice(6, 9), F = x.slice(9, 13), q = M.get(x[0]) || { id: x[0], r: [0, 0, 0], p: [1, 1, 1], f: [1, 1, 1, 1] }, top = Math.max(...F, 0), w = (k * x[2]) / (x[2] + 4);
       for (let i = 0; i < 3; i++) q.r[i] += Math.min(60, x[1]) * (x[3 + i] / n) * w;
@@ -40,7 +40,7 @@ const Sign = {
     return clamp((a + (c ? ((lg(c) - lg(A)) * c.n) / (c.n + 12) : 0)) / 1.5, -1, 1);
   },
   get dare() {
-    if (!Learn.on) return 0; const ph = Learn.phase(Learn.minutes()), u = Styles.cur, m = this._d; if (m && m.u === u && m.ph === ph && m.t === Styles.trial && m.r === Learn._rev) return m.v;
+    if (!Learn.on) return 0; const ph = Learn.phase(Learn.minutes()), u = Styles.src(11), m = this._d; if (u === Styles.OFF) return 0; if (m && m.u === u && m.ph === ph && m.t === Styles.trial && m.r === Learn._rev) return m.v;
     const G = u && u.soul && u.soul.n ? this.bold(u.soul.s, ph) : null, s = Styles.trial ? null : Learn.soul(), me = s && s.n >= Learn.MIN ? this.bold(s.s, ph) * clamp((s.n - Learn.MIN) / 60, 0.2, 1) : 0, v = G == null ? (u ? 0 : me) : G + 0.3 * me; this._d = { u, ph, t: Styles.trial, r: Learn._rev, v: clamp(v, -1, 1) }; return this._d.v;
   },
   // quanto la Soul spinge verso un tipo di switch. 1 = come sempre

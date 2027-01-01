@@ -20,6 +20,18 @@ const { chromium } = require('playwright'), path = require('path'), fs = require
   ok(['Hip-Hop/Rap', 'Rap', 'R&B', 'Hip-Hop; Trap'].every((k) => tags.o[k] === 'rap') && tags.reg === 'reggaeton' && tags.urb === 'reggaeton', 'il genere scritto nel file decide', tags);
   ok(['Pop', 'vuoto', 'Rap; Reggaeton'].every((k) => tags.o[k] === 'reggaeton') && tags.vuoto === 'rap', 'se il file non lo dice, decide il ritmo');
 
+  // chi lo canta conta prima del ritmo: nomi noti, "feat.", titolo "Artista - Titolo", e gli altri suoi brani in libreria
+  const who = await p.evaluate(() => {
+    const A = __dj.Automix, L = __dj.lib.tracks, reg = L.find((x) => /reggaeton96/.test(x.name)), rap = L.find((x) => /rap95/.test(x.name)), oth = L.filter((x) => x !== reg).slice(0, 2);
+    const of = (x, artist, title, genre = '') => { const w = [x.artist, x.title, x.genre]; Object.assign(x, { artist, title, genre }); const r = A.genreOf(x.a, x); [x.artist, x.title, x.genre] = w; return r; };
+    const r = { noto: of(reg, 'Paky', 'Prova'), feat: of(reg, 'Nessuno Mai', 'Prova (feat. Sfera Ebbasta)'), titolo: of(reg, '', 'Baby Gang - Prova'), latino: of(rap, 'Bad Bunny', 'Prova'), ignoto: of(reg, 'Nessuno Mai', 'Prova'), file: of(reg, 'Paky', 'Prova', 'Reggaeton'), due: of(reg, 'Paky, Bad Bunny', 'Prova') };
+    const was = oth.map((x) => [x.artist, x.genre]); for (const x of oth) Object.assign(x, { artist: 'Nessuno Mai', genre: 'Trap' }); A._ag = null; r.libreria = of(reg, 'Nessuno Mai', 'Prova'); oth.forEach((x, i) => ([x.artist, x.genre] = was[i])); A._ag = null; return r;
+  });
+  ok(who.noto === 'rap' && who.feat === 'rap' && who.titolo === 'rap' && who.latino === 'reggaeton' && who.libreria === 'rap', 'chi lo canta decide prima del ritmo', who);
+  ok(who.ignoto === 'reggaeton' && who.file === 'reggaeton' && who.due === 'reggaeton', 'se non si sa chi è, o canta di tutti e due, resta il ritmo; il file vince sempre');
+  const old = await p.evaluate(() => { const T = __dj.Taste; return [T.feat({ diff: 0.1, genre: 'trap' }), T.feat({ diff: 0.1, genre: 'club', g: 'rap' }), T.feat({ diff: 0.1, genre: 'pop' })].map((x) => x.g); });
+  ok(old[0] === 'trap' && old[1] === 'rap' && old[2] === null, 'i primi cuori sulla trap contano come trap', old);
+
   const same = await p.evaluate(() => {
     const A = __dj.Automix, S = __dj.SetPath, t = __dj.lib.tracks, a = t.find((x) => /rap95/.test(x.name)), r = [];
     for (const x of t) if (x !== a) { a.genre = 'Rap'; const u = A.tempoFit(a, x, 'climb'); a.genre = 'Reggaeton'; r.push(u === A.tempoFit(a, x, 'climb')); }

@@ -146,17 +146,17 @@ const Remote = {
       // dur: se cade la rete il telefono porta avanti da solo l'animazione
       if (st.plan.now) { st.plan.go = this.goIn(O, p); st.plan.dur = +(p.L * O.a.beatLen / (p.rO || O.rate) || 0).toFixed(1); }
     } else if (Automix.on) { const m = $('#amState .am-msg'); st.msg = m ? m.textContent.slice(0, 140) : ''; }
-    st.vote = Votes.state();
+    st.whole = Automix.on && !!Automix.whole; st.vote = Votes.state();
     return st;
   },
   state() {
-    return { decks: [this.deck(decks.A), this.deck(decks.B)], am: this.amState(), q: Automix.queue.slice(0, 40).map(linkTrack), master: +(+$('#master').value).toFixed(3), lib: Usb.pool().length, name: Profile.get().name };
+    return { decks: [this.deck(decks.A), this.deck(decks.B)], am: this.amState(), q: Automix.queue.slice(0, 40).map(linkTrack), n: Automix.queue.length, master: +(+$('#master').value).toFixed(3), lib: Usb.pool().length, name: Profile.get().name };
   },
   push(force) {
     if (!this.C || !this.phones.length || !ctx) return;
     const s = this.state();
     // senza posizione: se cambia qualcosa d'altro manda subito, altrimenti ogni 3 s (il telefono fa scorrere il tempo da solo)
-    const sig = JSON.stringify([s.decks.map((d) => [d.t && d.t.id, d.play, d.air, d.rate, d.bpm]), s.am, s.q.map((t) => t.id), s.master]);
+    const sig = JSON.stringify([s.decks.map((d) => [d.t && d.t.id, d.play, d.air, d.rate, d.bpm]), s.am, s.q.map((t) => t.id), s.n, s.master]);
     const nowMs = Date.now();
     if (!force && sig === this.sig && nowMs - this.lastFull < 3000) return;
     this.sig = sig; this.lastFull = nowMs;
@@ -218,14 +218,14 @@ const Remote = {
           if (Automix.on) { if (Automix.trans) { ok = false; msg = 'Transizione già in corso'; } else if (!Automix.plan) { ok = false; msg = 'Sto ancora preparando il prossimo brano'; } else { Automix.mixNow(); msg = 'Switch in arrivo'; } }
           else { ok = false; msg = 'Accendi prima l\'Automix'; }
           break;
-        case 'play': { const d = decks[p.d]; if (!d || !d.track) { ok = false; msg = 'Deck vuoto'; break; } resumeAudio(); d.toggle(); msg = `Deck ${d.id}: ${d.playing && !Hold.on ? 'play' : 'pausa'}`; break; }
+        case 'play': { const d = decks[p.d]; if (!d || !d.track) { ok = false; msg = 'Deck vuoto'; break; } resumeAudio(); const mix = Automix.on && !Automix.trans && Automix.to === d && Automix.lead.playing; d.toggle(); msg = mix ? 'Switch in arrivo' : `Deck ${d.id}: ${d.playing && !Hold.on ? 'play' : 'pausa'}`; break; }
         case 'load': {
           const d = decks[p.d], t = tr(p.id);
           if (!d || !t) { ok = false; msg = 'Brano non trovato'; break; }
           if (Automix.swaps(d)) { ok = await d.load(t) !== false; msg = ok ? `Cambiato al volo su ${d.id}: ${t.title}` : 'Non caricato'; break; }
           if (this.audible(d) || (Automix.trans && (Automix.trans.O === d || Automix.trans.I === d))) { ok = false; msg = `Il deck ${d.id} è in onda`; break; }
           if (Automix.on && !Automix.oneShot && Automix.lead === d.other && Same.copy(t, d.other.track)) { ok = false; msg = 'Questa canzone è già in onda'; break; }
-          const r = await d.load(t, { force: true });
+          d.autoT = null; const r = await d.load(t, { force: true });
           if (r === false) { ok = false; msg = 'Non caricato'; break; }
           if (Automix.on && !Automix.trans && Automix.lead === d.other) await Automix.prepareNext(t);
           msg = `Caricato su ${d.id}: ${t.title}`; break;
@@ -234,12 +234,9 @@ const Remote = {
         case 'qadd': { const t = tr(p.id); if (!t) { ok = false; break; } ok = Automix.add(t) !== false; msg = ok ? 'In coda: ' + t.title : 'Questa canzone c\'è già'; break; }
         case 'qnext': {
           const t = tr(p.id); if (!t) { ok = false; break; }
-          if (Automix.on && !Automix.trans && Automix.lead && Same.copy(t, Automix.lead.track)) { ok = false; msg = 'Questa canzone è già in onda'; break; }
-          SetPath.own([t]); Automix.queue = Automix.queue.filter((x) => !Same.copy(x, t)); Automix.queue.unshift(t); Analyzer.bump(t); Automix.renderQueue();
-          // se l'Automix ha già preparato un altro brano sul deck libero, lo sostituisce (se non sta già mixando)
-          if (Automix.on && !Automix.trans && Automix.lead && !Jam.on && Automix.lead.other.track !== t && !Automix.lead.other.playing) { Automix.queue.shift(); await Automix.prepareNext(t); }
-          msg = 'Prossimo: ' + t.title; break;
+          const said = await Automix.next(t); ok = !!said; msg = said || 'Non riesco a metterlo in coda'; break;
         }
+        case 'whole': ok = Automix.setWhole(!!p.v); msg = !ok ? 'Accendi prima l\'Automix' : p.v ? 'Il brano finisce, poi parte lo switch' : 'Switch di nuovo automatico'; break;
         case 'qrm': { const i = Automix.queue.findIndex((x) => x.id === p.id); if (i >= 0) Automix.remove(i); break; }
         case 'qmove': {
           const i = Automix.queue.findIndex((x) => x.id === p.id); if (i < 0) { ok = false; break; }

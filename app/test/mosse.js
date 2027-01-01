@@ -30,7 +30,7 @@ const DIR = process.argv[2] || '/tmp/sim'; let bad = 0; const ok = (n, c, x) => 
   return p; };
 
   const go = (p, style, sa, sb, more = {}) => p.evaluate(async (style, sa, sb, more) => {
-    const { A, B } = __dj.decks, am = __dj.Automix, c = __dj.ctx, M = __dj.Moves; if (am.on) am.stop(); A.pause(); B.pause(); REC.A.length = REC.B.length = 0;
+    const { A, B } = __dj.decks, am = __dj.Automix, c = __dj.ctx, M = __dj.Moves; am.prepareNext = async () => {}; /* il brano dopo non deve caricarsi nella prova seguente */ if (am.on) am.stop(); A.pause(); B.pause(); REC.A.length = REC.B.length = 0;
     const wants = M.wants; M.wants = () => !!more.loop; await fake(A, 'house1', () => !!sa); await fake(B, 'house2', () => !!sb); M.wants = wants;
     if (more.fast) B.a = Object.assign({}, B.a, { bpm: A.a.bpm * more.fast, beatLen: A.a.beatLen / more.fast }); if (more.entry) B.track.entry = more.entry;
     if (more.low) { B.a.lowBeats = B.a.lowBeats.map(() => 255); for (let k = 0; k < more.low; k++) B.a.lowBeats[k] = 0; B.a._drop = more.drop; } if (more.names) { [A.track.title, A.track.artist] = more.names[0]; [B.track.title, B.track.artist] = more.names[1]; }

@@ -160,7 +160,7 @@ h2{flex:1;font-size:28px;font-stretch:78%;font-weight:800;line-height:1.05}
 .qi .ib{margin-right:-12px}
 .void{color:var(--dim);padding:10px 0;max-width:36ch}
 .vol{display:flex;align-items:center;gap:16px}
-.vol svg{width:26px;height:26px;color:var(--dim);flex:none}
+.vol.mv{margin-top:14px;padding:0 4px}.vol.mv span,.vol.mv b{flex:none;color:var(--dim);font-weight:600}.vol.mv b{min-width:30px;text-align:right;font-variant-numeric:tabular-nums}h2 small{margin-left:10px;font-size:16px;font-weight:600;color:var(--dim)}.pick[hidden]{display:none}
 input[type=range]{-webkit-appearance:none;appearance:none;flex:1;min-width:0;height:44px;margin:0;background:transparent;touch-action:pan-y}
 input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:8px;background:linear-gradient(90deg,#eef0f6 var(--f,50%),#2a2f3b var(--f,50%))}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;border-radius:50%;background:#fff;margin-top:-10px;box-shadow:0 2px 8px rgba(0,0,0,.5)}
@@ -435,7 +435,10 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
       Art.fill(q);
     }
     $('#qv').hidden = !!Q.length; put('#qv', am.full ? 'Vuota. L\'Automix sceglie da solo brani con BPM simile.' : 'Vuota. Aggiungi i brani che vuoi suonare dopo.');
-    const v = $('#vol'); if (Date.now() > (v._mine || 0)) { v.value = S.master; v.style.setProperty('--f', (S.master * 100) + '%'); }
+    const v = $('#vol'); if (Date.now() > (v._mine || 0)) { v.value = S.master; v.style.setProperty('--f', (S.master * 100) + '%'); put('#volN', Math.round(S.master * 100)); }
+    // "lascia finire": solo se il computer lo conosce e l'Automix è acceso. Vale per il brano in onda, poi si spegne da solo
+    const wh = $('#whSw'); $('#whR').hidden = am.whole === undefined || !am.on; if (Date.now() > (wh._mine || 0)) { wh.classList.toggle('on', !!am.whole); wh.setAttribute('aria-checked', am.whole ? 'true' : 'false'); }
+    put('#qn', S.n > Q.length ? `${S.n} brani` : Q.length || '');
     Vote.sync(am.vote);
     phase(); tick(); Art.pump();
   }
@@ -512,12 +515,14 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
     <div class="air none-air" id="noair"><h1>Niente in onda</h1><p>Accendi l'Automix oppure fai partire un deck.</p></div>
     <div class="nxt no" id="nxt"><i class="cov none" id="nxC"></i><div class="tx"><b class="cut" id="nxT"></b><span id="nxS"></span></div><span class="left" id="left"></span><p id="amMsg"></p></div>
     <div class="gow"><button class="go" id="now" data-hold="now"><i class="full"></i><i class="dark"></i><i class="fill"><b></b></i><i class="l"></i><i class="r"></i><span><strong id="nowT">Switch ora</strong><span class="sub" id="nowSub">Tieni premuto</span></span>${I.gear}</button><canvas class="smoke" id="smoke" aria-hidden="true"></canvas></div>
+    <div class="vol mv"><span>Master</span><input type="range" id="vol" min="0" max="1" step="0.01" aria-label="Volume master"><b id="volN"></b></div>
     <section><div class="hd"><h2>Automix</h2><button class="sw" id="amSw" role="switch" aria-label="Automix"></button></div>
       ${seg('full', 'Modalità', [['1', 'Completo'], ['0', 'Parziale']])}${seg('pace', 'Ritmo', [['auto', 'Auto'], ['fast', 'Veloce'], ['club', 'Club']])}
-      <label class="pick"><span>Tipo di switch</span><select id="swSel"></select>${I.down}</label></section>
+      <label class="pick"><span>Tipo di switch</span><select id="swSel"></select>${I.down}</label>
+      <div class="pick" id="whR" hidden><span>Lascia finire il brano</span><button class="sw" id="whSw" role="switch" aria-label="Lascia finire il brano in onda"></button></div></section>
     <section><h2>Deck</h2>${['A', 'B'].map((id) => `<div class="row dk" id="dk${id}" style="--c:var(--${id.toLowerCase()})"><i class="cov none" data-l="${id}"></i><div class="tx"><b class="cut"></b><div class="m"></div></div><button class="ib ld" data-ld="${id}" aria-label="Scegli il brano del deck ${id}">${I.load}</button><button class="ib play" data-hold="play" data-d="${id}"></button><div class="bar"><i></i></div></div>`).join('')}</section>
-    <section><div class="hd"><h2>Coda</h2><button class="ib" id="qAdd" aria-label="Aggiungi brani alla coda">${I.plus}</button></div><ul class="q" id="q"></ul><p class="void" id="qv" hidden></p></section>
-    <section><h2>Volume</h2><div class="vol">${I.vol}<input type="range" id="vol" min="0" max="1" step="0.01" aria-label="Volume master"></div></section></div>`;
+    <section><div class="hd"><h2>Coda<small id="qn"></small></h2><button class="ib" id="qAdd" aria-label="Aggiungi brani alla coda">${I.plus}</button></div><ul class="q" id="q"></ul><p class="void" id="qv" hidden></p></section>
+    </div>`;
     $('#retry').onclick = () => { bye = false; badAt = Date.now(); resume(); };
     $('#amSw').onclick = (e) => {
       const b = e.currentTarget, on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); b._mine = Date.now() + 2500; buzz(8);
@@ -530,7 +535,8 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
     }));
     $('#swSel').onchange = (e) => { cmd('sw', { v: e.target.value }); e.target.blur(); };
     // il cursore resta dov'è il dito: gli stati che arrivano intanto non lo spostano
-    let vt = null; $('#vol').oninput = (e) => { const el = e.target, v = +el.value; el._mine = Date.now() + 900; el.style.setProperty('--f', (v * 100) + '%'); clearTimeout(vt); vt = setTimeout(() => cmd('master', { v }), 60); };
+    let vt = null; $('#vol').oninput = (e) => { const el = e.target, v = +el.value; el._mine = Date.now() + 900; el.style.setProperty('--f', (v * 100) + '%'); put('#volN', Math.round(v * 100)); clearTimeout(vt); vt = setTimeout(() => cmd('master', { v }), 60); };
+    $('#whSw').onclick = (e) => { const b = e.currentTarget, v = !b.classList.contains('on'); b.classList.toggle('on', v); b.setAttribute('aria-checked', v); b._mine = Date.now() + 2500; buzz(8); cmd('whole', { v }, () => { b._mine = 0; render(); }); };
     $('#qAdd').onclick = () => openSheet('queue');
     app.querySelectorAll('[data-ld]').forEach((b) => b.onclick = () => openSheet(b.dataset.ld));
     $('#q').addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { buzz(8); cmd('qrm', { id: +b.dataset.rm }); } });
