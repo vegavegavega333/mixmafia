@@ -13,33 +13,51 @@ const Votes = {
   async save() { await this.ready; const L = []; for (const [a, m] of this.from) for (const [b, r] of m) L.push([a, b, r]); DB.put('meta', '__votes', L); },
   get(a, b) { const m = this.from.get(a); return m && m.get(b); },
   put(a, b, r) { this.rev++; let m = this.from.get(a); if (!m) this.from.set(a, m = new Map()); if (r) m.set(b, r); else { m.delete(b); if (!m.size) this.from.delete(a); } },
-  // r = { s: { tipo: 1 | -1 }, how: com'era lo switch col cuore, f: { tipo: situazione, vedi taste.js }, note: { tipo: testo }, at, u: account }. Tipo '' = set vecchi, quando non si segnava
-  // was = com'era il voto prima (vedi before): ripensandoci torna tutto quello, non solo il segno
-  cast(a, b, how, v, was) {
-    a = this.id(a); b = this.id(b); const st = (how && how.style) || '', r = this.get(a, b) || { s: {} }, f = Taste.feat(how), k = [a, b, st].join('\n');
-    if (v) { r.s[st] = v; if (f) (r.f = r.f || {})[st] = f; if (this.cut.has(k)) { (r.note = r.note || {})[st] = this.cut.get(k); this.cut.delete(k); } }
-    else { delete r.s[st]; if (r.f) delete r.f[st]; if (r.note && r.note[st]) { this.cut.set(k, r.note[st]); this.jot(r, st, ''); } }
-    if (v > 0) r.how = how || null; else if (r.how && r.how.style === st) r.how = null;
-    if (was) { r.how = was.how; if (v && was.f) (r.f = r.f || {})[st] = was.f; else if (v && r.f) delete r.f[st]; }
+  // r = { s: { tipo: 1 | -1 }, how: com'era lo switch col cuore, f: { tipo: situazione, vedi taste.js }, note: { tipo: testo }, log: tutti i voti, at, u: account }. Tipo '' = set vecchi, quando non si segnava
+  // log = tutti i voti dati a questo passaggio, uno per volta che è stato votato: { st: tipo, v, at, n: nota, h: due numeri dello switch }. s, how, f e note dicono com'è
+  // adesso: conta l'ultimo voto, quelli prima restano da leggere. q = la domanda a fine switch: ha un voto suo, che si aggiunge. Senza q si tocca dallo storico: spegnere toglie tutto
+  cast(a, b, how, v, q) {
+    a = this.id(a); b = this.id(b); const st = (how && how.style) || '', r = this.get(a, b) || { s: {} }, L = this.log(r), k = [a, b, st].join('\n'), was = q && (q.was = q.was || { v: r.s[st] || 0, how: r.how || null, f: r.f && r.f[st] });
+    if (q) { const e = q.e = q.e || this.entry(L, st, how), i = L.findIndex((x) => x.at === e.at && x.st === st); if (v) { e.v = v; if (i < 0) L.push(e); else L[i] = e; } else if (i >= 0) L.splice(i, 1); }
+    else if (v) { const old = this.cut.get(k); this.cut.delete(k); if (old && !r.s[st]) L.push(...old); const e = this.last(L, st); if (!e || e.v !== v) L.push(Object.assign(this.entry(L, st, how), { v })); }
+    else { this.cut.set(k, L.filter((x) => x.st === st)); r.log = L.filter((x) => x.st !== st); }
+    while (r.log.length > this.LOG) r.log.shift();
+    const back = was && !v, f = back ? was.f : Taste.feat(how); if (back) v = was.v; // ripensandoci torna tutto com'era prima della domanda
+    if (v) { r.s[st] = v; if (f) (r.f = r.f || {})[st] = f; } else { delete r.s[st]; if (r.f) delete r.f[st]; }
+    if (back) r.how = was.how; else if (v > 0) r.how = how || null; else if (r.how && r.how.style === st) r.how = null;
+    this.tell(r, st);
     r.at = Date.now(); r.u = VoteSync.tag() || undefined; const left = Object.keys(r.s).length > 0; this.put(a, b, left ? r : null); this.save(); if (!left) VoteSync.gone(a, b); VoteSync.soon(); SetMemory.render();
     // proprio la coppia che sta per suonare: si rifà il piano
     const O = Automix.lead, I = Automix.to; if (Automix.on && Automix.plan && O && I && O.track && I.track && this.id(O.track.key) === a && this.id(I.track.key) === b) Automix.replan(true);
   },
   of(a, b, st) { const r = this.get(this.id(a), this.id(b)); return (r && r.s[st || '']) || 0; },
-  before(a, b, st) { const r = this.get(this.id(a), this.id(b)) || { s: {} }; return { v: r.s[st || ''] || 0, how: r.how || null, f: r.f && r.f[st || ''] }; },
+  // ---------- tutti i voti di un passaggio ----------
+  LOG: 30,
+  log(r) { if (!Array.isArray(r.log)) r.log = Object.keys(r.s).map((st) => Object.assign({ st, v: r.s[st], at: r.at || 1 }, r.note && r.note[st] ? { n: r.note[st] } : null)); return r.log; }, // voti di prima: il primo della lista
+  entry(L, st, how) { const e = { st, v: 0, at: Math.max(Date.now(), ...L.map((x) => x.at + 1)) }, h = {}; for (const k of ['L', 'm', 'ent', 'diff']) if (how && Number.isFinite(how[k])) h[k] = +how[k].toFixed(3); if (Object.keys(h).length) e.h = h; return e; },
+  last(L, st, noted) { return L.filter((x) => x.st === st && (!noted || x.n)).pop(); },
+  tell(r, st) { const e = this.last(this.log(r), st, true); this.jot(r, st, e ? e.n : ''); }, // la nota che si vede nello storico: l'ultima scritta
+  // stesso passaggio votato su due computer o in un backup: r è il più recente e decide, ma i voti dell'altro si aggiungono alla lista
+  join(r, o) {
+    if (!o || !o.s || !r.s) return r; const L = this.log(r), ids = new Set(L.map((x) => x.st + x.at));
+    for (const x of this.log({ s: o.s, at: o.at, note: o.note, log: o.log })) if (x && x.st in r.s && Math.abs(x.v) === 1 && x.at > 0 && !ids.has(x.st + x.at)) L.push(x);
+    L.sort((x, y) => x.at - y.at); while (L.length > this.LOG) L.shift(); return r;
+  },
   // ---------- nota: cosa migliorare ----------
-  cut: new Map(), // note di voti appena tolti: rimettendo il voto tornano
+  cut: new Map(), // voti e note appena tolti dallo storico: rimettendo il voto tornano
   jot(r, st, t) { if (t) (r.note = r.note || {})[st] = t; else if (r.note) { delete r.note[st]; if (!Object.keys(r.note).length) delete r.note; } },
   noteOf(a, b, st) { const r = this.get(this.id(a), this.id(b)), t = r && r.note && r.note[st || '']; return typeof t === 'string' ? t : ''; },
-  // solo su un passaggio votato: la nota viaggia col suo voto. Non tocca il piano né lo stile
-  note(a, b, how, t) {
-    a = this.id(a); b = this.id(b); const st = (how && how.style) || '', r = this.get(a, b); if (!r || !r.s[st]) return false;
-    t = VoteUI.text(t); if (t === this.noteOf(a, b, st)) return true;
-    this.jot(r, st, t); r.at = Date.now(); r.u = VoteSync.tag() || undefined; this.save(); VoteSync.soon(); return true;
+  // solo su un passaggio votato: la nota viaggia col suo voto. Non tocca il piano né lo stile. Dalla domanda va su quel voto, dallo storico su quella che si vede
+  note(a, b, how, t, q) {
+    a = this.id(a); b = this.id(b); const st = (how && how.style) || '', r = this.get(a, b); if (!r || !r.s[st] || (q && !(q.e && q.v))) return false;
+    const L = this.log(r), e = q ? L.find((x) => x.st === st && x.at === q.e.at) : this.last(L, st, true) || this.last(L, st); if (!e) return false;
+    t = VoteUI.text(t); if (t === (e.n || '')) return true;
+    if (t) e.n = t; else delete e.n; if (q) q.e = e; this.tell(r, st); r.at = Date.now(); r.u = VoteSync.tag() || undefined; this.save(); VoteSync.soon(); return true;
   },
+  mine(c) { return (c.v && c.e && c.e.n) || ''; }, // quello scritto in questa domanda
   // nota alla domanda numero n, dal computer o dal telefono
   remark(n, t) {
-    const c = this.recent.find((x) => x.n === n); if (!c || typeof t !== 'string' || !this.note(c.a.key, c.b.key, c.how, t)) return false;
+    const c = this.recent.find((x) => x.n === n); if (!c || typeof t !== 'string' || !this.note(c.a.key, c.b.key, c.how, t, c)) return false;
     if (this.cur === c) { c.end = Math.max(c.end, Date.now() + this.AFTER); this.wait(); this.paint(c); }
     if (!$('#history').hidden) SetHistory.votes();
     return true;
@@ -68,7 +86,7 @@ const Votes = {
 
   // ---------- la domanda a fine switch ----------
   // si chiede com'era QUESTA volta: i tasti partono sempre spenti, anche se la coppia ha già un voto (che torna apposta, se è un cuore).
-  // Il voto di prima resta salvato: cambia solo se si tocca un tasto, e spegnendo quel tasto torna com'era. Per toglierlo c'è lo storico
+  // Ogni volta è un voto in più (e una nota in più): quelli di prima restano. Se non si tocca niente, o si spegne il tasto appena acceso, tutto resta com'era
   ask(sw) {
     const c = { n: ++this.n, a: sw.a, b: sw.b, how: sw.how, v: 0, end: Date.now() + this.SHOW };
     this.recent.push(c); if (this.recent.length > 5) this.recent.shift();
@@ -86,14 +104,14 @@ const Votes = {
   // voto alla domanda numero n, dal computer o dal telefono (anche se è appena sparita)
   answer(n, v) {
     const c = this.recent.find((x) => x.n === n); if (!c || ![1, 0, -1].includes(v)) return false;
-    c.v = v; c.typed = Date.now(); const w = c.was || (c.was = this.before(c.a.key, c.b.key, c.how.style)); this.cast(c.a.key, c.b.key, c.how, v || w.v, v ? null : w);
+    c.v = v; c.typed = Date.now(); this.cast(c.a.key, c.b.key, c.how, v, c);
     if (this.cur === c) { c.end = Date.now() + (v ? this.AFTER : 8000); this.wait(); this.paint(c); }
     if (!$('#history').hidden) SetHistory.votes();
     return true;
   },
   said(c) { return VoteUI.said(c.v, this.downs(c.a.key, c.b.key) > 1); },
   // per il telefono
-  state() { const c = this.cur; return c ? { n: c.n, a: c.a.title, b: c.b.title, ia: c.a.id, ib: c.b.id, o: c.o, v: c.v, t: this.said(c), nt: this.noteOf(c.a.key, c.b.key, c.how.style), ns: VoteSync.on ? 1 : 0 } : undefined; },
+  state() { const c = this.cur; return c ? { n: c.n, a: c.a.title, b: c.b.title, ia: c.a.id, ib: c.b.id, o: c.o, v: c.v, t: this.said(c), nt: this.mine(c), ns: VoteSync.on ? 1 : 0 } : undefined; },
 
   show(c) {
     const el = this.el = document.createElement('div'); el.className = 'am-vote'; el.style.setProperty('--va', `var(--${c.a.deck.toLowerCase()})`); el.style.setProperty('--vb', `var(--${c.b.deck.toLowerCase()})`); c.o = c.a.deck;
@@ -109,14 +127,14 @@ const Votes = {
   },
   paint(c) { if (!this.el) return; VoteUI.set(this.el.querySelector('.vt'), c.v, true); VoteUI.swap(this.el.querySelector('.av-t b'), this.said(c)); this.noted(c); },
   field(c) {
-    return VoteUI.field(this.noteOf(c.a.key, c.b.key, c.how.style), {
+    return VoteUI.field(this.mine(c), {
       shared: VoteSync.on, save: (t) => this.remark(c.n, t), type: () => { c.typed = Date.now(); },
-      done: () => { if (this.cur !== c) return; if (this.noteOf(c.a.key, c.b.key, c.how.style)) VoteUI.swap(this.el.querySelector('.av-t b'), VoteUI.thanks); c.typed = 0; c.end = Date.now() + this.DONE; this.wait(); },
+      done: () => { if (this.cur !== c) return; if (this.mine(c)) VoteUI.swap(this.el.querySelector('.av-t b'), VoteUI.thanks); c.typed = 0; c.end = Date.now() + this.DONE; this.wait(); },
     });
   },
   // il campo compare sotto i tasti dopo il voto e va via se il voto si toglie
   noted(c) {
-    const el = this.el, f = el.querySelector('.vn'); if (f && c.v) return f.set(this.noteOf(c.a.key, c.b.key, c.how.style)); if (!f === !c.v) return;
+    const el = this.el, f = el.querySelector('.vn'); if (f && c.v) return f.set(this.mine(c)); if (!f === !c.v) return;
     const y = el.nextElementSibling, at = () => (y ? y.offsetTop : 0), y0 = at(); if (f) f.remove(); else el.append(this.field(c));
     if (VoteUI.still || !el.offsetParent) return; const d = y0 - at(); // chi sta sotto scivola, non salta
     if (d) for (let x = y; x; x = x.nextElementSibling) if (x.offsetHeight) x.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 420, easing: VoteUI.OUT });
