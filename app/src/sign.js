@@ -9,13 +9,13 @@
 const Sign = {
   PER: 24, GAP: 35, ALONE: 12, me: false, run: null, tk: null, seen: new Set(), last: -1e9,
   // gesti che somigliano a uno switch
-  LEAN: { scratch: ['scratch'], roll: ['roll', 'looproll'], loop: ['looproll'], brake: ['brake', 'tapestop'], censor: ['backspin'], echo: ['echo'], 'fx:echo': ['echo'], 'fx:delay': ['echo'], 'fx:pingpong': ['echo'], 'fx:dub': ['echo'], 'fx:echoout': ['echo'], 'fx:reverb': ['reverb'], 'fx:hall': ['reverb'], 'fx:rise': ['reverb'], 'fx:wah': ['filter'], 'fx:revroll': ['backspin'], 'fx:break': ['looproll'] },
+  LEAN: { scratch: ['scratch', 'baby'], roll: ['roll', 'looproll'], loop: ['looproll'], brake: ['brake', 'tapestop'], censor: ['backspin', 'spinback', 'rewind'], echo: ['echo'], 'fx:echo': ['echo'], 'fx:delay': ['echo'], 'fx:pingpong': ['echo'], 'fx:dub': ['echo'], 'fx:echoout': ['echo'], 'fx:reverb': ['reverb'], 'fx:hall': ['reverb'], 'fx:rise': ['reverb'], 'fx:wah': ['filter'], 'fx:revroll': ['backspin'], 'fx:break': ['looproll'] },
   // sopra un passaggio: solo effetti che lasciano intatto il tempo
   OVER: ['echo', 'delay', 'pingpong', 'dub', 'reverb', 'hall', 'flanger', 'phaser', 'wah', 'gate', 'crush', 'noise'],
   // a brano da solo: quanti beat dura prima di un punto forte e quanti a fine frase. 0 = lì non si fa
   LEN: { roll: [4, 2], loop: [4, 4], censor: [2, 1], scratch: [2, 2], stem: [4, 0], echo: [4, 2], 'fx:echo': [4, 2], 'fx:delay': [4, 4], 'fx:pingpong': [4, 4], 'fx:dub': [4, 2], 'fx:echoout': [2, 0], 'fx:reverb': [8, 4], 'fx:hall': [8, 4], 'fx:rise': [16, 0], 'fx:flanger': [8, 8], 'fx:phaser': [8, 8], 'fx:wah': [8, 4], 'fx:gate': [4, 4], 'fx:crush': [4, 2], 'fx:revroll': [4, 2], 'fx:break': [4, 4], 'fx:noise': [8, 0] },
   // quanto è audace ogni switch
-  DARE: { slam: 1, silence: 1, scratch: 1, backspin: 1, brake: 0.8, tapestop: 0.8, roll: 0.5, looproll: 0.2, echo: -0.2, reverb: -0.3, bassswap: -0.3, breakdown: -0.5, xfilter: -0.6, eqblend: -0.6 },
+  DARE: { slam: 1, silence: 1, scratch: 1, backspin: 1, spinback: 1, longspin: 1, baby: 1, rewind: 1, brake: 0.8, tapestop: 0.8, roll: 0.5, looproll: 0.2, echo: -0.2, reverb: -0.3, bassswap: -0.3, breakdown: -0.5, xfilter: -0.6, eqblend: -0.6 },
   // chi usa le mani così, a BPM lontani fa davvero lo scratch, il disco indietro e lo stop: di norma lì resta solo un loop che sfuma
   FAR: ['scratch', 'backspin', 'brake', 'tapestop'], HANDS: ['scratch', 'brake', 'censor', 'roll', 'fx:revroll'],
 
@@ -55,7 +55,7 @@ const Sign = {
   pass(O, I, q) {
     const L = this.list; if (!L.length || Jam.on || O.remote || I.remote || !['random', 'auto'].includes(q.sel) || q.L < 8) return null;
     if (q.far && !q.cont && this.FAR.includes(q.style) && L.some((x) => this.HANDS.includes(x.id) && x.r[0] + x.r[1] + x.r[2] > 1)) return { hand: 1 };
-    if (['hook', 'weave', 'vocalswap', 'silence', 'brake', 'tapestop'].includes(q.style) || q.cont) return null;
+    if (['hook', 'weave', 'vocalswap', 'silence', 'brake', 'tapestop'].includes(q.style) || Vinyl.is(q.style) || q.cont) return null;
     const id = this.draw(L.filter((x) => (x.id === 'echo' || (x.id.startsWith('fx:') && this.OVER.includes(x.id.slice(3)))) && !(this.LEAN[x.id] || []).includes(q.style)), 0, q.genre, this.PER, 0.75); return id ? { fx: id === 'echo' ? id : id.slice(3) } : null;
   },
   // l'effetto va sul canale del vecchio ma a tempo col nuovo, che è al suo BPM e non si muove. Si chiude, coda compresa, prima del drop

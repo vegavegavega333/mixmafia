@@ -525,7 +525,7 @@ const Jam = (() => {
   const loaded = (d) => !d.playing && !!d.buffer && d !== Automix.lead && d.autoT !== d.track && !!Automix.spare(d);
   const both = () => linked() && am && am.on, jobs = () => core().jam.filter((x) => !x.played), own = (it) => it.j[0] === core().role[0];
   // lo switch tra due miei deck, con i suoi tempi: il socio ne vede luci e avanzamento sui deck C e D
-  function mixInfo() { const t = Automix.trans; if (!t || t.O.remote || t.I.remote) return null; if (!t.view) { const e = (x) => Math.round(core().epochOf(x)); t.view = { o: t.O.id, i: t.I.id, p: e(t.tPrep), s: e(t.tStart), e: e(t.tEnd), bd: +t.bd.toFixed(4), L: t.L, f: Lab.twin(t.style), k: t.kind }; } return t.view; }
+  function mixInfo() { const t = Automix.trans; if (!t || t.O.remote || t.I.remote) return null; if (!t.view) { const e = (x) => Math.round(core().epochOf(x)); t.view = { o: t.O.id, i: t.I.id, p: e(t.tPrep), s: e(t.tStart), e: e(t.tEnd), bd: +t.bd.toFixed(4), L: t.L, f: Vinyl.twin(t.style), k: t.kind }; } return t.view; }
   const amInfo = () => ({ on: Automix.on && !Automix.oneShot, lead: Automix.lead ? Automix.lead.id : null, tr: !!Automix.trans, ctl: opt.ctl, bk: [bank.A, bank.B], ld: ['A', 'B'].filter((id) => loaded(decks[id])).length, xf: +xfVal.toFixed(3), mx: linked() ? mixInfo() : null });
   let mix = null, mixK = '';
   function seeMix(m) {

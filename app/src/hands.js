@@ -78,24 +78,39 @@ const Cover = {
   }
 };
 
-// ---- lettore del piatto: legge un pezzo del brano avanti e indietro seguendo la mano ----
+// ---- lettore del piatto: legge un pezzo del brano avanti e indietro seguendo la mano, come la puntina sul vinile ----
+// La mano arriva a passi: un mouse 60-1000 volte al secondo e a pixel interi, una console ogni 2-4 ms, il socio in rete ogni 50. Seguire i passi
+// così come sono fa tremare la velocità, e il suono gratta "a scatti". Qui ogni passo si distende sul tempo che passa fra uno e l'altro (iv) e poi si liscia.
 const SCRATCH_SRC = `
+const SZ = 8, SR = 256, ST = new Float32Array(SZ * SR + 2);
+for (let i = 0; i <= SZ * SR; i++) { const x = i / SR; ST[i] = (x ? Math.sin(Math.PI * x) / (Math.PI * x) : 1) * (0.5 + 0.5 * Math.cos(Math.PI * i / (SZ * SR))); }
 class MMScratch extends AudioWorkletProcessor {
-  constructor() { super(); this.on = 0; this.p = 0; this.v = 0; this.T = 0; this.g = 1; this.w = null;
+  constructor() { super(); this.on = 0; this.p = 0; this.v = 0; this.T = 0; this.g = 1; this.w = null; this.w0 = 190 / sampleRate; this.k = new Float32Array(260);
     this.port.onmessage = (e) => { const m = e.data;
-      if (m.k === 'start') { this.w = m.win; this.f0 = Math.round(m.when * sampleRate); this.p = this.T = m.pos * sampleRate; this.v = m.rate; this.g = Math.min(1, Math.abs(m.rate) * 6); this.end = null; this.on = 1; }
+      if (m.k === 'start') {
+        this.w = m.win; this.f0 = Math.round(m.when * sampleRate); this.p = m.pos * sampleRate; this.v = m.rate; this.g = this.vol(m.rate); this.end = null; this.on = 1;
+        // la mano ferma il disco: la velocità scende a zero senza rimbalzare indietro
+        this.off = 2 * m.rate / this.w0; this.T = this.R = this.Q = this.p + this.off; this.dR = 0; this.nR = 0; this.iv = 0.008 * sampleRate; this.last = -1e9;
+      }
       else if (m.k === 'win') this.w = m.win;
-      else if (m.k === 'to') this.T = m.pos * sampleRate;
+      else if (m.k === 'to') {
+        const f = Math.max(currentFrame, this.f0), q = f - this.last; this.T = m.pos * sampleRate + this.off;
+        if (q > 0 || this.last < 0) { if (q < 0.09 * sampleRate) this.iv += (q - this.iv) * (q < this.iv ? 0.7 : 0.1); this.last = f; this.nR = Math.max(128, Math.round(this.iv * 1.1)); }
+        this.dR = (this.T - this.R) / Math.max(1, this.nR);
+      }
       else if (m.k === 'stop') this.on = 0;
       else if (m.k === 'rel' && this.on) {
-        const N = Math.round(0.07 * sampleRate), C = Math.round(0.04 * sampleRate), f = Math.max(currentFrame, this.f0);
+        // si lascia il disco: torna a girare in 70 ms. Se è stato lanciato ci mette di più, e si sente la corsa che si spegne
+        const N = Math.round((0.07 + Math.min(0.35, Math.max(0, Math.abs(this.v - m.rate) - 2.5) * 0.06)) * sampleRate), C = Math.round(0.04 * sampleRate), f = Math.max(currentFrame, this.f0);
         this.end = { v0: this.v, r: m.rate, n: 0, N, last: N + C, play: m.play, f };
         const q = this.p + N * this.v + (m.rate - this.v) * (N + 1) / 2 + C * m.rate;
         this.port.postMessage({ id: m.id, when: (f + N + C) / sampleRate, pos: q / sampleRate });
       } }; }
+  // più il disco va piano, più il suono è debole: sul vinile la puntina dà tanto segnale quanto corre
+  vol(v) { return Math.min(1, Math.abs(v) * 1.9) ** 0.8; }
   process(_, outs) {
     const o = outs[0]; if (!this.on || !this.w) return true;
-    const W = this.w, nc = W.ch.length, len = W.ch[0].length, w0 = 140 / sampleRate, E = this.end, X = Math.round(0.005 * sampleRate);
+    const W = this.w, nc = W.ch.length, len = W.ch[0].length, w0 = this.w0, E = this.end, X = Math.round(0.005 * sampleRate), K = this.k, no = Math.max(2, nc);
     for (let i = 0; i < o[0].length; i++) {
       const f = currentFrame + i; if (f < this.f0) continue;
       let tg;
@@ -105,17 +120,20 @@ class MMScratch extends AudioWorkletProcessor {
         if (E.n < E.N) this.v = E.v0 + (E.r - E.v0) * (E.n + 1) / E.N; else this.v = E.r;
         E.n++; tg = E.play ? 1 : 0;
       } else {
-        this.v += w0 * w0 * (this.T - this.p) - 2 * w0 * this.v;
+        if (this.nR > 0) { this.nR--; this.R += this.dR; if (!this.nR) this.R = this.T; }
+        this.Q += (this.R - this.Q) / (1 + this.iv * 0.7);
+        this.v += w0 * w0 * (this.Q - this.p) - 2 * w0 * this.v;
         if (this.v > 14) this.v = 14; else if (this.v < -14) this.v = -14;
-        tg = Math.min(1, Math.abs(this.v) * 6);
+        tg = this.vol(this.v);
       }
       this.g += (tg - this.g) * 0.004;
       // incrocio di 5 ms con la sorgente del deck, all'inizio e alla fine: niente click
       const xf = Math.min(1, (f - this.f0) / X) * (E && E.n > E.last ? 1 - (E.n - E.last) / X : 1);
-      const x = this.p - W.s0, k = Math.floor(x), t = x - k;
-      if (k >= 1 && k + 2 < len) for (let c = 0; c < Math.max(2, nc); c++) {
-        const b = W.ch[c < nc ? c : 0], a0 = b[k - 1], a1 = b[k], a2 = b[k + 1], a3 = b[k + 2];
-        o[c][i] = xf * this.g * (a1 + 0.5 * t * (a2 - a0 + t * (2 * a0 - 5 * a1 + 4 * a2 - a3 + t * (3 * (a1 - a2) + a3 - a0))));
+      // quando il disco corre gli alti salgono oltre quello che si può riprodurre e tornano giù come fischi: il filtro li toglie prima (taglio = 1/velocità)
+      const x = this.p - W.s0, a = Math.abs(this.v), c = a > 1.05 ? 1 / a : 1, H = SZ / c, j0 = Math.ceil(x - H), n = Math.min(259, Math.floor(x + H) - j0 + 1), G = xf * this.g;
+      if (j0 >= 0 && j0 + n < len && G > 1e-5) {
+        const u = c * SR; for (let j = 0; j < n; j++) { const q = Math.abs(x - j0 - j) * u, k = q | 0; K[j] = k < SZ * SR ? (ST[k] + (ST[k + 1] - ST[k]) * (q - k)) * c * G : 0; }
+        for (let ch = 0; ch < no; ch++) { const b = W.ch[ch < nc ? ch : 0]; let y = 0; for (let j = 0; j < n; j++) y += b[j0 + j] * K[j]; o[ch][i] = y; }
       }
       this.p += this.v;
     }
@@ -568,7 +586,8 @@ const Hands = {
     const D = h.disc, ang = (e) => { const r = D.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2; return Math.hypot(x, y) < 8 ? null : Math.atan2(y, x); };
     let last = null, id = null;
     D.addEventListener('pointerdown', (e) => { if (e.button || id != null) return; resumeAudio(); if (!this.scratchStart(d)) return; e.preventDefault(); id = e.pointerId; D.setPointerCapture(id); last = ang(e); });
-    D.addEventListener('pointermove', (e) => { if (e.pointerId !== id) return; const a = ang(e); if (a == null) { last = null; return; } if (last != null) { let k = a - last; if (k > Math.PI) k -= 2 * Math.PI; if (k < -Math.PI) k += 2 * Math.PI; if (k) this.scratchMove(d, k / (2 * Math.PI) * TURN); } last = a; });
+    // ogni passo appena arriva (anche 1000 al secondo), non uno per fotogramma: così la mano si sente liscia anche col PC occupato
+    const fast = 'onpointerrawupdate' in window; D.addEventListener(fast ? 'pointerrawupdate' : 'pointermove', (e) => { if (e.pointerId !== id) return; const a = ang(e); if (a == null) { last = null; return; } if (last != null) { let k = a - last; if (k > Math.PI) k -= 2 * Math.PI; if (k < -Math.PI) k += 2 * Math.PI; if (k) this.scratchMove(d, k / (2 * Math.PI) * TURN); } last = a; });
     const up = (e) => { if (e.pointerId !== id) return; id = null; last = null; this.scratchEnd(d); };
     D.addEventListener('pointerup', up); D.addEventListener('pointercancel', up); D.addEventListener('lostpointercapture', up);
     // tasti tenuti premuti
