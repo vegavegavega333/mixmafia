@@ -309,7 +309,7 @@ const Midi = {
       case 'automix': Automix.toggle(); break;
       case 'mixnow': Automix.mixNow(); break;
       case 'whole': if (Automix.setWhole(!Automix.whole)) toast(Automix.whole ? 'Questo brano finisce, poi parte lo switch' : 'Switch di nuovo automatico'); break;
-      case 'fxswitch': Automix.fxSwitch(Automix.fxChoice); break;
+      case 'fxswitch': Automix.fxSwitch(Automix.pick && Automix.pick.id); break;
       case 'skipf': this.loadNext(d); break;
       case 'bank': Jam.sel(!Jam.bank); break;
       case 'mate': if (Jam.on) Jam.flip(P); else toast('Controllo back to back: in jam questo tasto passa ai dischi del socio, e di nuovo ai tuoi'); break;

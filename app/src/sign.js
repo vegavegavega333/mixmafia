@@ -95,12 +95,12 @@ const Sign = {
     if (s) { f.amt = s.amt; f.beat = s.beat; } if (id === 'gate') { f.song = null; f.beat = 0.5; }
     const u = (f.cur = f.build(id)); if (u.poll) f.tm = setInterval(() => (f.on ? u.poll() : clearInterval(f.tm)), 40); f.lock(); f.apply(); return f;
   },
-  // due beat di scratch da disco, due colpi a beat: il brano intanto va avanti in silenzio, quindi resta a tempo
+  // due beat di scratch, due colpi a beat: il brano intanto va avanti in silenzio, quindi resta a tempo
   scratch(r, bl) {
     const d = r.d, g = d.ch.gate.gain, t0 = r.at + 0.12, P = d.posOfBeat(r.k1 - 2), was = Automix.bits; if (P < 0) return; const n = 4, dur = bl / 2; Automix.bits = r.bits = [];
     try { this.cuts(d.ch, d.buffer, P, t0, dur, n); } finally { Automix.bits = was; } g.setValueAtTime(1, t0 - 0.004); g.linearRampToValueAtTime(0, t0 + 0.002); g.setValueAtTime(0, r.end - 0.004); g.linearRampToValueAtTime(1, r.end + 0.002); r.n = n;
   },
-  cuts(co, buf, P, t0, dur, n, vol = 1) { Vinyl.strokes(co, buf, P, t0, dur, n, vol); }, // disco vero, non il brano: con la voce sopra faceva paura (Vega)
+  cuts(co, buf, P, t0, dur, n, vol = 1) { Vinyl.strokes(co, buf, P, t0, dur, n, vol); }, // la mano sul brano, col motore del piatto (Vega, 2/1/2027)
   quiet(r) { const now = ctx.currentTime, g = r.d.ch.gate.gain; if (now >= r.end) return; g.cancelScheduledValues(now); g.setTargetAtTime(1, now, 0.004); for (const { s, g: v } of r.bits || []) { try { v.gain.cancelScheduledValues(now); v.gain.setTargetAtTime(0, now, 0.004); s.stop(now + 0.03); } catch (e) { } } },
   // A BPM lontani, l'ultimo pezzo del passaggio fatto con le mani sul loop del vecchio: scratch, disco tirato indietro o fermato. from: beat in cui comincia
   FROM(p) { return p.L - (p.style === 'scratch' || p.style === 'tapestop' ? 4 : 2); },

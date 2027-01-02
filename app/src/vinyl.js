@@ -2,6 +2,7 @@
 // Dischi e gesti nostri, calcolati qui: nessun suono registrato da altri. Un disco (cassa, break, basso, fiati) viene letto dalla puntina alla velocità
 // della mano, e il fader taglia. Velocità e tempi vengono dalle misure sul video mandato da Vega (2/1/2027). I primi quattro li ha approvati lui; Release,
 // Drag e Transformer, bocciati la prima volta, sono stati rifatti quella notte: il disco era rumore, nel video sono tante note vicine che scivolano.
+// Dal 2/1/2027 Transformer e Baby non usano più un disco nostro: la mano scratcha il brano che esce (RIDE). Il disco nostro resta di riserva.
 // Per toglierne uno: la sua riga in ALL, in FX (app.js) e nei gruppi POOLS.
 const Vinyl = {
   // id, nome, beat di mano, volte
@@ -115,6 +116,49 @@ const Vinyl = {
     let m = 1e-6; for (const x of o) m = Math.max(m, Math.abs(x)); for (let i = 0; i < n; i++) o[i] *= 0.85 / m; return o;
   },
 
+  // ---- la mano sul brano vero (Vega, 2/1/2027: "come se scratchassi tu il brano che sta andando"). Qui il disco non è nostro: è il brano che esce, nel punto
+  // in cui la puntina si trova, letto dallo stesso motore del piatto a mano (MMScratch in hands.js). hand = dove sta la mano: [beat, punto], in beat di brano
+  // dal punto di presa; fader = [da, a] in beat, quando è aperto. Senza fader resta aperto
+  RIDE: {
+    // spinta e tirata larghe col fader che apre e chiude a quarti, poi a terzine; mezze spinte, quattro colpi stretti, e una lasciata aperta fino al drop
+    transformer: {
+      hand: [[0, 0], [1, 1], [2, 0], [3, 1.1], [4, 0], [4.5, 0.7], [5, 0], [5.5, 0.7], [6, 0], [6.25, 0.32], [6.5, 0], [6.75, 0.32], [7, 0], [8, 1.05]],
+      fader: [...[0, 1, 2, 3, 4, 5, 6, 7].map((k) => [k / 4, k / 4 + 0.15]), ...[0, 1, 2, 3, 4, 5].map((k) => [2 + k / 3, 2 + k / 3 + 0.2]), ...[0, 1, 2, 3, 4, 5, 6, 7].map((k) => [4 + k / 4, 4 + k / 4 + 0.15]), [6, 7], [7, 7.97]]
+    },
+    // solo la mano, niente fader: due giri larghi e due stretti
+    baby: { hand: [[0, 0], [0.5, 0.62], [1, 0], [1.25, 0.34], [1.5, 0], [1.75, 0.34], [2, 0]], fader: [[0, 1.985]] }
+  },
+  // punto della mano al beat b: fra una svolta e l'altra accelera, corre e frena, come un polso
+  at(H, b) { let i = 1; while (i < H.length - 1 && b >= H[i][0]) i++; const [a, p] = H[i - 1], [z, q] = H[i], x = Math.min(1, Math.max(0, (b - a) / (z - a))), r = 0.28, k = 1 / (1 - r); return p + (q - p) * (x < r ? k * x * x / (2 * r) : x > 1 - r ? 1 - k * (1 - x) ** 2 / (2 * r) : k * (x - r / 2)); },
+  // n avanti e indietro uguali, uno a beat di mano
+  back(n) { const hand = [[0, 0]]; for (let i = 0; i < n; i++) hand.push([i + 0.5, 0.7], [i + 1, 0]); return { hand, fader: [[0, n - 0.03]] }; },
+  // rig = il motore del piatto (vedi worker). G = gesto, len = quanti beat di mano, u = quanto dura un beat. ch = pezzo del brano, pos = punto di presa dentro al pezzo (s), rate = quanto correva il brano. Due canali
+  ride(rig, G, len, sr, u, ch, pos, rate) {
+    const n = Math.round(len * u * sr), out = [new Float32Array(n), new Float32Array(n)], F = 1 / (0.0012 * sr), m = rig.make(sr), LAG = 0.014, send = (d) => m.port.onmessage({ data: d });
+    rig.frame(0); send({ k: 'start', when: 0, pos, rate, win: { s0: 0, ch } }); let g = 1, k = 0;
+    for (let f = 0; f < n; f += 128) {
+      rig.frame(f); send({ k: 'to', pos: pos + this.at(G.hand, (f / sr + LAG) / u) * u * rate }); const o = [new Float32Array(128), new Float32Array(128)]; m.process(null, [o]);
+      for (let i = 0; i < 128 && f + i < n; i++) { const b = (f + i) / sr / u; while (k < G.fader.length - 1 && b >= G.fader[k + 1][0]) k++; g += ((b >= G.fader[k][0] && b < G.fader[k][1] ? 1 : 0) - g) * F; out[0][f + i] = o[0][i] * g; out[1][f + i] = o[1][i] * g; }
+    }
+    return out;
+  },
+  // dove la mano prende il brano: il beat sotto la puntina; se lì c'è quasi silenzio, il più pieno dei quattro prima
+  grab(B, pos, beat) {
+    const sr = B.sampleRate, d = B.getChannelData(0), E = (q) => { const a = Math.max(0, Math.floor(q * sr)), z = Math.min(d.length, Math.floor((q + beat) * sr)); let e = 0, n = 0; for (let i = a; i < z; i += 4) { e += d[i] * d[i]; n++; } return n ? Math.sqrt(e / n) : 0; };
+    const c = [0, 1, 2, 3, 4].map((k) => pos - k * beat).filter((q) => q >= 0).map((q) => [q, E(q)]), top = Math.max(...c.map((x) => x[1])); return c.length ? (c[0][1] >= 0.5 * top ? c[0] : c.find((x) => x[1] === top))[0] : Math.max(0, pos);
+  },
+  // il gesto sul brano si conta nel processo a parte. Se il processo non parte si suona il disco nostro
+  song(B, pos, G, len, u, rate = 1) {
+    const w = this.worker(); if (!w) return Promise.resolve(null);
+    const sr = B.sampleRate, s0 = Math.max(0, Math.floor((pos - 1.5) * sr)), s1 = Math.min(B.length, Math.ceil((pos + 3) * sr)), ch = [0, 1].map((c) => B.getChannelData(Math.min(c, B.numberOfChannels - 1)).slice(s0, s1));
+    return new Promise((ok) => { const n = ++this._n; this._on.set(n, ok); w.postMessage({ n, ride: [G, len, sr, u, ch, pos - s0 / sr, rate] }, ch.map((x) => x.buffer)); });
+  },
+  // forza di un suono dove non tace, e il suo picco
+  force(r) { let e = 0, n = 0, pk = 1e-6; for (const c of r) for (const v of c) { const a = Math.abs(v); if (a > 0.02) { e += v * v; n++; } if (a > pk) pk = a; } return { rms: Math.sqrt(e / (n || 1)) || 1e-9, pk }; },
+  // il brano sotto la mano tiene il suo volume, alzato o abbassato di poco per stare vicino a com'era prima (lv)
+  level(r, lv, k = 1) { const f = this.force(r); return Math.min(clamp(1.1 * lv / f.rms, 0.45 * k, 1.5 * k), 1 / f.pk); },
+  buf(c, r, sr) { const b = c.createBuffer(2, r[0].length, sr); b.copyToChannel(r[0], 0); b.copyToChannel(r[1] || r[0], 1); return b; },
+
   // ---------- dentro l'Automix ----------
   is(id) { return this.ALL.some((q) => q[0] === id); },
   // col socio suona il backspin: una versione più vecchia dell'app questi non li conosce e scarterebbe tutto il passaggio
@@ -128,8 +172,11 @@ const Vinyl = {
   worker() {
     if (this._w !== null) return this._w;
     try {
-      const src = Object.entries(this).filter(([k]) => !/^(_c|_w|_n|_on|_s|recs|TAB)$/.test(k)).map(([k, v]) => (typeof v === 'function' ? v.toString() : `${k}: ${JSON.stringify(v)}`)).join(',\n');
-      const url = URL.createObjectURL(new Blob([`const V = { recs: {}, TAB: null, ${src} }; onmessage = (e) => { const r = V.make(...e.data.a); postMessage({ n: e.data.n, r }, [r.buffer]); };`], { type: 'text/javascript' })), w = new Worker(url);
+      const src = Object.entries(this).filter(([k]) => !/^(_c|_w|_n|_on|recs|TAB|last)$/.test(k)).map(([k, v]) => (typeof v === 'function' ? v.toString() : `${k}: ${JSON.stringify(v)}`)).join(',\n');
+      const url = URL.createObjectURL(new Blob([`let sampleRate = 44100, currentFrame = 0; const PR = {}; class AudioWorkletProcessor { constructor() { this.port = { postMessage() { } }; } } const registerProcessor = (k, c) => { PR[k] = c; };
+${SCRATCH_SRC}
+const V = { recs: {}, TAB: null, ${src} }, rig = { make(sr) { sampleRate = sr; return new PR['mm-scratch'](); }, frame(f) { currentFrame = f; } };
+onmessage = (e) => { if (e.data.ride) { const r = V.ride(rig, ...e.data.ride); return postMessage({ n: e.data.n, r }, r.map((x) => x.buffer)); } const r = V.make(...e.data.a); postMessage({ n: e.data.n, r }, [r.buffer]); };`], { type: 'text/javascript' })), w = new Worker(url);
       const all = (r) => { for (const [n, f] of this._on) { this._on.delete(n); f(r); } };
       w.onmessage = (e) => { const f = this._on.get(e.data.n); this._on.delete(e.data.n); if (f) f(e.data.r); }; w.onerror = (e) => { e.preventDefault(); this._w = false; URL.revokeObjectURL(url); all(null); }; this._w = w;
     } catch (e) { this._w = false; }
@@ -140,27 +187,26 @@ const Vinyl = {
     const w = this.worker(); p = (w ? new Promise((ok) => { const n = ++this._n; this._on.set(n, ok); w.postMessage({ n, a }); }) : Promise.resolve(null)).then((r) => r || this.make(...a));
     this._c.set(k, p); if (this._c.size > 8) this._c.delete(this._c.keys().next().value); return p;
   },
-  // un solo avanti e indietro della mano sulla cassa, lungo sec secondi: lo usano lo Scratch di serie, quello di Effect Lab e quello della Soul
-  _s: {},
-  stroke(sec, sr) { const k = sec.toFixed(4) + '|' + sr; if (!this._s[k]) { if (Object.keys(this._s).length > 12) this._s = {}; const s = this.make('baby', sr, sec * 2, 0).slice(0, Math.round(sec * sr)); let e = 0, n = 0; for (const v of s) if (Math.abs(v) > 0.02) { e += v * v; n++; } this._s[k] = { s, rms: Math.sqrt(e / (n || 1)) }; } return this._s[k]; },
-  // n colpi di fila dal tempo t, forti quanto il brano nei due secondi prima di pos
+  // n avanti e indietro della mano, lunghi sec secondi, sul brano nel punto pos: lo Scratch di serie, quello di Effect Lab e quello della Soul
   strokes(co, buf, pos, t, sec, n, vol = 1) {
-    const sr = buf.sampleRate, q = this.stroke(sec, sr), d = buf.getChannelData(0), z = Math.min(d.length, Math.floor(pos * sr)), a = Math.max(0, z - 2 * sr); let e = 0, m = 0; for (let i = a; i < z; i += 3) { e += d[i] * d[i]; m++; }
-    const v = clamp(vol * Math.sqrt(e / (m || 1)) / q.rms, 0.15, 1.1), b = ctx.createBuffer(2, q.s.length, sr); b.copyToChannel(q.s, 0); b.copyToChannel(q.s, 1);
-    const k = co.input.gain.value;
-    for (let i = 0; i < n; i++) { const s = ctx.createBufferSource(), g = ctx.createGain(), w = t + i * sec; g.gain.value = v * k; s.buffer = b; s.connect(g); g.connect(co.fxIn); s.start(w); s.stop(w + sec); s.onended = () => g.disconnect(); if (Automix.bits) Automix.bits.push({ s, g }); } // dopo i filtri del deck, come gli altri
+    if (n < 1) return; const sr = buf.sampleRate, d = buf.getChannelData(0), z = Math.min(d.length, Math.floor(pos * sr)), a = Math.max(0, z - 2 * sr), g = ctx.createGain(); let e = 0, m = 0; for (let i = a; i < z; i += 3) { e += d[i] * d[i]; m++; }
+    g.connect(co.fxIn); if (Automix.bits) Automix.bits.push({ s: null, g }); // dopo i filtri del deck, come gli altri; annullando si chiude g
+    return this.song(buf, this.grab(buf, pos, sec * n), this.back(n), n, sec).then((q) => {
+      const r = q || [this.make('baby', sr, sec * 2, 0).slice(0, Math.round(sec * sr))], v = this.level(r, vol * Math.sqrt(e / (m || 1)), co.input.gain.value), b = this.buf(ctx, r, sr); this.last = { id: 'strokes', song: !!q, vol: v };
+      for (let i = 0; i < (q ? 1 : n); i++) { const s = ctx.createBufferSource(), h = ctx.createGain(), w = t + i * sec, late = Math.max(0, ctx.currentTime + 0.005 - w); if (late > b.duration - 0.03) continue; h.gain.value = v; if (late) { h.gain.setValueAtTime(0, w + late); h.gain.linearRampToValueAtTime(v, w + late + 0.003); } s.buffer = b; s.connect(h); h.connect(g); s.start(w + late, late); if (i === (q ? 0 : n - 1)) s.onended = () => g.disconnect(); }
+    });
   },
   // appena si sa che tocca a uno scratch, il suo suono si prepara: allo switch è già pronto
-  warm(p, I) { if (p && this.is(p.style) && I.a) this.render(p.style, this.span(p.style, p.L, I.a.beatLen).hand, this.tune(I)); return p; },
+  warm(p, I) { if (p) this.worker(); if (p && this.is(p.style) && !this.RIDE[p.style] && I.a) this.render(p.style, this.span(p.style, p.L, I.a.beatLen / (p.rI || 1)).hand, this.tune(I)); return p; },
   // il vecchio suona pieno, coi suoi bassi, fino al primo colpo di mano; lì il fader lo chiude e resta il disco, da solo, sopra il nuovo. Sul drop è già finito.
   // Il disco entra dopo i filtri del deck: niente eco, niente fasce divise, niente bassi tolti. È così che non suona sporco
   exit(x, id) {
     const { O, I, p, tB, L, u, co, lin } = x; if (O.remote || !O.buffer) return; const S = this.span(id, L, u), k0 = L - S.k, t0 = tB(k0), g = ctx.createGain();
     if (!p.far) lin(co.gate.gain, 1, t0 - 0.006, 0, t0 + 0.001);
     g.gain.value = 1; g.connect(co.fxIn); Automix.bits.push({ s: null, g }); // annullando lo switch si chiude g: il suono può arrivare anche dopo
-    const lv = Automix.heard(O, p.m - 16, p.m, false, true) * co.input.gain.value;
-    x.vinyl = this.render(id, S.hand, this.tune(I)).then((r) => {
-      let e = 0, n = 0; for (const v of r) if (Math.abs(v) > 0.02) { e += v * v; n++; } const vol = clamp((this.LOUD[id] || 1) * lv / (Math.sqrt(e / (n || 1)) || 1), 0.15, 1.05), b = ctx.createBuffer(2, r.length, ctx.sampleRate); b.copyToChannel(r, 0); b.copyToChannel(r, 1);
+    const lv = Automix.heard(O, p.m - 16, p.m, false, true) * co.input.gain.value, old = () => this.render(id, S.hand, this.tune(I)), G = this.RIDE[id], bl = O.a.beatLen, len = this.ALL.find((q) => q[0] === id)[2];
+    x.vinyl = (G ? this.song(O.buffer, this.grab(O.buffer, O.posOfBeat(Math.round(p.far ? p.m - 4 : O.beatOf(O.posAt(t0)))), bl), G, len, S.hand, O.rate) : old()).then(async (q) => {
+      const song = !!(G && q), r = song ? q : [q || await old()], f = this.force(r), vol = song ? this.level(r, lv, co.input.gain.value) : clamp((this.LOUD[id] || 1) * lv / f.rms, 0.15, 1.05), b = this.buf(ctx, r, song ? O.buffer.sampleRate : ctx.sampleRate); this.last = { id, song, vol };
       for (let i = 0; i < S.n; i++) {
         const t = tB(k0 + i * S.b), s = ctx.createBufferSource(), v = ctx.createGain(), late = Math.max(0, ctx.currentTime + 0.01 - t); if (late > b.duration - S.off - 0.05) continue;
         v.gain.value = vol; s.buffer = b; s.connect(v); v.connect(g); s.start(t + late, S.off + late); if (S.off) { v.gain.setValueAtTime(0, t + late); v.gain.linearRampToValueAtTime(vol, t + late + 0.003); } if (i === S.n - 1) s.onended = () => g.disconnect();
@@ -168,6 +214,6 @@ const Vinyl = {
     });
   },
   // questi stanno tutti dove l'orecchio sente di più: a pari energia sembrerebbero molto più forti dei brani
-  LOUD: { release: 0.6, drag: 0.5, transformer: 0.6 }
+  LOUD: { release: 0.6, drag: 0.5, transformer: 0.6 } // il Transformer solo se il brano vero non si può usare
 };
 if (typeof module !== 'undefined') module.exports = Vinyl;

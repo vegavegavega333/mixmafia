@@ -119,7 +119,7 @@ const Soul = {
     if (this.timer || !this.vis.size || this.still || document.hidden) return; let fast = 0, any = false; for (const el of this.vis) { const d = this.data.get(el); if (!d || (d.dead && !d.wave)) continue; any = true; if (!d.calm || d.hot || d.wave) fast = 42; } if (!any) return;
     this.timer = setTimeout(() => {
       this.timer = 0; const now = performance.now(); let n = 0, r = -1; try { r = this.pulse(now); } catch (e) { }
-      for (const el of this.vis) { if (!el.isConnected) { this.vis.delete(el); this.io.unobserve(el); continue; } const d = this.data.get(el); if (d.hot && now - d.hot > 1300) d.hot = 0; if ((d.dead && !d.wave) || now + 8 < d.next || n++ >= this.MAX) continue; d.next = now + (d.calm && !d.hot && !d.wave ? (this.live ? 70 : 110) : 40); this.paint(el, now, r); }
+      for (const el of DjSoul.full ? [] : this.vis) { if (!el.isConnected) { this.vis.delete(el); this.io.unobserve(el); continue; } const d = this.data.get(el); if (d.hot && now - d.hot > 1300) d.hot = 0; if ((d.dead && !d.wave) || now + 8 < d.next || n++ >= this.MAX) continue; d.next = now + (d.calm && !d.hot && !d.wave ? (this.live ? 70 : 110) : 40); this.paint(el, now, r); }
       this.run();
     }, fast || (this.live ? 70 : 110));
   },

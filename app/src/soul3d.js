@@ -153,6 +153,7 @@ n*=smoothstep(.04,.3,d/q.x)*mix(1.,.38,clamp((d-q.x)/1.7,0.,1.))*l*(1.+s.z*.4*L)
       while (FIRE.length && now - FIRE[0].t > 2600) FIRE.shift(); if (still || W.wv || W.k < 1) return; const on = W.focus >= 9 ? 6 + Soul.NODE.findIndex((x) => Math.abs(10 + x - W.focus) < 0.01) : W.focus >= 0 ? W.focus : -1, b = Soul.live && W.beat > 0.7 && !hit, up = W.wake > 0.5; hit = W.beat > 0.35;
       if (echo && now > echo) { echo = 0; W.fire(Math.random() < 0.3 ? 6 + ((Math.random() * 6) | 0) : pick(), now); }
       if (on !== W.was) { W.was = on; if (on >= 0) { W.fire(on, now); due = now + 2600; echo = 0; } }
+      if (W.hush && on < 0 && now > due) { echo = 0; due = now + 4000; } // c'è già la sinapsi dei brani in onda: il cervello sotto resta fermo
       if (now > due && (!Soul.live || !up || b)) { W.fire(on < 0 ? pick() : on, now); due = now + (up ? 2600 : 8000 + Math.random() * 5000); if (on < 0 && up) echo = now + 700; }
     };
     // la mano: i filamenti vicini al puntatore si accendono e si piegano verso di lui. near(null) = se n'è andato
@@ -186,12 +187,12 @@ n*=smoothstep(.04,.3,d/q.x)*mix(1.,.38,clamp((d-q.x)/1.7,0.,1.))*l*(1.+s.z*.4*L)
     // poi si riaddormenta dov'è, senza tornare indietro. Nel sonno ogni tanto un pensiero, e basta. Girando al massimo 60 disegni al secondo, per il resto 30
     const frame = (now) => {
       raf = 0; if (!W.alive) return; busy = true; const dt = Math.min(50, now - (last || now)); last = now; wave(now); const off = still || (!W.k && !W.wv);
-      if (W.wv) { W.wake = 1; woke = now; } else if (off) W.wake = 0; else { const up = now - woke < 1600 || W.hold; W.wake += ((up ? 1 : 0) - W.wake) * (1 - Math.exp(-dt / (up ? 260 : 700))); if (W.wake < 0.004) W.wake = 0; } W.T += dt / 1000 * P.slow * (W.wv ? 1 : 0.6) * W.wake; think(now);
+      if (W.wv) { W.wake = 1; woke = now; } else if (off) W.wake = 0; else { const up = now - woke < 1600 || W.hold; W.wake += ((up ? 1 : 0) - W.wake) * (1 - Math.exp(-dt / (up ? 260 : 700))); if (W.wake < 0.02 && !up) W.wake = 0; } W.T += dt / 1000 * P.slow * (W.wv ? 1 : 0.6) * W.wake; think(now);
       // da un punto all'altro la luce passa morbida: fade = [da dove, verso dove, quanto manca all'arrivo 0…1]
       if (W.focus !== fade[1]) { fade = [fade[2] < 0.5 && W.focus !== fade[0] ? fade[0] : fade[1], W.focus, W.focus === fade[0] ? 1 - fade[2] : 0]; woke = now; } let soft = fade[2] < 1 || SWAP.size > 0; fade[2] = still ? 1 : Math.min(1, fade[2] + dt / 200); if (!W.hold && (spin[0] || spin[1])) { to.yaw += spin[0] * dt; to.pitch += spin[1] * dt; const f = Math.exp(-dt / 260); spin = spin.map((x) => (Math.abs(x * f) < 2e-5 ? 0 : x * f)); limit(); }
       const e = still ? 1 : 1 - Math.exp(-dt / 48); let mv = 0; for (const n of ['yaw', 'pitch', 'D']) { const d = (to[n] - cam[n]) * e; cam[n] += d; mv += Math.abs(d); } for (let i = 0; i < 3; i++) { const d = (to.t[i] - cam.t[i]) * e; cam.t[i] += d; mv += Math.abs(d); } W.moving = mv > 1e-4 || !!spin[0];
       if (!still) { const q = 1 - Math.exp(-dt / 90), g = goal ? 1 : 0; let go = false; if (goal) { go = Math.abs(goal[0] - reach[0]) + Math.abs(goal[1] - reach[1]) > 0.5; reach[0] += (goal[0] - reach[0]) * q; reach[1] += (goal[1] - reach[1]) * q; } go = go || Math.abs(g - reach[2]) > 0.004; reach[2] = go ? reach[2] + (g - reach[2]) * q : g; soft = soft || (go && !off); }
-      const fast = W.moving || soft || !!W.wv, live = fast || W.wake > 0 || FIRE.length > 0;
+      const fast = W.moving || (soft && !Soul.live) || !!W.wv, live = fast || soft || W.wake > 0 || FIRE.length > 0;
       if (fast ? now - prev > 12 : live ? now - prev > (gl ? 30 : 90) : !W.calm) { prev = now; if (!still) try { const b = Soul.pulse(now); W.beat = Soul.live ? (1 - b) ** 3 : 0; } catch (x) { W.beat = 0; } paint(now); W.paints++; if (each) each(W); W.calm = !live; }
       // busy: chi chiama go() da dentro al giro non ne deve prenotare un secondo, sennò i giri si sommano senza fine
       busy = false; if (!W.alive) return; if (live || !W.calm) raf = requestAnimationFrame(frame); else { last = 0; if (!off) raf = -setTimeout(() => { raf = W.alive ? requestAnimationFrame(frame) : 0; }, 300); }
