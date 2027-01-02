@@ -95,19 +95,19 @@ const Sign = {
     if (s) { f.amt = s.amt; f.beat = s.beat; } if (id === 'gate') { f.song = null; f.beat = 0.5; }
     const u = (f.cur = f.build(id)); if (u.poll) f.tm = setInterval(() => (f.on ? u.poll() : clearInterval(f.tm)), 40); f.lock(); f.apply(); return f;
   },
-  // due beat di scratch sull'ultimo mezzo beat sentito: il brano intanto va avanti in silenzio, quindi resta a tempo
+  // due beat di scratch da disco, due colpi a beat: il brano intanto va avanti in silenzio, quindi resta a tempo
   scratch(r, bl) {
-    const d = r.d, g = d.ch.gate.gain, t0 = r.at + 0.12, seg = d.a.beatLen * 0.6, P = d.posOfBeat(r.k1 - 2) - seg, was = Automix.bits; if (P < 0) return; const rb = Automix.reversed(d, P + seg, seg), n = 6, dur = (2 * bl) / 8; Automix.bits = r.bits = [];
-    try { this.cuts(d.ch, d.buffer, P, rb, seg, t0, dur, 8); } finally { Automix.bits = was; } g.setValueAtTime(1, t0 - 0.004); g.linearRampToValueAtTime(0, t0 + 0.002); g.setValueAtTime(0, r.end - 0.004); g.linearRampToValueAtTime(1, r.end + 0.002); r.n = n;
+    const d = r.d, g = d.ch.gate.gain, t0 = r.at + 0.12, P = d.posOfBeat(r.k1 - 2), was = Automix.bits; if (P < 0) return; const n = 4, dur = bl / 2; Automix.bits = r.bits = [];
+    try { this.cuts(d.ch, d.buffer, P, t0, dur, n); } finally { Automix.bits = was; } g.setValueAtTime(1, t0 - 0.004); g.linearRampToValueAtTime(0, t0 + 0.002); g.setValueAtTime(0, r.end - 0.004); g.linearRampToValueAtTime(1, r.end + 0.002); r.n = n;
   },
-  cuts(co, buf, P, rb, seg, t0, dur, n, vol = 1) { for (let q = 0; q < n; q++) { const t = t0 + q * dur, s = q % 2 ? Automix.piece(co, rb, t, 0, 0.01, t + dur, vol) : Automix.piece(co, buf, t, P, 0.01, t + dur, vol), c = new Float32Array(32), top = Math.min(3, (1.76 * seg) / dur / 1.27); for (let k = 0; k < 32; k++) c[k] = 0.05 + top * Math.sin((Math.PI * k) / 31); s.playbackRate.setValueCurveAtTime(c, t, dur * 0.98); } },
+  cuts(co, buf, P, t0, dur, n, vol = 1) { Vinyl.strokes(co, buf, P, t0, dur, n, vol); }, // disco vero, non il brano: con la voce sopra faceva paura (Vega)
   quiet(r) { const now = ctx.currentTime, g = r.d.ch.gate.gain; if (now >= r.end) return; g.cancelScheduledValues(now); g.setTargetAtTime(1, now, 0.004); for (const { s, g: v } of r.bits || []) { try { v.gain.cancelScheduledValues(now); v.gain.setTargetAtTime(0, now, 0.004); s.stop(now + 0.03); } catch (e) { } } },
   // A BPM lontani, l'ultimo pezzo del passaggio fatto con le mani sul loop del vecchio: scratch, disco tirato indietro o fermato. from: beat in cui comincia
   FROM(p) { return p.L - (p.style === 'scratch' || p.style === 'tapestop' ? 4 : 2); },
   far(x, buf, off, per) {
-    const { p, tB, tD, L, u, co } = x, k0 = this.FROM(p), t0 = tB(k0), O = { buffer: buf }, AM = Automix, V = 1.6; // senza bassi il vecchio è molto più piano: il gesto deve stare sopra il nuovo
-    if (p.style === 'scratch') { const seg = per * 0.6, rb = AM.reversed(O, off + seg, seg); this.cuts(co, buf, off, rb, seg, t0, u / 2, 4, V); this.cuts(co, buf, off, rb, seg, t0 + 2 * u, u / 4, 7, V); }
-    else if (p.style === 'backspin') { const s = AM.piece(co, AM.reversed(O, off + 2 * per, 2 * per), t0, 0, 3, tD - 0.02, V); s.playbackRate.setValueAtTime(2.4, t0); s.playbackRate.exponentialRampToValueAtTime(0.25, tD - 0.02); }
+    const { p, tB, tD, u, co } = x, t0 = tB(this.FROM(p)), AM = Automix, V = 1.6; // senza bassi il vecchio è molto più piano: il gesto deve stare sopra il nuovo
+    if (p.style === 'scratch') { this.cuts(co, buf, off + 4 * per, t0, u / 2, 4); this.cuts(co, buf, off + 4 * per, t0 + 2 * u, u / 4, 7); }
+    else if (p.style === 'backspin') Lab.spin(AM, co, buf, off + 2 * per, t0, tD - 0.02);
     else { const s = AM.piece(co, buf, t0, off, p.rO, tD - 0.02, V), n = 24, c = new Float32Array(n); for (let i = 0; i < n; i++) c[i] = Math.max(0.02, p.rO * (1 - i / (n - 1)) ** (p.style === 'brake' ? 1 : 1.6)); s.playbackRate.setValueCurveAtTime(c, t0, tD - 0.03 - t0); }
   },
 
