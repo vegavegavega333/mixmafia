@@ -17,7 +17,7 @@ const LabUI = {
   rec(m) { const [k, o] = this.REC[m]; return { main: m, ...o, ...this.MIX[k][2] }; },
   HTML: `<div id="lab-stage"><canvas id="lab-cv" aria-label="Lo switch visto da vicino: trascina per girarlo, rotella o due dita per entrare"></canvas><i id="lab-fog"></i><svg id="lab-lines" aria-hidden="true"></svg><div id="lab-caps" aria-hidden="true"><div>Brano che esce</div><div></div><div>Brano che entra</div></div><div id="lab-hands"></div><div id="lab-labels" aria-hidden="true"></div><div id="lab-tags" aria-hidden="true"></div></div>
 <h1 class="lab-top">Effect Lab</h1><nav id="lab-steps" aria-label="Passi"></nav>
-<div id="lab-more"><button id="lab-mine" class="lab-pill" aria-haspopup="true">I tuoi<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button><button id="lab-new" class="lab-pill">Ricomincia</button></div>
+<div id="lab-more"><button id="lab-mine" class="lab-pill" aria-haspopup="true" title="I tuoi switch">Switch<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button><button id="lab-new" class="lab-pill">Ricomincia</button></div>
 <button id="lab-x" class="lab-rd" aria-label="Chiudi" title="Chiudi"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button><div id="lab-zoom"><button id="lab-zi" aria-label="Entra" title="Entra"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="lab-zo" aria-label="Rivedi tutto" title="Rivedi tutto"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
 <section id="lab-panel" aria-live="off"><div class="lab-q"><h2 tabindex="-1"></h2><p></p></div><div id="lab-body"></div><div id="lab-nav"><button id="lab-back" class="lab-pill">Indietro</button><button id="lab-next" class="lab-pill">Avanti</button></div></section>
 <div id="lab-time"><canvas id="lab-strip" aria-label="Lo switch beat per beat. Tocca per ascoltare da lì"></canvas></div>
@@ -28,7 +28,8 @@ const LabUI = {
   if (this.cur) this.cur.close(); const { STEPS, EFF, MIX, REC } = this;
   const was = document.activeElement, ov = document.createElement('div'); ov.className = 'lab-ov'; ov.tabIndex = -1; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Effect Lab'); ov.innerHTML = this.HTML; document.body.append(ov);
   const $ = (q) => ov.querySelector(q), $$ = (q) => [...ov.querySelectorAll(q)], still = Motion.still, small = () => getComputedStyle($('#lab-lines')).display === 'none', bye = new AbortController(), MN = Lab.MAIN, SEC = Lab.SEC, FIN = Lab.FIN;
-  let S = { ...Lab.fit(q || Lab.now || this.rec('loop')) }, past = [], open = null, step = 0, seenStep = 0, real = false, dead = false;
+  // aperto da uno switch salvato (la matita) si modifica quello (edit); aperto dalla porta si crea: si riprende una bozza mai salvata, mai uno già salvato
+  let S = { ...Lab.fit(q || (Lab.now && !Lab.now.id && Lab.now) || this.rec('loop')) }, edit = S.id || '', past = [], open = null, step = 0, seenStep = 0, real = false, dead = false;
   const onDecks = () => { const { A, B: D } = decks; return !!(A.buffer && A.a && D.buffer && D.a && A.track && D.track && !A.remote && !D.remote); };
   // dove si ascolta: in cuffia se c'è, nelle casse solo se non sta suonando niente. null = adesso no
   // in pausa (Hold) il motore dei deck è fermo e deve restarlo: l'ascolto va da solo sulle casse del computer (solo)
@@ -43,9 +44,15 @@ const LabUI = {
     fin: { t: () => 'Finale', v: () => FIN[S.fin], d: 'Come si arriva sul drop del nuovo.' }
   }, KEYS = Object.keys(P);
   const snap = (k, x) => (k === 'low' ? Math.round(x * S.len / 4) * 4 / S.len : k === 'hi' || k === 'mid' ? Math.round(x * S.len) / S.len : x);
-  // il nome si fa da solo finché il DJ non ne scrive uno suo
-  const auto = (o = S) => MN[o.main] + (o.sec === 'none' ? '' : ' + ' + SEC[o.sec]), OLD = [Lab.BASE.name, 'Notte fonda', 'Filtro lungo', 'Colpo secco', 'Nastro', 'Ultima parola', 'Senza nome'];
-  const named = (b) => S.id || !(OLD.includes(b.name) || b.name === auto(b)); if (!named(S)) S.name = auto();
+  // il nome si fa da solo con quello che si è scelto, corto perché nel riquadro Switch si legga intero, e segue ogni cambio anche ripartendo da uno switch
+  // salvato. Si ferma solo se il DJ ne scrive uno suo (hand). Un nome salvato che comincia come uno dei nostri ("Voce + Auto Gate lungo") è automatico
+  const plainName = (o) => MN[o.main] + (o.sec === 'none' ? '' : ' + ' + (o.sec === 'gate' ? 'Gate' : SEC[o.sec])), OLD = [Lab.BASE.name, 'Notte fonda', 'Filtro lungo', 'Colpo secco', 'Nastro', 'Ultima parola', 'Senza nome'];
+  const ours = (t) => OLD.includes(t) || Object.values(MN).some((m) => t === m || t.startsWith(m + ' + ') || /^ \d+$/.test(t.startsWith(m) ? t.slice(m.length) : ''));
+  // un nome mai usato da un altro switch; e lo switch già salvato che suona uguale (contano le scelte, non il nome)
+  const free = (n, id = S.id) => { const T = Lab.list.filter((x) => x.id !== id).map((x) => x.name); let i = 1, t = n; while (T.includes(t)) t = n.slice(0, 21) + ' ' + ++i; return t; };
+  const sound = (o) => JSON.stringify(['main', 'rate', 'sec', 'fin', 'len', 'fade', 'hi', 'mid', 'low'].map((k) => o[k]).concat(o.sec === 'none' ? 0 : o.amt)), twin = () => { const k = sound(Lab.fit(S)); return Lab.list.find((x) => x.id !== S.id && sound(x) === k); };
+  const auto = () => { const o = S.id && Lab.list.find((x) => x.id === S.id); if (o && o.main === S.main && o.sec === S.sec) return o.name; const w = twin(); return w ? w.name : free(plainName(S)); };
+  const byHand = () => { hand = ours(S.name) ? '' : S.name; }; let hand = ''; byHand(); if (!hand) S.name = auto();
   // com'è adesso lo scambio: una delle tre ricette, o regolato a mano
   const like = (o) => { const a = Lab.fit({ ...S, ...o }); return ['hi', 'mid', 'low'].every((k) => Math.abs(a[k] - S[k]) < 0.02); }, mixNow = () => Object.keys(MIX).find((k) => like(MIX[k][2])), plain = () => { const a = Lab.fit({ ...S, ...LabUI.rec(S.main) }); return ['rate', 'sec', 'amt', 'fade', 'hi', 'mid', 'low', 'fin', 'len'].every((k) => a[k] === S[k]); };
 
@@ -79,7 +86,7 @@ const LabUI = {
     form(S.main, S.rate); Object.assign(LabOrg.v, { len: S.len, fade: S.fade }); Lab.now = { ...S }; saved(); strip(); wake();
   }
   const keep = () => { past.push({ ...S }); if (past.length > 60) past.shift(); };
-  function set(o, silent) { if (!silent) keep(); const b = S, n = named(b); S = { ...Lab.fit({ ...S, ...o }) }; if (!n && !o.name) S.name = auto(); paint(); cook(); }
+  function set(o, silent) { if (!silent) keep(); S = { ...Lab.fit({ ...S, ...o }) }; if (o.name) byHand(); const m = S.id && S.id !== edit && known(); if (m && sound(m) !== sound(S)) { S.id = S.by = undefined; hand = ''; } /* appena salvato e cambiato ancora: è un altro */ if (!hand || hand !== S.name) S.name = auto(); paint(); cook(); }
   // ascoltando, una scelta si sente subito: si riparte poco prima del punto che cambia
   let jump = null; const hear = (o, k) => { if (playing) jump = k; set(o); };
   const effect = (m) => { if (m === S.main) return; hear(plain() ? LabUI.rec(m) : { main: m }, null); if (playing) jump = S.len - Lab.F(S.len) - 1; ring('nuc', 0.8); };
@@ -202,7 +209,7 @@ const LabUI = {
     () => `${know('Quanto dura')}<div class="lab-seg" id="lab-len" role="group" aria-label="Durata">${[8, 16, 32].map((n) => `<button data-n="${n}">${n} beat</button>`).join('')}</div><div id="lab-mix" role="group" aria-label="Scambio">${Object.entries(MIX).map(([k, m]) => row(k, m[0], m[1], k === REC[S.main][0])).join('')}</div>${know('Oppure a mano')}${range('hi', 'Alti')}${range('mid', 'Medi')}${range('low', 'Bassi')}${range('fade', 'Chi esce si abbassa')}`,
     () => `<div id="lab-sec" role="group" aria-label="Secondo effetto">${Object.entries(SEC).filter(([k]) => k !== S.main).map(([k, n]) => row(k, k === 'none' ? 'Niente' : n, LabUI.SECS[k], k === REC[S.main][1].sec)).join('')}</div>${range('amt', 'Quanto si sente')}`,
     () => `<div id="lab-fin" role="group" aria-label="Finale">${Object.entries(FIN).map(([k, n]) => row(k, n, LabUI.FINS[k], k === REC[S.main][1].fin)).join('')}</div>`,
-    () => `<input id="lab-name" maxlength="24" aria-label="Nome dello switch" spellcheck="false" autocomplete="off"><div id="lab-sum">${STEPS.slice(0, 4).map(([n], i) => `<button data-i="${i}"><span>${n}</span><b></b></button>`).join('')}</div>${know('L\'Automix può sceglierlo da solo')}<div class="lab-seg" id="lab-use" role="group" aria-label="Quanto spesso">${Lab.USE.map((n, i) => `<button data-u="${i}">${n}</button>`).join('')}</div><button class="lab-pill w" id="lab-save">Salva</button><button class="lab-pill" id="lab-copy">Salva come nuovo</button>`
+    () => `<input id="lab-name" maxlength="24" aria-label="Nome dello switch" spellcheck="false" autocomplete="off"><p id="lab-twin" role="status" hidden></p><div id="lab-sum">${STEPS.slice(0, 4).map(([n], i) => `<button data-i="${i}"><span>${n}</span><b></b></button>`).join('')}</div>${know('L\'Automix può sceglierlo da solo')}<div class="lab-seg" id="lab-use" role="group" aria-label="Quanto spesso">${Lab.USE.map((n, i) => `<button data-u="${i}">${n}</button>`).join('')}</div><button class="lab-pill w" id="lab-save">Salva</button><button class="lab-pill" id="lab-copy">Salva come nuovo</button>`
   ];
   const on = (q, f) => $$(q).forEach((b) => b.setAttribute('aria-pressed', f(b.dataset)));
   let peeked = null, ratesOf = ''; const what = () => { const e = $('#lab-what'); if (e) e.textContent = EFF[peeked || S.main]; };
@@ -225,17 +232,24 @@ const LabUI = {
     pick('#lab-len', (d) => { const n = +d.n, m = mixNow(); if (n === S.len) return; keep(); S.len = n; set(m ? MIX[m][2] : { hi: snap('hi', S.hi), mid: snap('mid', S.mid), low: snap('low', S.low) }, true); if (T.pan[0]) T.pan = [FRAME[step][1] * DIST[n], 0, 0]; });
     pick('#lab-use', (d) => { S.use = +d.u; Lab.now = { ...S }; paint(); });
     $$('#lab-body input[type=range]').forEach((r) => { const k = r.id.slice(2); let first = true; r.oninput = () => { if (first) { keep(); first = false; } set({ [k]: snap(k, r.value / 100) }, true); }; r.onchange = () => { first = true; r.value = Math.round(S[k] * 100); r.style.setProperty('--p', r.value + '%'); }; r.onpointerenter = () => light(k === 'amt' ? 'sec' : k); r.onpointerleave = () => light(null); });
-    const n = $('#lab-name'); if (n) { n.oninput = () => { S.name = n.value.slice(0, 24); Lab.now = { ...S }; saved(); }; n.onblur = () => { S.name = Lab.clean(S.name, 24) || auto(); paint(); }; $('#lab-save').onclick = () => keepIt(); $('#lab-copy').onclick = () => keepIt(true); }
+    const n = $('#lab-name'); if (n) { n.oninput = () => { S.name = n.value.slice(0, 24); hand = Lab.clean(S.name, 24); Lab.now = { ...S }; saved(); }; n.onblur = () => { S.name = Lab.clean(S.name, 24) || auto(); hand = hand && S.name; paint(); }; $('#lab-save').onclick = () => keepIt(); $('#lab-copy').onclick = () => keepIt(true); }
   }
   $('#lab-steps').onclick = (e) => { const b = e.target.closest('button'); if (b) goto(+b.dataset.i); }; $('#lab-next').onclick = () => goto(step + 1); $('#lab-back').onclick = () => goto(step - 1);
   $('#lab-src').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.disabled || !!b.dataset.f === real) return; real = !!b.dataset.f; ready = null; paint(); cook(); };
-  $('#lab-mine').onclick = () => { const L = Lab.list, el = panel($('#lab-mine'), '<h2>I tuoi switch</h2><div class="op">' + L.map((m, i) => `<button data-i="${i}" aria-pressed="${m.id === S.id}">${m.name}</button>`).join('') + '</div>', 'mine'); if (el) el.onclick = (e) => { const b = e.target.closest('button'); if (b) { const m = L[+b.dataset.i]; set({ id: undefined, by: undefined, ...m }); goto(0); } }; };
-  $('#lab-new').onclick = () => { keep(); S = { ...Lab.fit(LabUI.rec('loop')) }; S.name = auto(); seenStep = 0; goto(0); cook(); };
-  $('#lab-undo').onclick = () => { if (!past.length) return; shut(); S = past.pop(); paint(); cook(); };
+  $('#lab-mine').onclick = () => { const L = Lab.list, el = panel($('#lab-mine'), '<h2>I tuoi switch</h2><div class="op">' + L.map((m, i) => `<button data-i="${i}" aria-pressed="${m.id === S.id}">${m.name}</button>`).join('') + '</div>', 'mine'); if (el) el.onclick = (e) => { const b = e.target.closest('button'); if (b) { const m = L[+b.dataset.i]; edit = m.id; set({ id: undefined, by: undefined, ...m }); goto(0); } }; };
+  $('#lab-new').onclick = () => { keep(); S = { ...Lab.fit(LabUI.rec('loop')) }; edit = hand = ''; S.name = auto(); seenStep = 0; goto(0); cook(); };
+  $('#lab-undo').onclick = () => { if (!past.length) return; shut(); S = past.pop(); if (S.name !== hand) hand = ''; paint(); cook(); };
   // ---------- salvare ----------
   const known = () => S.id && Lab.list.find((m) => m.id === S.id), same = () => { const m = known(); return !!m && JSON.stringify(Lab.fit(S)) === JSON.stringify(m); };
-  function saved() { $('#lab-mine').hidden = !Lab.list.length; const b = $('#lab-save'); if (!b) return; const t = same() ? 'Salvato' : known() ? 'Salva le modifiche' : 'Salva'; if (b.textContent !== t) b.textContent = t; $('#lab-copy').hidden = !known(); }
-  function keepIt(fresh) { const q = Lab.save(fresh ? { ...S, id: undefined, by: undefined } : S); if (!q) return; S = { ...q }; Automix.fxChoice = q.id; Lab.grid(); paint(); shut(); ring('nuc', 1.5); LabUI.bar(`"${q.name}" è tra i tuoi switch`); }
+  function saved() {
+    $('#lab-mine').hidden = !Lab.list.length; const b = $('#lab-save'); if (!b) return; const w = same() ? null : twin(), t = same() ? 'Salvato' : w ? 'Rinominalo' : known() ? 'Salva le modifiche' : 'Salva'; if (b.textContent !== t) b.textContent = t;
+    $('#lab-copy').hidden = !!w || !known() || S.id !== edit; const e = $('#lab-twin'); e.hidden = !w; if (w) e.textContent = `Questo effetto esiste già: è "${w.name}". Se vuoi, scrivi qui sopra un altro nome e rinominalo.`;
+  }
+  function keepIt(fresh) {
+    if (!fresh && same()) return; let w = twin(), q; if (fresh && !w && sound(known()) === sound(Lab.fit(S))) { LabUI.bar(`Questo effetto esiste già: è "${known().name}". Cambia qualcosa per farne uno nuovo`); return; }
+    if (w) { const n = Lab.clean(S.name, 24); if (!n || Lab.list.some((x) => x.name === n)) { const e = $('#lab-name'); e.focus(); e.select(); return; } q = Lab.save({ ...w, name: n }); if (!q) return; S = { ...q }; hand = S.name; Lab.grid(); paint(); LabUI.bar(`Ora si chiama "${q.name}"`); return; }
+    if (fresh) { S = { ...S, id: undefined, by: undefined }; S.name = hand ? free(hand) : auto(); } q = Lab.save(S); if (!q) return; if (fresh) edit = ''; S = { ...q }; if (!hand) byHand(); Automix.fxChoice = q.id; Lab.grid(); paint(); shut(); ring('nuc', 1.5); LabUI.bar(`"${q.name}" è tra i tuoi switch`);
+  }
   // ---------- tastiera e chiusura. I tasti non devono arrivare ai deck ----------
   document.addEventListener('keydown', (e) => {
     const typing = e.target.id === 'lab-name'; e.stopPropagation();
