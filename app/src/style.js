@@ -8,7 +8,7 @@
 const Styles = {
   V: 1, K: 'mmStyle', MIN: 8, FORCE: 1.7, MAX: 40, EXT: '.automix',
   id: null, look: null, mix: {}, list: [], cur: null, held: null, _n: 0, // held: la Soul di un amico scelta ma spenta
-  FAM: [['bassswap', 'eqblend', 'xfilter', 'breakdown'], ['vocalswap', 'weave', 'hook'], ['looproll', 'roll'], ['echo', 'reverb', 'filter'], ['slam', 'silence'], ['scratch', 'backspin', 'brake', 'tapestop', 'spinback', 'longspin', 'baby', 'rewind', 'release', 'drag', 'transformer']],
+  FAM: [['bassswap', 'eqblend', 'xfilter', 'breakdown'], ['vocalswap', 'weave', 'hook'], ['looproll', 'roll', 'bridge'], ['echo', 'reverb', 'filter'], ['slam', 'silence'], ['scratch', 'backspin', 'brake', 'tapestop', 'spinback', 'longspin', 'baby', 'rewind', 'release', 'drag', 'transformer']],
   FAMN: ['Fusioni', 'Voce', 'Loop', 'Eco e filtri', 'Tagli', 'Vinile'],
   I: { in: 'M12 6v12M6 12h12', out: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z', send: 'M21 3L10 14M21 3l-7 18-4-7-7-4z', save: 'M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14', open: 'M12 15V4M7.5 8.5L12 4l4.5 4.5M5 20h14', ear: 'M4 15v-2a8 8 0 0 1 16 0v2M4 14h3v6H5a1 1 0 0 1-1-1zM20 14h-3v6h2a1 1 0 0 0 1-1z', back: 'M15 5l-7 7 7 7', rm: 'M7 7l10 10M17 7L7 17' },
 

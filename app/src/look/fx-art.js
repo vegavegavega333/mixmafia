@@ -13,7 +13,7 @@ const FxArt = {
   // ---------- al passaggio: una volta sola si vede lo switch accadere, poi torna il disegno fermo ----------
   // Il disegno è già una linea del tempo: si abbassa la luce e la si riaccende da sinistra a destra, con un chiarore dove "suona adesso".
   // HEAD = dove si è arrivati (0-100) al momento t (0-1), se non è un cammino regolare; SPIN = dischi e bobine che girano (sempre giri interi, così alla fine combaciano col disegno fermo); DROP = dove esplode il nuovo.
-  MS: 1700, DROP: { roll: 77, brake: 79, tapestop: 79, backspin: 74, scratch: 77, spinback: 77, longspin: 82, baby: 77, rewind: 78, release: 77, drag: 78, transformer: 79, slam: 68, silence: 72 },
+  MS: 1700, DROP: { roll: 77, bridge: 80, brake: 79, tapestop: 79, backspin: 74, scratch: 77, spinback: 77, longspin: 82, baby: 77, rewind: 78, release: 77, drag: 78, transformer: 79, slam: 68, silence: 72 },
   HEAD: {
     roll: (t) => { const X = [4, 20, 33, 43, 50.5, 56, 60.5, 64, 77], i = X.length * Math.min(1, t / 0.72); return t < 0.72 ? X[Math.floor(i)] : 77 + (t - 0.72) * 90; },
     brake: (t) => t < 0.72 ? 74 * (1 - (1 - t / 0.72) ** 2.2) : 77 + (t - 0.72) * 90, tapestop: (t) => t < 0.72 ? 64 * (1 - (1 - t / 0.72) ** 2.2) : 77 + (t - 0.72) * 90,
@@ -84,6 +84,8 @@ const FxArt = {
     looproll(o) { [[14, 11, 1], [38, 7.5, 0.95], [55, 5, 0.9], [66.5, 3.2, 0.85]].forEach(([x, r, a]) => o.ring(x, 14, r, o.A, a, 1.6)); o.rise(0.45, 35, 10); },
     hook(o) { [[17, 1, 1], [46, 0.72, 0.75], [68, 0.48, 0.5]].forEach(([x, k, a]) => { [3, 7, 11, 6, 9, 4].forEach((h, i) => o.hit(x + (i - 2.5) * 4.4 * k, h * k, o.A, a, 14)); }); o.rise(0.5, 35, 10); },
     roll(o) { [4, 20, 33, 43, 50.5, 56, 60.5, 64].forEach((x, i) => o.hit(x, 13, o.A, 0.8 + i * 0.03)); o.drop(77); },
+    // ponte: i colpi blu cambiano passo e diventano quelli del nuovo
+    bridge(o) { [4, 17, 29, 40, 50, 59, 67].forEach((x, i) => o.hit(x, 12 - i * 0.6, i < 3 ? o.A : i < 5 ? o.V : o.B, 0.95 - i * 0.03)); o.strand(o.V, (u) => [4 + 63 * u, 34 - 9 * Math.sin(3.1416 * u)], { w: () => 1.6, n: 3, dust: 24 }); o.drop(80); },
     echo(o) { [[11, 9, 1], [32, 6.8, 0.75], [49, 5, 0.52], [63, 3.6, 0.36], [74, 2.5, 0.24]].forEach(([x, r, a]) => o.cell(x, 14, r, o.A, a)); o.rise(0.4, 35, 10); },
     brake(o) { o.ring(21, 20, 16, o.A, 1, 1.6); for (const r of [12.5, 9.6, 6.9]) o.ring(21, 20, r, o.A, 0.42, 0.7); o.cell(21, 20, 3, o.A); [41, 46, 53, 63].forEach((x, i) => o.hit(x, 11 - i * 2.4, o.A, 0.95 - i * 0.2)); o.drop(79); },
     tapestop(o) { for (const x of [12, 46]) { o.ring(x, 15, 10, o.A, 1, 1.5); o.cell(x, 15, 3, o.A); for (let i = 0; i < 3; i++) { const t = i * 2.094 + x; o.strand(o.A, (u) => [x + Math.cos(t) * (3 + 6 * u), 15 + Math.sin(t) * (3 + 6 * u)], { n: 0, core: 1, dust: 0, N: 6 }); } } o.strand(o.A, (u) => [12 + 34 * u, 25 + 10 * Math.sin(3.1416 * u)], { w: () => 1.4, n: 3, dust: 20 }); o.drop(79); },

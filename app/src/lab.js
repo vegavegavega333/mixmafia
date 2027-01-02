@@ -87,7 +87,7 @@ const Lab = {
   twin(id) { const q = this.get(id); return q ? this.TWIN[q.main] : id; },
   // sel = quello scelto nel riquadro. Con Casuale o Scelto dall'Automix, ogni tanto tocca a uno dei miei. Un cuore o una coppia fissa vengono prima
   draw(sel, O, I, vote, mode) {
-    if (!['random', 'auto'].includes(sel) || vote.how || Styles.cur || Jam.on || Moves.duo(O.track, I.track)) return null;
+    if (!['random', 'auto'].includes(sel) || vote.how || Styles.cur || Jam.on || Moves.duo(O.track, I.track) || bestTempoRatio(I.a.bpm, O.a.bpm).r > Moves.UP) return null; // a BPM troppo distanti il loro loop sarebbe velocizzato
     // il piano si rifà spesso: per la stessa coppia la sorte è già decisa
     const k = O.track.id + '>' + I.track.id, L = this.list.filter((q) => q.use && Settings.fxEnabled(q.id) && !(vote.no && vote.no.has(q.id)) && q.id !== Automix.lastStyle); if (this._d && this._d.k === k) return this._d.id && L.some((q) => q.id === this._d.id) ? this._d.id : null;
     const W = L.map((q) => this.ODDS[q.use] * Automix.fresh(q.id) * Math.min(1.5, Taste.own(q.id, 0, null))), miss = W.reduce((x, w) => x * (1 - Math.min(0.6, w)), 1); let id = null;
@@ -96,7 +96,7 @@ const Lab = {
   },
 
   // il salto di tempo si sentirebbe come una nota tirata (Moves.owns): il vecchio gira in loop con la sua tonalità invece di rincorrere
-  pulls: (O, rO) => !Jam.on && !O.a.beatTimes && (rO > Moves.UP || rO < Moves.DOWN),
+  pulls: (O, rO) => !Jam.on && (rO > Moves.UP || rO < Moves.DOWN),
 
   // ---------- come si comporta nel tempo (lo usano la schermata, l'ascolto e i deck) ----------
   RATE: { loop: [[4, 4, 2], [4, 2, 1], [2, 1, 0.5], [1, 0.5, 0.25]], roll: [[1, 0.5, 0.25], [0.5, 0.25, 0.125], [0.25, 0.125, 0.125], [0.125, 0.0625, 0.0625]] },
