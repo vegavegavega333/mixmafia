@@ -426,7 +426,7 @@ class Channel {
     const shut = hp > 40 || lp < 15000 || lo < -3;
     if (shut && !live) { this._quiet = now + 0.4; const q = this.pfl.gain; q.cancelScheduledValues(now); q.setValueAtTime(0, now); q.setValueAtTime(0, this._quiet); q.linearRampToValueAtTime(1, this._quiet + 0.01); }
     for (const p of [this.autoGain.gain, this.autoLow.gain, this.autoMid.gain, this.autoHi.gain, this.autoHP.frequency, this.autoLP.frequency, this.echoSend.gain, this.revSend.gain, this.gate.gain, this.autoHP.Q, this.echoFb.gain, this.revWet.gain]) p.cancelScheduledValues(now);
-    this.gate.gain.setValueAtTime(1, now); this.autoHP.Q.setValueAtTime(1, now); this.echoFb.gain.setValueAtTime(this.manualEcho ? 0.45 : 0.5, now);
+    this.gate.gain.setValueAtTime(1, now); this.entry.gain.cancelScheduledValues(now); this.entry.gain.setValueAtTime(1, now); this.autoHP.Q.setValueAtTime(1, now); this.echoFb.gain.setValueAtTime(this.manualEcho ? 0.45 : 0.5, now);
     this.autoMid.gain.setValueAtTime(0, now); this.autoHi.gain.setValueAtTime(0, now);
     for (const p of this.shares) { const v = p.value; p.cancelScheduledValues(now); p.setValueAtTime(live ? v : 0, now); if (live) p.linearRampToValueAtTime(0, now + 0.25); }
     this.revSend.gain.setValueAtTime(0, now); { const w = this.revWet.gain; if (w.value < 0.5) { w.setValueAtTime(0, now); w.setValueAtTime(0.9, now + 3.5); } else w.setValueAtTime(0.9, now); } /* chiuso da Effect Lab: si riapre quando la stanza è spenta */ this.fxIn.gain.cancelScheduledValues(now); this.fxIn.gain.setValueAtTime(1, now); this.fxHP.frequency.cancelScheduledValues(now); this.fxHP.frequency.setValueAtTime(10, now);
@@ -3571,9 +3571,11 @@ const Automix = {
         exp(co.autoHP.frequency, 10, tB(h), 160, tB(L - E)); exp(co.autoLP.frequency, 20000, t0, style === 'brake' ? 700 : 350, tD); send(co.revSend.gain, L - E, L - 0.6, 0.4, L - 0.5); x.tail = 3; cut(); break;
       }
       case 'backspin': {
-        const E = 2, t0 = tB(L - E); lowOut(L - E); exp(co.autoHP.frequency, 10, tB(h), 160, t0);
-        lin(co.gate.gain, 1, t0 - 0.004, 0, t0 + 0.002);
-        const s = this.piece(co, this.reversed(O, O.posAt(t0), 3.5), t0, 0, 3, tD - 0.01); s.playbackRate.setValueAtTime(3, t0); s.playbackRate.exponentialRampToValueAtTime(0.25, tD);
+        // colpo secco all'indietro e riavvolgimento, calcolato in scratch.js come quello di Effect Lab. Il nuovo gli lascia posto e torna intero sul drop
+        const E = L >= 16 ? 3 : 2, t0 = tB(L - E), at = O.posAt(t0), eg = ci.entry.gain; lowOut(L - E); exp(co.autoHP.frequency, 10, tB(h), 60, t0);
+        lin(co.gate.gain, 1, t0 - 0.004, 0, t0 + 0.002); lin(eg, 1, t0 - 0.02, 0.45, t0 + 0.02); lin(eg, 0.45, tD - 0.03, 1, tD - 0.012);
+        for (const q of co.shares) { q.cancelScheduledValues(t0 - 0.05); q.setTargetAtTime(0, t0 - 0.05, 0.015); }
+        Lab.spin(this, co, O.buffer, at, t0, tD - 0.01);
         if (p.share) { delay(); send(co.echoSend.gain, L - 2, L - 1, 0.3, L - 0.6); x.tail = 3; } cut(); break;
       }
       case 'scratch': {
