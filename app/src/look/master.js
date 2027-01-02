@@ -18,25 +18,27 @@ const Levels = {
       if (tick._b !== pb) { tick._b = pb; tick.style.transform = pb ? `translateY(calc(${100 - pb}% - 2px))` : 'translateY(100%)'; }
       if (tick._h !== red) { tick._h = red; tick.classList.toggle('hot', red); }
     }
-    MasterWave.tick(now);
+    MasterWave.hear('A', out); MasterWave.hear('B', out); MasterWave.tick(now);
   }
 };
 
 // Onda del master, che serve a controllare il clipping: le due righe sottili sono lo 0 dB, più l'onda si avvicina più si è forti in uscita.
-// Ogni deck è un nastro di linee tra la curva dei bassi e quella del resto; dove suonano insieme i colori si fondono nel viola.
+// È la musica vera: ogni gobba è un colpo uscito in quel momento, niente ondulazioni disegnate. Ogni deck è un nastro di linee tra la curva
+// dei bassi (fino a circa 200 Hz: cassa, 808) da una parte e quella del resto (voce, melodia, rullante) dall'altra; in una pausa si chiude.
+// Dove suonano insieme i colori si fondono nel viola.
 // Il tratto diventa rosso dove il limitatore ha lavorato. Al centro della riga sotto c'è il picco vero degli ultimi secondi. Circa 25 disegni al secondo, fermo col silenzio.
 const MasterWave = {
-  N: 30, STEP: 85, LINES: 8, H: null, last: 0, head: 0, seq: 0, still: 0, cv: null, an: null, pk: 0, pkT: 0, red: 0,
-  reset() { const f = () => new Float32Array(this.N + 3); this.H = { A: { lo: f(), hi: f(), l: 0, h: 0 }, B: { lo: f(), hi: f(), l: 0, h: 0 }, red: f() }; },
-  // quanto è vicino allo 0 dB il picco del deck (0-1), diviso tra bassi (fino a 200 Hz) e resto
-  read(id) {
-    const s = Levels.S[id], h = this.H[id]; let lo = 0, hi = 0;
-    if (s.pk > 2) {
-      const an = decks[id].ch.an, b = this.bins || (this.bins = new Uint8Array(an.frequencyBinCount)), hz = ctx.sampleRate / 2 / b.length, k = Math.max(2, Math.round(200 / hz)), e = Math.min(b.length, Math.round(6000 / hz)); an.getByteFrequencyData(b);
-      let x = 0, y = 0; for (let i = 0; i < k; i++) x += b[i]; for (let i = k; i < e; i++) y += b[i];
-      x = x / k; y = y / (e - k) * 1.5; const m = Math.max(x, y, 1), v = clamp((s.pk - 25) / 75, 0, 1); lo = v * (x / m) ** 2; hi = v * (y / m) ** 2;
-    }
-    h.l += (lo - h.l) * 0.5; h.h += (hi - h.h) * 0.5;
+  N: 42, STEP: 60, G: 2.2, LINES: 8, H: null, last: 0, head: 0, still: 0, cv: null, an: null, pk: 0, pkT: 0, red: 0,
+  reset() { const f = () => new Float32Array(this.N + 3); this.H = { A: { lo: f(), hi: f(), l: 0, h: 0, nl: 0, nh: 0 }, B: { lo: f(), hi: f(), l: 0, h: 0, nl: 0, nh: 0 }, red: f() }; },
+  // A ogni fotogramma: picco dei bassi e del resto nei campioni appena letti da Levels (ch.vuBuf, nessuna lettura in più).
+  // La più forte delle due arriva al picco vero del deck, così la distanza dalle righe resta quella dallo 0 dB. Tra una colonna e l'altra si tiene il massimo.
+  hear(id, out) {
+    if (!this.H) this.reset(); const h = this.H[id], x = decks[id].ch.vuBuf, n = x.length, k = 1 - Math.exp(-2 * Math.PI * 200 / ctx.sampleRate); let l = x[0], l2 = l, lo = 0, hi = 0, pk = 0;
+    for (let i = 0; i < n; i++) { const v = x[i]; l += (v - l) * k; l2 += (l - l2) * k; const a = Math.abs(l2), b = Math.abs(v - l), c = Math.abs(v); if (a > lo) lo = a; if (b > hi) hi = b; if (c > pk) pk = c; }
+    // il picco degli ultimi secondi dà l'altezza (scala dei dB), il rapporto con quel picco dà la forma: così i colpi si staccano da quello che c'è in mezzo
+    const now = performance.now(), m = Math.max(lo, hi); pk *= out; h.top = Math.max(pk, (h.top || 0) * Math.pow(0.63, (now - (h.at || now)) / 1000)); h.at = now;
+    if (pk < 0.004 || !m) return; const v = clamp((Levels.pct(h.top) - 25) / 75, 0, 1), f = (y) => v * Math.pow(y / m * pk / h.top, this.G);
+    h.nl = Math.max(h.nl, f(lo)); h.nh = Math.max(h.nh, f(hi));
   },
   // picco che esce davvero (deck, eco e crossfader insieme), tenuto due secondi
   peak(now) {
@@ -59,12 +61,12 @@ const MasterWave = {
     const w = this._cw ?? cv.clientWidth, hh = this._ch ?? cv.clientHeight;
     const lim = this.peak(now); if (!w || !hh) return;
     if (!this.H) this.reset(); const H = this.H;
-    this.read('A'); this.read('B'); H.r = Math.max(lim ? 1 : 0, (H.r || 0) * 0.7);
-    this.still = H.A.l + H.A.h + H.B.l + H.B.h < 0.01 ? this.still + dt : 0;
+    H.r = Math.max(lim ? 1 : 0, (H.r || 0) * 0.7);
+    this.still = H.A.nl + H.A.nh + H.B.nl + H.B.nh < 0.01 ? this.still + dt : 0;
     if (this.still > this.N * this.STEP + 400 && cv._w === w) return; // tutto uscito: non si disegna più
-    this.head += dt / this.STEP;
+    this.head += dt / this.STEP; if (this.head >= 1) for (const id of ['A', 'B']) { const q = H[id]; q.l = q.nl; q.h = q.nh; q.nl = q.nh = 0; }
     while (this.head >= 1) {
-      this.head--; this.seq++; const e = this.N + 2; H.red.copyWithin(0, 1); H.red[e] = H.r;
+      this.head--; const e = this.N + 2; H.red.copyWithin(0, 1); H.red[e] = H.r;
       for (const id of ['A', 'B']) { const q = H[id]; q.lo.copyWithin(0, 1); q.hi.copyWithin(0, 1); q.lo[e] = q.l; q.hi[e] = q.h; }
     }
     this.draw(cv, w, hh);
@@ -72,11 +74,11 @@ const MasterWave = {
   // colori un po' più profondi di quelli dei deck: sommati devono dare viola e non bianco
   tint(hex) { const c = this._c || (this._c = {}); return c[hex] || (c[hex] = 'rgb(' + [1, 3, 5].map((i) => Math.round(225 * Math.pow(parseInt(hex.slice(i, i + 2), 16) / 255, 1.5))) + ')'); },
   ribbon(g, id, W, HH, r) {
-    const n = this.N + 3, dx = W / this.N, mid = HH / 2, amp = HH / 2 - r * 2, q = this.H[id], L = this.LINES, side = id === 'A' ? -1 : 1, ph = id === 'A' ? 0 : 1.9;
+    const n = this.N + 3, dx = W / this.N, mid = HH / 2, amp = HH / 2 - r * 2, q = this.H[id], L = this.LINES, side = id === 'A' ? -1 : 1;
     const a = this._a || (this._a = new Float32Array(n)), b = this._b || (this._b = new Float32Array(n)); let any = 0;
     for (let i = 0; i < n; i++) {
-      const k = this.seq + i, x = clamp((i - this.head) / this.N, 0, 1), env = Math.min(1, x * 5, (1 - x) * 9), e = env * env * (3 - 2 * env);
-      a[i] = side * q.lo[i] * e * (0.55 + 0.45 * Math.sin(k * 1.05 + ph)); b[i] = -side * q.hi[i] * e * (0.4 + 0.6 * Math.sin(k * 0.63 + ph)); any = Math.max(any, q.lo[i], q.hi[i]);
+      const x = clamp((i - this.head) / this.N, 0, 1), env = Math.min(1, x * 5, (1 - x) * 9), e = env * env * (3 - 2 * env);
+      const soft = (u) => Math.max(u[i] * 0.8, (u[i - 1] || 0) * 0.27 + u[i] * 0.46 + (u[i + 1] || 0) * 0.27); a[i] = side * soft(q.lo) * e; b[i] = -side * soft(q.hi) * e; any = Math.max(any, q.lo[i], q.hi[i]);
     }
     if (any < 0.01) return false;
     g.strokeStyle = this.tint(WAVE_PAL[id][1]); g.lineWidth = Math.max(1, r * 0.85); g.lineJoin = 'round';
