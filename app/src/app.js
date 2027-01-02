@@ -2287,7 +2287,18 @@ const Automix = {
   addMany(list) { if (Jam.on) { list.forEach(t => B2B.addTrack(t)); return; } list = Quality.up(list); SetPath.add(Same.unique(list, this.queue.slice(0, SetPath.fixed()).filter(t => !list.includes(t)))); this.renderQueue(); if (this.on && !this.plan && !this.trans) this.prepareNext(); },
   // un brano tolto dal DJ non viene riproposto dal percorso (se lo rimette lui, torna a valere); quello che sposta lui resta dove l'ha messo
   remove(i) { const [t] = this.queue.splice(i, 1); if (!t) return; this.wish.delete(t.id); SetPath.own([t]); SetPath.skip.add(t.id); this.renderQueue(); SetPath.sync(); },
-  move(i, d) { this.moveTo(i, i + d); },
+  move(i, d) { if (i === 0 && d < 0) return this.first(); this.moveTo(i, i + d); },
+  // "Sposta su" sul primo della coda: prende il posto del prossimo, chiunque l'avesse scelto. Quello esce, la coda scala di uno (Vega, 2/1/2027).
+  // Il resto della coda resta com'è: non è un cambio di mood. A switch partito è già lui il prossimo, e resta primo
+  first() {
+    const t = this.queue[0], O = this.lead, c = this.next1; if (!t || (Jam.on && !this.oneShot)) return;
+    if (!this.on || this.oneShot) { toast(`"${t.title}" è già il primo: l'Automix parte da qui`); return; }
+    if (this.trans || this._re) { this.wish.set(t.id, 'next'); SetPath.own([t]); this.renderQueue(); toast(`"${t.title}" entra dopo questo switch`); return; }
+    if (!O || !O.a || O.remote || this.aired(t)) return;
+    const go = this._asap || (this.plan && this.plan.mode === 'now'); // "Mixa ora" già premuto: vale per il brano nuovo
+    this.queue.shift(); SetPath.own([t]); if (c && c !== t) { SetPath.own([c]); SetPath.skip.add(c.id); }
+    this.wish.set(t.id, 'next'); if (go) this._asap = t; const r = this.prepareNext(t); this.renderQueue(); toast(`Prossimo: ${t.title}`); return r;
+  },
   moveTo(i, j) { const t = this.queue[i]; if (!t || j < 0 || j >= this.queue.length || i === j) return; this.queue.splice(i, 1);
     // spostato tra i brani chiesti ne fa parte anche lui, portato più giù no
     if (j <= this.spot('next')) this.wish.set(t.id, 'next'); else if (j <= this.spot('queue')) this.wish.set(t.id, 'queue'); else this.wish.delete(t.id);
