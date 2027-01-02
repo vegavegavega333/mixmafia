@@ -12,7 +12,8 @@ const Kit = (() => {
   };
   const I = { own: svg('<path d="M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4"/>'), add: svg('<path d="M12 5v14M5 12h14"/>'), edit: svg('<path d="M4 20l1-4L16.5 4.500a2 2 0 0 1 3 3L8 19z"/>'), down: svg('<path d="M7 10l5 5 5-5"/>'), list: svg('<path d="M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01"/>'), up: svg('<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>'), bin: svg('<path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13"/>'),
     tab: '<rect x="3" y="4" width="7" height="7" rx="2"/><rect x="14" y="4" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>' };
-  const MODES = [['one', 'Una volta', 'Un colpo e suona fino in fondo'], ['hold', 'Tieni', 'Suona finché tieni premuto'], ['loop', 'A tempo', 'Gira ai BPM del brano; ripremi per fermarlo']];
+  // 'loop' è il nome di quando "A tempo" ripeteva il suono: resta così perché i pad salvati lo usano già
+  const MODES = [['one', 'Una volta', 'Un colpo e suona fino in fondo'], ['hold', 'Tieni', 'Suona finché tieni premuto'], ['loop', 'A tempo', 'Aspetta il beat del brano e suona una volta']];
 
   // ---------- i suoni pronti ----------
   // Ognuno dà due canali. R = caso ripetibile, così il suono è sempre lo stesso.
@@ -154,8 +155,8 @@ const Kit = (() => {
   }
   function bus() { if (!out) { out = audio().createGain(); out.gain.value = S.vol ** 2; out.connect(master); } return out; }
   function voice(i, g) { const v = ctx.createGain(); v.gain.value = g; v.connect(bus()); return v; }
-  function stop(i, fade = 0.012) {
-    const v = live[i]; if (!v) return; live[i] = null; v.dead = true; clearTimeout(v.t); const t = ctx.currentTime; for (const g of v.g) { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, fade / 3); } for (const s of v.src) try { s.stop(t + fade + 0.02); } catch (e) { /* già finito */ } setTimeout(() => v.g.forEach((g) => g.disconnect()), fade * 1000 + 120); lamp(i);
+  function stop(i, fade = 0.012, t = ctx.currentTime) {
+    const v = live[i]; if (!v) return; live[i] = null; v.dead = true; for (const g of v.g) { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, fade / 3); } for (const s of v.src) try { s.stop(t + fade + 0.02); } catch (e) { /* già finito */ } setTimeout(() => v.g.forEach((g) => g.disconnect()), (t - ctx.currentTime + fade) * 1000 + 120); lamp(i);
   }
   function done(i, v) { if (live[i] === v) { live[i] = null; lamp(i); } v.g.forEach((g) => g.disconnect()); }
   let noise = null;
@@ -168,39 +169,24 @@ const Kit = (() => {
     const O = [-9, 9].map((c) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = c; o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(880, end); o.connect(lp); return o; }), v = { g: [g], src: [n, ...O], sec, end };
     for (const s of v.src) { s.start(t); s.stop(end + 0.01); } n.onended = () => { if (!v.dead) done(i, v); }; live[i] = v; lamp(i);
   }
-  // giro a tempo: ogni giro è una sorgente nuova messa sul beat del brano, così segue il BPM anche quando l'Automix lo sposta
-  function loop(i, p, b) {
-    const v = { g: [], src: [], loop: true, at: 0 }, bpm = () => { const d = lead(); return d ? d.a.beatLen / d.rate : 0; }, one = bpm();
-    const n = !one ? 0 : [1, 2, 4, 8, 16, 32, 64].reduce((x, y) => (Math.abs(Math.log(b.duration / (y * one))) < Math.abs(Math.log(b.duration / (x * one))) ? y : x));
-    const snap = (t) => { const d = lead(); if (!d) return t; const k = d.beatOf(d.posAt(t)), q = Math.round(k), e = (d.posOfBeat(q) - d.posOfBeat(k)) / d.rateAt(t); return Math.abs(e) < 0.25 * bpm() ? t + e : t; };
-    const d = lead(), now = ctx.currentTime + 0.01; let t0 = now; if (d) { const k = d.beatOf(d.posAt(now)), q = Math.ceil(k - 0.12); t0 = Math.max(now, now + (d.posOfBeat(q) - d.posAt(now)) / d.rateAt(now)); } v.at = t0;
-    const step = () => {
-      if (v.dead) return;
-      while (v.at < ctx.currentTime + 0.4) {
-        const x = bpm(), len = n && x ? n * x : b.duration, s = ctx.createBufferSource(), g = voice(i, 0), a = Math.max(v.at, ctx.currentTime), r = n && x ? b.duration / len : 1; s.buffer = b; s.playbackRate.value = r;
-        g.gain.setValueAtTime(0, a); g.gain.linearRampToValueAtTime(p.vol, a + 0.003); g.gain.setValueAtTime(p.vol, a + len - 0.003); g.gain.linearRampToValueAtTime(0, a + len + 0.002); s.connect(g); s.start(a); s.stop(a + len + 0.01); v.src.push(s); v.g.push(g);
-        s.onended = () => { g.disconnect(); v.src.splice(v.src.indexOf(s), 1); v.g.splice(v.g.indexOf(g), 1); }; v.sec = len; const nx = snap(a + len); v.at = nx > a + len / 2 ? nx : a + len;
-      }
-      v.t = setTimeout(step, 90);
-    };
-    v.beats = n; v.from = t0; live[i] = v; step(); lamp(i);
-  }
+  // "A tempo" (Vega, 2/1/2027): premi anche prima, il suono parte sul beat dopo, una volta sola. Chi preme appena in ritardo (un ottavo di beat) lo sente subito; senza un brano in onda parte subito
+  function onBeat() { const d = lead(), t = ctx.currentTime + 0.005; if (!d) return t; const pos = d.posAt(t), at = d.posOfBeat(Math.ceil(d.beatOf(pos) - 0.12)); return Math.max(t, t + (at - pos) / d.rateAt(t)); }
   let asked = Array(N).fill(0);
   async function hit(i, on = true, off = false) {
     const p = P(i); if (!p) return; const mode = p.s === 'riser' ? 'one' : p.mode, w = live[i];
     if (!on) { if (mode === 'hold') { asked[i]++; stop(i, 0.03); } return; } const ask = ++asked[i];
-    resumeAudio(); if (off) return stop(i, 0.06); if (w && (w.loop || (w.sec > LONG && !Object.hasOwn(LIB, p.s)) || p.s === 'riser') && mode !== 'hold') return stop(i, 0.08);
+    resumeAudio(); if (off) return stop(i, 0.06); if (w && ((w.sec > LONG && !Object.hasOwn(LIB, p.s)) || p.s === 'riser') && mode !== 'hold') return stop(i, 0.08);
     if (p.s === 'riser') return riser(i, p);
     let b = buf.get(p.s); if (!b) { try { b = await get(p.s); } catch (e) { return toast(`Non riesco ad aprire «${p.name}»: ricaricalo sul pad`); } if (ask !== asked[i] || P(i) !== p) return; } // intanto è stato rilasciato o ripremuto
-    stop(i, 0.006); if (mode === 'loop') return loop(i, p, b);
-    const g = voice(i, p.vol), s = ctx.createBufferSource(), v = { g: [g], src: [s], sec: b.duration }; s.buffer = b; s.connect(g); s.onended = () => { if (!v.dead) done(i, v); }; s.start(); live[i] = v; lamp(i);
+    const at = mode === 'loop' ? onBeat() : ctx.currentTime; stop(i, 0.006, at); // quello di prima suona fino al beat
+    const g = voice(i, p.vol), s = ctx.createBufferSource(), v = { g: [g], src: [s], sec: b.duration, at }; s.buffer = b; s.connect(g); s.onended = () => { if (!v.dead) done(i, v); }; s.start(at); live[i] = v; lamp(i);
   }
 
   // ---------- schermo ----------
   const pads = () => (body ? body.querySelectorAll('.kt-p') : []);
   function lamp(i) {
     const e = pads()[i], v = live[i]; if (!e) return; e.classList.toggle('play', !!v); const bar = e.querySelector('i'); if (!bar) return; bar.getAnimations().forEach((a) => a.cancel());
-    if (v && v.sec && !Motion.still) bar.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: v.sec * 1000, iterations: v.loop ? Infinity : 1, fill: 'forwards' });
+    if (v && v.sec && !Motion.still) bar.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: v.sec * 1000, delay: v.at ? Math.max(0, v.at - ctx.currentTime) * 1000 : 0, fill: 'both' });
   }
   function draw() {
     if (!body) return; const s = set(); body.classList.toggle('edit', !!body.dataset.edit);
@@ -265,7 +251,7 @@ const Kit = (() => {
       else if (b.dataset.do === 'lib') AutomixUI.pop(b, 'Suoni di MixMafia', Object.keys(LIB).map((k) => [k, LIB[k][0]]), p ? p.s : '', (k) => { put(at, { s: k, name: LIB[k][0], mode: 'one', vol: 1 }); warm(); });
     });
     body.addEventListener('input', (e) => {
-      const x = e.target, p = sel >= 0 ? P(sel) : null; if (x.dataset.k === 'all') { S.vol = +x.value; if (out) out.gain.setTargetAtTime(S.vol ** 2, ctx.currentTime, 0.015); } else if (x.dataset.k === 'one' && p) { p.vol = +x.value; const v = live[sel]; if (v && !v.loop) v.g[0].gain.setTargetAtTime(p.vol, ctx.currentTime, 0.015); }
+      const x = e.target, p = sel >= 0 ? P(sel) : null; if (x.dataset.k === 'all') { S.vol = +x.value; if (out) out.gain.setTargetAtTime(S.vol ** 2, ctx.currentTime, 0.015); } else if (x.dataset.k === 'one' && p) { p.vol = +x.value; const v = live[sel]; if (v) v.g[0].gain.setTargetAtTime(p.vol, ctx.currentTime, 0.015); }
       else if (x.classList.contains('kt-n') && p) { p.name = x.value.trim() || (LIB[p.s] || ['Suono'])[0]; const n = pads()[sel].querySelector('b'); if (n) n.textContent = p.name; } else return; save();
     });
     // un file dal computer, o un suono corto già in libreria
