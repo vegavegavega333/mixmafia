@@ -389,6 +389,11 @@ var DJAnalysis = (function () {
       }
       if (q) { firstBeat = (firstBeat + q * beatLen / 4) % beatLen; settle(); } }
 
+    // Kick col sub lento (808): le basse arrivano 30-50 ms dopo il colpo vero e la griglia si agganciava lì, in ritardo sul resto del brano.
+    // Se su tutto il brano gli attacchi a banda intera stanno molto più forti un filo prima, il beat è quello
+    { let here = 0, best = -1, at = 0; for (let off = -0.009; off <= 0.0091; off += 0.003) here = Math.max(here, gridSum(o, firstBeat + off, 1)); for (let off = -0.06; off <= -0.024; off += 0.003) { const v = gridSum(o, firstBeat + off, 1); if (v > best) { best = v; at = off; } }
+      if (best > here * 1.6) { firstBeat = ((firstBeat + at) % beatLen + beatLen) % beatLen; settle(); } }
+
     const nBeats = Math.floor((duration - firstBeat) / beatLen) + 1;
     const beatFrame = (k) => Math.round((firstBeat + k * beatLen - latency) * fps);
 
@@ -582,7 +587,7 @@ var DJAnalysis = (function () {
     const key = detectKey(y, sr);
 
     return {
-      version: 8, duration, bpm, beatLen, firstBeat, nBeats, barOffset: bar, phraseOffset: phrase, beatTimes,
+      version: 8, kick: 1, duration, bpm, beatLen, firstBeat, nBeats, barOffset: bar, phraseOffset: phrase, beatTimes,
       tempoConfidence, key, energy, loudDb,
       introEnd, outroStart, mixIn, firstSoundBeat: firstSound, lastSoundBeat: lastSound,
       lowBeats: (function () { const srt = Float32Array.from(bLow).sort(); const ref = srt[Math.floor(srt.length * 0.9)] || 1; const o8 = new Uint8Array(nBeats); for (let k = 0; k < nBeats; k++) o8[k] = Math.min(255, Math.round(200 * bLow[k] / ref)); return o8; })(),

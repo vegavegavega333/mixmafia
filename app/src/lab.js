@@ -184,8 +184,8 @@ const Lab = {
       else if (m === 'brake') { body(k0); shut(k0); const t = tB(k0), z = tB(E), s = A.piece(co, buf, t, pos(k0), p.rO, z); s.playbackRate.setValueAtTime(p.rO, t); s.playbackRate.linearRampToValueAtTime(0.03, z); }
       else if (m === 'backspin') { body(k0); shut(k0); this.spin(A, co, buf, pos(k0), tB(k0), tB(E)); }
       else if (m === 'scratch') {
-        body(fs); shut(fs); const n = S.rate + 1, P = pos(fs), seg = 0.5 * per, rb = this.back(buf, P + seg, seg), d = 0.5 / n, C = new Float32Array(24), top = Math.min(3, seg / (d * u) * 1.5); for (let i = 0; i < 24; i++) C[i] = 0.08 + top * Math.sin(Math.PI * i / 23);
-        for (let k = fs; k < E - 0.01; k++) { if (F > 4 && (k - fs) % 4 === 0 && k < L - 2) { put(k, pos(k), 1); continue; } for (let q = 0; q < 2 * n; q++) { const w = k + q * d; if (w + d > E) break; const s = A.piece(co, q % 2 ? rb : buf, tB(w), q % 2 ? 0 : P, 0.01, tB(w + d), 1.1); s.playbackRate.setValueCurveAtTime(C, tB(w), d * u * 0.96); } }
+        body(fs); shut(fs); const n = S.rate + 1;
+        for (let k = fs; k < E - 0.01; k++) { if (F > 4 && (k - fs) % 4 === 0 && k < L - 2) { put(k, pos(k), 1); continue; } Vinyl.strokes(co, buf, pos(k), tB(k), u / n, Math.min(n, Math.floor((E - k) * n + 0.1))); } // disco vero (vinyl.js)
       } else body(EB);
       if (flick) { shut(EB); this.spin(A, co, buf, pos(EB), tB(EB), tB(E)); }
     };

@@ -8,7 +8,7 @@ const Moves = {
   LONG: 24, // secondi: oltre, 32 beat insieme trascinano (tolti house e techno)
   PRE: 0.07, // quanto prima del colpo sono già aperti i bassi del nuovo
   UP: 1.07, DOWN: 0.85, // fin dove il vecchio può accelerare o rallentare. I pollici giù stanno a +8,2%, +9,4% e +29%, i cuori fino a +6,7%
-  OWN: ['tapestop', 'echo', 'reverb', 'backspin', 'roll', 'looproll', 'scratch', 'brake', 'slam'],
+  OWN: ['tapestop', 'echo', 'reverb', 'backspin', 'roll', 'looproll', 'scratch', 'brake', 'slam', 'spinback', 'longspin', 'baby', 'rewind', 'release', 'drag', 'transformer'],
   LOOPS: ['bassswap', 'breakdown', 'xfilter', 'eqblend', 'filter', 'slam', 'echo', 'reverb'],
 
   // ---------- BPM troppo distanti ----------
@@ -26,11 +26,11 @@ const Moves = {
   },
   // quanti beat (suoi) dura l'uscita e da quale comincia il gesto. Prima del gesto il nuovo tace: due batterie a tempi diversi fanno solo confusione
   ownLen(O, p, u) { const v = O.a.beatLen / (O.rate || 1); return { v, n: 8 * v <= (p.L - 4) * u ? 8 : 4 }; },
-  ownFrom(style, n) { return { tapestop: n - 4, brake: n - 2, backspin: n - 2, scratch: n - 4, roll: n / 2, looproll: n / 2, slam: n / 2 }[style] ?? n / 2; },
+  ownFrom(style, n, v) { if (Vinyl.is(style)) return n - Vinyl.span(style, n, v).k; return { tapestop: n - 4, brake: n - 2, backspin: n - 2, scratch: n - 4, roll: n / 2, looproll: n / 2, slam: n / 2 }[style] ?? n / 2; },
   // i bassi del nuovo si aprono sulla prima battuta dopo l'uscita: l'intro suona intera, e il drop arriva intero. Se gira il suo drop, sul drop
   ownLow(O, I, p, u) { const { v, n } = this.ownLen(O, p, u); return p.loopIn || p.bed ? p.L : Math.min(p.L, Math.ceil((n * v) / u / 4) * 4); },
   ownExit(A, x, style) {
-    const { O, I, p, tS, tB, tD, L, u, co, ci, curve, lin, now, lift, lift0 } = x, { v, n } = this.ownLen(O, p, u), vB = (k) => tS + k * v, vD = vB(n), from = this.ownFrom(style, n), g = co.autoGain.gain;
+    const { O, I, p, tS, tB, tD, L, u, co, ci, curve, lin, now, lift, lift0 } = x, { v, n } = this.ownLen(O, p, u), vB = (k) => tS + k * v, vD = vB(n), from = this.ownFrom(style, n, v), g = co.autoGain.gain;
     const out = (k0, k1, shape) => { const a = vB(k0), z = Math.min(vB(k1), vD - 0.008); g.setValueAtTime(1, a); g.setValueCurveAtTime(curve(1, 0, shape || 'cos').map((y) => Math.pow(Math.max(0, y), 1.5)), a + 0.001, Math.max(0.01, z - a - 0.002)); };
     const lowOut = (k, w) => lin(co.autoLow.gain, 0, vB(k) - 0.03, -40, vB(k) + (w || 0.008));
     const y = { ...x, p: { ...p, far: null, flow: false, rO: O.rate, share: false }, tB: vB, tD: vD, L: n, u: v, out, lowOut, swapK: n, half: vB(n / 2), clash: null, cut: null, hand: null };
