@@ -33,7 +33,8 @@ const VoteSync = {
   row(a, b, r, P) {
     const how = {}; for (const st of Object.keys(r.s)) { const h = r.how && r.how.style === st ? r.how : P.H.get([a, b, st].join('\n')); if (h) how[st] = h; }
     const o = { s: r.s, f: r.f, note: r.note, how, a: P.T.get(a), b: P.T.get(b) };
-    if (JSON.stringify(o).length > this.ROW) o.how = {}; // un piano fuori misura non deve fermare gli altri voti
+    if (r.log) o.log = r.log.slice(); const big = () => JSON.stringify(o).length > this.ROW; while (o.log && o.log.length > 6 && big()) o.log.shift(); // troppi: partono i più recenti
+    if (big()) o.how = {}; // un piano fuori misura non deve fermare gli altri voti
     return { a, b, at: r.at || 1, r: o };
   },
   todo(o) {
@@ -44,6 +45,10 @@ const VoteSync = {
     return L;
   },
   // voti dati su un altro computer: vince il più recente. Quelli tolti altrove qui restano: meglio un voto in più che perderli tutti per un errore
+  list(r, at) { // quello che arriva dal server, ripulito
+    const L = Array.isArray(r.log) ? r.log.filter((x) => x && (x.st === '' || fxById(x.st)) && Math.abs(x.v) === 1 && x.at > 0).slice(-Votes.LOG).map((x) => { const e = { st: x.st, v: x.v, at: +x.at }, t = typeof x.n === 'string' && VoteUI.text(x.n); if (t) e.n = t; if (x.h && typeof x.h === 'object') e.h = Backup.clean(x.h); return e; }) : undefined;
+    return { s: r.s, at, note: r.note, log: L };
+  },
   async pull(L, u) {
     let from = 0, since = this.sent(u).since, last = since;
     for (;;) {
@@ -51,11 +56,12 @@ const VoteSync = {
       const o = this.sent(u); let n = 0;
       for (const v of d.votes) {
         const r = v && v.r, at = v && +v.at; if (!r || !r.s || !(at > 0) || typeof v.a !== 'string' || typeof v.b !== 'string') continue;
-        const k = v.a + '\n' + v.b, mine = Votes.get(v.a, v.b); if (o.x[k]) continue; if (mine && (mine.at || 1) >= at) { if (mine.at === at) o.m[k] = at; continue; }
+        const k = v.a + '\n' + v.b, mine = Votes.get(v.a, v.b); if (o.x[k]) continue; if (mine && (mine.at || 1) >= at) { if (r.log && mine.at !== at) { const c = this.list(r, at); Votes.join(mine, c); for (const st of Object.keys(mine.s)) Votes.tell(mine, st); n++; } if (mine.at === at) o.m[k] = at; continue; }
         const s = {}; for (const st of Object.keys(r.s)) if ((st === '' || fxById(st)) && Math.abs(r.s[st]) === 1) s[st] = r.s[st]; if (!Object.keys(s).length) continue;
         const how = r.how || {}, up = Object.keys(s).find((st) => s[st] > 0 && how[st] && how[st].style === st), q = { s, how: up ? Backup.clean(how[up]) : null, at, u: this.tag(), f: {} };
         for (const st of Object.keys(s)) { const f = Taste.feat(r.f && r.f[st] ? { diff: r.f[st].d, g: r.f[st].g } : how[st]); if (f) q.f[st] = Backup.clean(f); }
         for (const st of Object.keys(s)) { const t = r.note && typeof r.note[st] === 'string' && VoteUI.text(r.note[st]); if (t) Votes.jot(q, st, t); }
+        q.log = this.list(r, at).log; if (!q.log) delete q.log; if (q.log || mine) Votes.join(q, mine); if (q.log) for (const st of Object.keys(s)) Votes.tell(q, st); // i voti dati qui non si perdono
         Votes.put(v.a, v.b, q); o.m[k] = at; n++;
       }
       if (d.votes.length) last = d.last || last; if (n) { Votes.save(); SetMemory.render(); }
