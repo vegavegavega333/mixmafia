@@ -14,11 +14,39 @@ concurrency:
   group: app-windows
   cancel-in-progress: false
 jobs:
+  # lo stesso identico codice ha già passato tutte le prove nella sua proposta? Allora non si rifanno. Nel dubbio si rifanno.
+  gia-provato:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      verdi: ${{ steps.cerca.outputs.verdi }}
+    steps:
+      - id: cerca
+        if: github.event_name == 'push'   # lanciata a mano le rifà sempre
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          albero=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          da=$(date -u -d '3 days ago' +%Y-%m-%d)
+          # solo prove di proposte nate in questo repository, finite tutte bene, con gli stessi identici file
+          prova=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?event=pull_request&status=success&created=%3E%3D$da&per_page=100" \
+            | jq -r --arg a "$albero" --arg r "$GITHUB_REPOSITORY" '[.workflow_runs[] | select(.conclusion == "success" and .head_repository.full_name == $r and .head_commit.tree_id == $a) | .html_url][0] // empty')
+          if [ -n "$albero" ] && [ -n "$prova" ]; then
+            echo "verdi=si" >> "$GITHUB_OUTPUT"
+            echo "Stesso codice già provato per intero: $prova" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Codice mai provato così com'è: partono tutte le prove" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
   # se una prova fallisce la versione non esce: resta quella di prima
   test:
+    needs: gia-provato
+    if: ${{ !cancelled() && needs.gia-provato.outputs.verdi != 'si' }}
     uses: ./.github/workflows/test.yml
+  # si prepara mentre girano le prove; a pubblicarla è solo "publish", che le aspetta
   windows:
-    needs: test
     runs-on: windows-latest
     env:
       MM_API: https://tvqrqhqhebqvltjiulwx.supabase.co/functions/v1/api
@@ -54,8 +82,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   # Solo questo passaggio può scrivere nel repository, e non esegue codice di altri: chi compila non ha le chiavi per pubblicare.
+  # Esce solo con l'installer pronto e le prove verdi: appena fatte, oppure già fatte sullo stesso codice.
   publish:
-    needs: windows
+    needs: [gia-provato, test, windows]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.gia-provato.result == 'success' && needs.gia-provato.outputs.verdi == 'si')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
