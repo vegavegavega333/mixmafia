@@ -152,7 +152,7 @@ const AutomixUI = {
       let d = nodes.get(k); nodes.delete(k);
       if (!d) { d = document.createElement('div'); d.className = 'qitem'; d.dataset.k = k; d.dataset.cov = t.id; }
       if (d._h !== h) { d._h = h; d.innerHTML = h; d._i = -1; }
-      if (d._i !== i) { d._i = i; d.firstChild.textContent = i + 1; for (const e of d.querySelectorAll('[data-qa]')) e.dataset.i = i; d.querySelector('.entry').dataset.qe = i; }
+      if (d._i !== i) { d._i = i; d.firstChild.textContent = i + 1; for (const e of d.querySelectorAll('[data-qa]')) { e.dataset.i = i; if (e.dataset.qa === 'up') e.title = e.ariaLabel = i ? 'Sposta su' : 'Metti come prossimo'; } d.querySelector('.entry').dataset.qe = i; }
       list.push(d);
     });
     // chi esce scivola via: verso l'alto se va sul deck, di lato se è stato tolto
