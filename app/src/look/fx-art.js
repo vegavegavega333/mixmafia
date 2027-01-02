@@ -13,7 +13,7 @@ const FxArt = {
   // ---------- al passaggio: una volta sola si vede lo switch accadere, poi torna il disegno fermo ----------
   // Il disegno è già una linea del tempo: si abbassa la luce e la si riaccende da sinistra a destra, con un chiarore dove "suona adesso".
   // HEAD = dove si è arrivati (0-100) al momento t (0-1), se non è un cammino regolare; SPIN = dischi e bobine che girano (sempre giri interi, così alla fine combaciano col disegno fermo); DROP = dove esplode il nuovo.
-  MS: 1700, DROP: { roll: 77, brake: 79, tapestop: 79, backspin: 74, scratch: 77, spinback: 77, longspin: 82, baby: 77, rewind: 78, slam: 68, silence: 72 },
+  MS: 1700, DROP: { roll: 77, brake: 79, tapestop: 79, backspin: 74, scratch: 77, spinback: 77, longspin: 82, baby: 77, rewind: 78, release: 77, drag: 78, transformer: 79, slam: 68, silence: 72 },
   HEAD: {
     roll: (t) => { const X = [4, 20, 33, 43, 50.5, 56, 60.5, 64, 77], i = X.length * Math.min(1, t / 0.72); return t < 0.72 ? X[Math.floor(i)] : 77 + (t - 0.72) * 90; },
     brake: (t) => t < 0.72 ? 74 * (1 - (1 - t / 0.72) ** 2.2) : 77 + (t - 0.72) * 90, tapestop: (t) => t < 0.72 ? 64 * (1 - (1 - t / 0.72) ** 2.2) : 77 + (t - 0.72) * 90,
@@ -97,6 +97,12 @@ const FxArt = {
     baby(o) { [8, 25, 42, 59].forEach((x) => { o.strand(o.A, (u) => [x - 4 + 8 * u, 31 - 22 * Math.sin(3.1416 * u) ** 0.8], { w: () => 1, n: 2, N: 36, dust: 14, core: 1.5 }); o.cell(x, 30, 2.5, o.A); }); o.drop(77); },
     // rewind: il disco e le frecce che tornano indietro, sempre più piano
     rewind(o) { o.ring(16, 20, 11.5, o.A, 1, 1.4); o.ring(16, 20, 7, o.A, 0.45, 0.7); o.cell(16, 20, 2.6, o.A); o.hit(16, 3, o.A, 0.9, 11); [[34, 10, 1], [45, 8.4, 0.85], [55.5, 6.8, 0.7], [65, 5.2, 0.55]].forEach(([x, h, a]) => o.strand(o.A, (u) => [x + h * 0.75 * Math.abs(2 * u - 1), 20 - h + 2 * h * u], { w: () => 0.9, n: 2, N: 20, dust: 12, core: 1.6, a: () => a })); o.drop(78); },
+    // release: due ventagli di fili che partono da un punto e si aprono, tagliati netti
+    release(o) { for (const x of [5, 37]) { o.cell(x, 20, 2.6, o.A); o.strand(o.A, (u) => [x + 26 * u, 20], { w: (u) => 1.5 + 11 * u, n: 9, wide: true, core: 1.3, dust: 40, a: (u) => 1 - 0.25 * u }); o.hit(x + 26.5, 13, o.A, 0.9); } o.drop(77); },
+    // drag: la nota ferma, trascinata su e poi giù
+    drag(o) { o.strand(o.A, (u) => [3 + 62 * u, 27 - 19 * Math.exp(-(((u - 0.62) / 0.16) ** 2)) + 5 * Math.max(0, u - 0.75) / 0.25], { w: () => 3.4, n: 5, N: 80, dust: 50, core: 1.7 }); o.cell(42, 8, 2.8, o.A); o.drop(78); },
+    // transformer: lo stesso suono aperto e chiuso dal fader, a blocchi
+    transformer(o) { [[4, 3], [10, 5], [18, 3], [24, 9], [36, 3], [42, 12], [57, 3], [62.5, 3]].forEach(([x, w]) => o.strand(o.A, (u) => [x + w * u, 20], { w: () => 11, n: Math.round(5 + w / 2), wide: true, core: 1.2, dust: 10 + w * 3, N: 14 })); o.drop(79); },
     filter(o) { o.strand(o.A, (u) => [2 + 90 * u, 17 - 13 * u ** 2], { w: (u) => 13 * (1 - u) ** 0.8 + 0.2, n: 14, wide: true, a: (u) => 1 - 0.4 * u, dust: 90 }); o.strand(o.B, (u) => [2 + 96 * u, 36 - 11 * u], { w: (u) => 0.4 + 6 * u, n: 8, a: (u) => 0.5 + 0.5 * u }); },
     reverb(o) { const g = o.g, R = o.R; for (let i = 0; i < 6; i++) { const r = 10 + i * 8.5, a = 0.95 * (1 - i / 6.6) ** 1.3, h = Math.min(0.75, Math.asin(Math.min(1, 12.5 / r))); for (const [w, k] of [[1.5, 1], [4, 0.14]]) { g.strokeStyle = o.ink(o.A, a * k, 0.1); g.lineWidth = w; g.beginPath(); g.arc(8, 15, r, -h, h); g.stroke(); } for (let j = 0; j < 16; j++) { const t = (R() - 0.5) * 2 * h, q = r + R() * 7; o.dot(8 + Math.cos(t) * q, 15 + Math.sin(t) * q, o.A, a * 0.8, 0.3, 0.3); } } o.cell(8, 15, 5.5, o.A); o.rise(0.45, 36, 11); },
     slam(o) { [[10, 57], [20, 43], [30, 29]].forEach(([y, x], i) => o.strand(o.A, (u) => [2 + (x - 2) * u, y], { w: () => 2.2, n: 4, dust: 26, core: 1.1 + i * 0.5 })); const g = o.g; for (let i = 0; i < 18; i++) { const t = i / 18 * 6.283 + 0.1, r = 12 + o.R() * 7; g.strokeStyle = o.ink(o.B, 0.6, 0.1); g.lineWidth = 0.55; g.beginPath(); g.moveTo(68 + Math.cos(t) * 6, 20 + Math.sin(t) * 8); g.lineTo(68 + Math.cos(t) * r, 20 + Math.sin(t) * r); g.stroke(); } o.drop(68, 7.5); },

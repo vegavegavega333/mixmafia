@@ -2127,6 +2127,9 @@ const FX = [
   { id: 'longspin', name: 'Long backspin', kind: 'fx', beats: 6, desc: 'Suonano insieme, poi il disco gira all\'indietro a lungo, sempre più lento' },
   { id: 'baby', name: 'Baby scratch', kind: 'fx', beats: 4, desc: 'Suonano insieme, poi la mano va avanti e indietro sulla cassa, a tempo' },
   { id: 'rewind', name: 'Rewind', kind: 'fx', beats: 3, desc: 'Suonano insieme, poi il disco riportato indietro a mano, giro dopo giro' },
+  { id: 'release', name: 'Release', kind: 'fx', beats: 2, desc: 'Suonano insieme, poi due lasciate di disco, secche e a tempo, prima del drop' },
+  { id: 'drag', name: 'Drag', kind: 'fx', beats: 2, desc: 'Suonano insieme, poi una nota trascinata a mano che sale e ricade sul drop' },
+  { id: 'transformer', name: 'Transformer', kind: 'fx', beats: 8, desc: 'Suonano insieme, poi il fader taglia il disco a raffica fino al drop' },
   { id: 'filter', name: 'Filter sweep', kind: 'fx', beats: 8, desc: 'Il vecchio sale piano col passa-alto mentre il nuovo si apre' },
   { id: 'reverb', name: 'Reverb wash', kind: 'fx', beats: 2, desc: 'Il vecchio si allontana in un lungo riverbero mentre il nuovo cresce' },
   { id: 'slam', name: 'Taglio sul drop', kind: 'fx', beats: 0, desc: 'Suonano insieme, il vecchio perde i bassi e il nuovo esplode sul drop' },
@@ -2136,8 +2139,8 @@ const fxById = (id) => FX.find(f => f.id === id);
 const STYLE_NAMES = Object.fromEntries(FX.map(f => [f.id, f.name]));
 const RANDOM_POOLS = {
   near: ['bassswap', 'eqblend', 'eqblend', 'vocalswap', 'xfilter', 'breakdown', 'looproll', 'looproll', 'roll', 'echo', 'filter'],      // BPM entro l'8%
-  mid: ['looproll', 'looproll', 'echo', 'brake', 'baby', 'spinback', 'rewind', 'roll', 'tapestop', 'reverb'],                      // 8-20%
-  far: ['brake', 'baby', 'backspin', 'echo', 'tapestop', 'roll', 'reverb', 'brake', 'spinback', 'longspin', 'rewind', 'silence', 'slam']               // oltre il 20%
+  mid: ['looproll', 'looproll', 'echo', 'brake', 'baby', 'spinback', 'rewind', 'release', 'drag', 'transformer', 'roll', 'tapestop', 'reverb'],                      // 8-20%
+  far: ['brake', 'baby', 'backspin', 'echo', 'tapestop', 'roll', 'reverb', 'brake', 'spinback', 'longspin', 'rewind', 'release', 'drag', 'transformer', 'silence', 'slam']               // oltre il 20%
 };
 // set "veloce" (trap, reggaeton, hip hop): come nei set latini/open format, tagli corti e drop secchi, blend brevi.
 // Pesi presi dal set di riferimento (Maloney, hip hop/baile funk, misurato sul segnale): ~55% dei cambi = bassi del vecchio
@@ -2145,12 +2148,12 @@ const RANDOM_POOLS = {
 // filtri e blend lunghi rari, effetti "da computer" quasi mai.
 // Vega (2026-12-21): i cambi secchi non piacciono, i due brani devono suonare insieme più a lungo. Taglio e pausa restano, ma meno spesso.
 const FAST_POOLS = {
-  near: ['bassswap', 'bassswap', 'eqblend', 'xfilter', 'vocalswap', 'vocalswap', 'looproll', 'looproll', 'reverb', 'reverb', 'echo', 'filter', 'slam', 'slam', 'silence', 'baby', 'spinback', 'longspin', 'rewind', 'backspin', 'roll'],
-  mid: ['looproll', 'looproll', 'reverb', 'reverb', 'echo', 'echo', 'slam', 'silence', 'backspin', 'brake', 'baby', 'spinback', 'longspin', 'rewind', 'roll'],
-  far: ['reverb', 'reverb', 'echo', 'echo', 'brake', 'backspin', 'baby', 'spinback', 'longspin', 'rewind', 'tapestop', 'silence']
+  near: ['bassswap', 'bassswap', 'eqblend', 'xfilter', 'vocalswap', 'vocalswap', 'looproll', 'looproll', 'reverb', 'reverb', 'echo', 'filter', 'slam', 'slam', 'silence', 'baby', 'spinback', 'longspin', 'rewind', 'release', 'drag', 'transformer', 'backspin', 'roll'],
+  mid: ['looproll', 'looproll', 'reverb', 'reverb', 'echo', 'echo', 'slam', 'silence', 'backspin', 'brake', 'baby', 'spinback', 'longspin', 'rewind', 'release', 'drag', 'transformer', 'roll'],
+  far: ['reverb', 'reverb', 'echo', 'echo', 'brake', 'backspin', 'baby', 'spinback', 'longspin', 'rewind', 'release', 'drag', 'transformer', 'tapestop', 'silence']
 };
 // stili senza blend lungo: si usano quando le tonalità si scontrano
-const CUT_STYLES = ['slam', 'silence', 'echo', 'looproll', 'backspin', 'brake', 'roll', 'scratch', 'spinback', 'longspin', 'baby', 'rewind', 'filter', 'reverb'];
+const CUT_STYLES = ['slam', 'silence', 'echo', 'looproll', 'backspin', 'brake', 'roll', 'scratch', 'spinback', 'longspin', 'baby', 'rewind', 'release', 'drag', 'transformer', 'filter', 'reverb'];
 const STEM_STYLES = ['vocalswap', 'weave']; // vogliono voce e base separate
 const SEAM_IN = Float32Array.from([0, 0.36, 0.65, 0.88, 1]), SEAM_OUT = SEAM_IN.slice().reverse();
 const sumDb = (e) => 10 * Math.log10(e.reduce((x, v) => x + 10 ** (v / 10), 0)); // tre fasce in dB, sommate
@@ -2757,7 +2760,8 @@ const Automix = {
       case 'filter': w = (end ? 0.8 : 1.2) * (thin ? 0.8 : 1.1); break;
       case 'slam': case 'silence': w = t.hit > 0.65 ? 1.4 : t.hit < 0.3 ? 0.5 : 1; break; // il vuoto vale se dopo il drop colpisce
       case 'scratch': case 'backspin': w = (t.club ? 0.5 : 1.1) * (t.brk ? 0.7 : 1); break;
-      case 'spinback': case 'longspin': case 'baby': case 'rewind': w = (t.club ? 0.25 : 0.5) * (t.brk ? 0.7 : 1); break; // sono quattro: insieme pesano come due
+      case 'spinback': case 'longspin': case 'baby': case 'rewind': w = (t.club ? 0.25 : 0.5) * (t.brk ? 0.7 : 1); break; // sono tanti: insieme pesano come due o tre
+      case 'release': case 'drag': case 'transformer': w = (t.club ? 0.12 : 0.25) * (t.brk ? 0.7 : 1); break; // rifatti e non ancora giudicati da Vega: più di rado
       case 'brake': case 'tapestop': w = (t.club ? 0.6 : 1) * (t.brk ? 0.6 : 1); break;
     }
     return w;

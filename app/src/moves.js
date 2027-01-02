@@ -8,7 +8,7 @@ const Moves = {
   LONG: 24, // secondi: oltre, 32 beat insieme trascinano (tolti house e techno)
   PRE: 0.07, // quanto prima del colpo sono già aperti i bassi del nuovo
   UP: 1.07, DOWN: 0.85, // fin dove il vecchio può accelerare o rallentare. I pollici giù stanno a +8,2%, +9,4% e +29%, i cuori fino a +6,7%
-  OWN: ['tapestop', 'echo', 'reverb', 'backspin', 'roll', 'looproll', 'scratch', 'brake', 'slam', 'spinback', 'longspin', 'baby', 'rewind'],
+  OWN: ['tapestop', 'echo', 'reverb', 'backspin', 'roll', 'looproll', 'scratch', 'brake', 'slam', 'spinback', 'longspin', 'baby', 'rewind', 'release', 'drag', 'transformer'],
   LOOPS: ['bassswap', 'breakdown', 'xfilter', 'eqblend', 'filter', 'slam', 'echo', 'reverb'],
 
   // ---------- BPM troppo distanti ----------
