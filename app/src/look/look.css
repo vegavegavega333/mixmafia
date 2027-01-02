@@ -276,6 +276,8 @@ header .round-sm{width:34px;height:34px;border-radius:10px;border:0;background:r
 #lib td{max-width:none}
 #lib th{overflow:hidden}
 #lib td.num:nth-child(7){padding-right:14px}
+/* numero del brano sempre intero: quattro cifre anche nella colonna stretta (38px), senza togliere spazio al titolo */
+#libBody tr.trk td:first-child{padding-left:6px;padding-right:3px}
 #libBody td.act{position:sticky;right:0;width:0;padding:0;overflow:visible}
 #libBody tr.trk td.act{display:table-cell}
 .rowact{position:absolute;right:calc(322px + var(--qw));top:0;bottom:0;display:flex;align-items:center;gap:4px;padding:0 10px 0 34px;background:linear-gradient(90deg,transparent,#191b20 30px);opacity:0;pointer-events:none;transition:opacity .16s}
