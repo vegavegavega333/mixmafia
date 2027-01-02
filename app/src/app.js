@@ -2147,11 +2147,11 @@ const FX = [
   { id: 'scratch', name: 'Scratch', kind: 'fx', beats: 2, desc: 'Suonano insieme, poi scratch a tempo sul vecchio sopra il nuovo' },
   { id: 'spinback', name: 'Spinback', kind: 'fx', beats: 2, desc: 'Suonano insieme, poi un disco tirato indietro di scatto che perde forza fino al drop' },
   { id: 'longspin', name: 'Long backspin', kind: 'fx', beats: 6, desc: 'Suonano insieme, poi il disco gira all\'indietro a lungo, sempre più lento' },
-  { id: 'baby', name: 'Baby scratch', kind: 'fx', beats: 4, desc: 'Suonano insieme, poi la mano va avanti e indietro sulla cassa, a tempo' },
+  { id: 'baby', name: 'Baby scratch', kind: 'fx', beats: 4, desc: 'Suonano insieme, poi la mano scratcha il vecchio avanti e indietro, due volte larga e due stretta, fino al drop' },
   { id: 'rewind', name: 'Rewind', kind: 'fx', beats: 3, desc: 'Suonano insieme, poi il disco riportato indietro a mano, giro dopo giro' },
   { id: 'release', name: 'Release', kind: 'fx', beats: 2, desc: 'Suonano insieme, poi due lasciate di disco, secche e a tempo, prima del drop' },
   { id: 'drag', name: 'Drag', kind: 'fx', beats: 2, desc: 'Suonano insieme, poi una nota trascinata a mano che sale e ricade sul drop' },
-  { id: 'transformer', name: 'Transformer', kind: 'fx', beats: 8, desc: 'Suonano insieme, poi il fader taglia il disco a raffica fino al drop' },
+  { id: 'transformer', name: 'Transformer', kind: 'fx', beats: 8, desc: 'Suonano insieme, poi la mano scratcha il vecchio e il fader lo taglia a raffica fino al drop' },
   { id: 'filter', name: 'Filter sweep', kind: 'fx', beats: 8, desc: 'Il vecchio sale piano col passa-alto mentre il nuovo si apre' },
   { id: 'reverb', name: 'Reverb wash', kind: 'fx', beats: 2, desc: 'Il vecchio si allontana in un lungo riverbero mentre il nuovo cresce' },
   { id: 'slam', name: 'Taglio sul drop', kind: 'fx', beats: 0, desc: 'Suonano insieme, il vecchio perde i bassi e il nuovo esplode sul drop' },
@@ -3611,12 +3611,12 @@ const Automix = {
         if (p.share) { delay(); send(co.echoSend.gain, L - 2, L - 1, 0.3, L - 0.6); x.tail = 3; } cut(); break;
       }
       case 'scratch': {
-        // 8 beat: prima la mano sul disco alternata al brano, poi sempre più fitta, col nuovo sotto. Il disco è vero (vinyl.js), non un pezzo del brano
-        const S = Math.min(8, L / 2), k0 = L - S, P = last(k0), beats = S >= 8 ? [0, 1, 0, 1, 0, 1, 1, 1] : [0, 1, 1, 1]; lowOut(L - 0.05);
+        // 8 beat: prima la mano sul disco alternata al brano, poi sempre più fitta, col nuovo sotto. La mano prende il brano dov'è arrivato (vinyl.js)
+        const S = Math.min(8, L / 2), k0 = L - S, beats = S >= 8 ? [0, 1, 0, 1, 0, 1, 1, 1] : [0, 1, 1, 1]; lowOut(L - 0.05);
         beats.forEach((scr, i) => {
-          if (!scr) return; const a = tB(k0 + i), n = i >= S - 2 ? 4 : 2;
+          if (!scr) return; const a = tB(k0 + i), n = i >= S - 2 ? (u > 0.52 ? 4 : 3) : 2;
           lin(co.gate.gain, 1, a - 0.004, 0, a + 0.002); lin(co.gate.gain, 0, a + u - 0.004, beats[i + 1] === 0 ? 1 : 0, a + u + 0.002);
-          Vinyl.strokes(co, O.buffer, P, a, u / n, n);
+          Vinyl.strokes(co, O.buffer, last(k0 + i), a, u / n, n);
         });
         cut(); break;
       }
