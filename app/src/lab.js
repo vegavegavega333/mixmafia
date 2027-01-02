@@ -185,7 +185,7 @@ const Lab = {
       else if (m === 'backspin') { body(k0); shut(k0); this.spin(A, co, buf, pos(k0), tB(k0), tB(E)); }
       else if (m === 'scratch') {
         body(fs); shut(fs); const n = S.rate + 1;
-        for (let k = fs; k < E - 0.01; k++) { if (F > 4 && (k - fs) % 4 === 0 && k < L - 2) { put(k, pos(k), 1); continue; } Vinyl.strokes(co, buf, pos(k), tB(k), u / n, Math.min(n, Math.floor((E - k) * n + 0.1))); } // disco vero (vinyl.js)
+        for (let k = fs; k < E - 0.01; k++) { if (F > 4 && (k - fs) % 4 === 0 && k < L - 2) { put(k, pos(k), 1); continue; } Vinyl.strokes(co, buf, pos(k), tB(k), u / n, Math.min(n, Math.floor((E - k) * n + 0.1))); } // la mano sul brano (vinyl.js)
       } else body(EB);
       if (flick) { shut(EB); this.spin(A, co, buf, pos(EB), tB(EB), tB(E)); }
     };
