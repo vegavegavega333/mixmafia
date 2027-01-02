@@ -16,7 +16,8 @@ const B2B = (() => {
   const fmtCode = (c) => c;
   // codice scelto da chi crea la jam: lettere e numeri, da 4 a 12 (maiuscole e minuscole uguali)
   const cleanCode = (s) => String(s || '').toUpperCase().normalize('NFD').replace(/[^A-Z0-9]/g, '').slice(0, 12);
-  const me = () => { const p = Profile.get(); return { name: p.name || 'DJ', photo: p.photo || '', u: Friends.handle }; };
+  const soul = (f, v) => { try { return SoulLive[f](v); } catch (e) { return null; } }; // solo disegno: se manca, il B2B va avanti
+  const me = () => { const p = Profile.get(); return { name: p.name || 'DJ', photo: p.photo || '', u: Friends.handle, soul: soul('mine') }; };
   const okUser = (s) => (typeof s === 'string' && /^.{1,60}#\d{4,8}$/.test(s) ? s : '');   // nome e numero, per chiedersi l'amicizia
   const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/\b(feat|ft)\b\.?/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   // titolo e artista per riconoscere lo stesso brano sui due PC. "(Intro)" tra parentesi e basta: vale il titolo com'è scritto
@@ -108,7 +109,7 @@ const B2B = (() => {
     // chi ospita: accetta solo "knock" da chi non è ancora dentro
     if (S.role === 'host' && (!partner || partner.id !== from)) {
       if (ev === 'knock') {
-        const r = { id: from, name: String(p.name || 'DJ').slice(0, 40), photo: okPhoto(p.photo), u: okUser(p.u) }, back = !!(p.tok && S.ptok && p.tok === S.ptok);
+        const r = { id: from, name: String(p.name || 'DJ').slice(0, 40), photo: okPhoto(p.photo), u: okUser(p.u), soul: soul('clean', p.soul) }, back = !!(p.tok && S.ptok && p.tok === S.ptok);
         // lo stesso DJ che rientra (pagina ricaricata, rete tornata): dentro da solo, senza richiederlo
         if (back) { partner = r; lastPartner = null; pend = pend.filter((x) => x.id !== from); full(); C.send('welcome', Object.assign(me(), { jam, v: jamV, tok: S.ptok }), from); Jam.reset(); burst(from); toast(r.name + ' è rientrato nella jam'); paint(); return; }
         if (partner) { C.send('nope', { why: 'full' }, from); return; }
@@ -119,7 +120,7 @@ const B2B = (() => {
     }
     if (S.role === 'guest' && ev === 'nope') { const m = p.why === 'full' ? 'La jam è già piena.' : 'Troppe richieste in attesa: riprova tra poco.'; lastTry = S.code; close(false); status = m; toast(m); paint(); return; }
     if (S.role === 'guest' && ev === 'welcome') {
-      partner = { id: from, name: String(p.name || 'DJ').slice(0, 40), photo: okPhoto(p.photo), u: okUser(p.u) };
+      partner = { id: from, name: String(p.name || 'DJ').slice(0, 40), photo: okPhoto(p.photo), u: okUser(p.u), soul: soul('clean', p.soul) };
       const back = !!S.tok; S.tok = String(p.tok || ''); save();
       jam = Array.isArray(p.jam) ? p.jam.map(cleanJamItem).filter(Boolean).slice(-200) : []; jamV = p.v || 0; status = ''; toast((back ? 'Di nuovo nella jam di ' : 'Sei nella jam di ') + partner.name);
       C.send('prof', me(), from); burst(from); paint(); return;
@@ -129,7 +130,7 @@ const B2B = (() => {
       // il socio pensava di essersi perso (rete) ma per me è ancora dentro: gli ridico benvenuto
       case 'knock': if (S.role === 'host' && p.tok && p.tok === S.ptok) { C.send('welcome', Object.assign(me(), { jam, v: jamV, tok: S.ptok }), from); Jam.reset(); } break;
       case 'decks': if (p.n != null && remote.n != null && p.n <= remote.n) break; remote = { A: cleanDeck(p.A), B: cleanDeck(p.B), at: now(), from, n: p.n, am: p.am && typeof p.am === 'object' ? p.am : null }; break;
-      case 'prof': partner.name = String(p.name || 'DJ').slice(0, 40); partner.photo = okPhoto(p.photo); partner.u = okUser(p.u); paint(); break;
+      case 'prof': partner.name = String(p.name || 'DJ').slice(0, 40); partner.photo = okPhoto(p.photo); partner.u = okUser(p.u); partner.soul = soul('clean', p.soul); paint(); break;
       case 'jam': if (p.v != null && p.v < jamV) break; jamV = p.v || 0; jam = Array.isArray(p.list) ? p.list.map(cleanJamItem).filter(Boolean).slice(-200) : []; paintJam(); break;  // in ordine: un messaggio vecchio arrivato tardi non sovrascrive
       case 'jop': if (S.role === 'host') jamOp(p, partner); break;
       case 'bye': toast(partner.name + ' è uscito dalla jam'); if (S.role === 'host') { S.ptok = null; lastPartner = null; save(); } if (S.role === 'guest') { partner = null; status = 'La stanza è stata chiusa.'; close(true); S = null; sessionStorage.removeItem(K.sess); } else { partner = null; } paint(); break;

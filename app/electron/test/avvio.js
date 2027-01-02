@@ -23,7 +23,10 @@ let bad = 0; const ok = (c, m, x) => { if (!c) bad++; console.log(c ? 'OK  ' : '
         for (const l of L) { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-usb-')); fs.mkdirSync(path.join(d, 'Engine Library', 'Database2'), { recursive: true }); fs.writeFileSync(path.join(d, 'Engine Library', 'Database2', 'm.db'), ''); fs.writeFileSync(path.join(d, l[0] + '.txt'), ''); sub(l, d); }
         let u = []; for (let i = 0; i < 40 && u.length < 2; i++) { await W(500); u = (await p.evaluate(() => mmUsb.drives())).filter((d) => L.includes(d.letter + ':')); }
         ok(u.length === 2, 'vede due chiavette insieme', u); console.log('     nomi:', u.map((d) => d.root + ' ' + d.name).join(', '));
-        ok(u.every((d) => d.name && d.name !== d.letter), 'nome dell\'unità e non solo la lettera', u);
+        ok(u.every((d) => d.name.endsWith(` (${d.letter}:)`)), 'nome dell\'unità con la lettera, come in Esplora file', u); console.log('     numeri:', u.map((d) => d.id || 'nessuno').join(', '));
+        // il comando vero, sul disco del sistema: deve dare numero di serie e modello
+        const cmd = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8').match(/const cmd = "(.*Win32_LogicalDisk.*)";/)[1], out = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { encoding: 'utf8', timeout: 60000 }).stdout;
+        ok(/^C:\|id\|[0-9A-F]+\r?$/m.test(out) && /^C:\|hw\|\S/m.test(out), 'numero di serie e modello da Windows', out); console.log('     ' + out.trim().split(/\r?\n/).join('\n     '));
         const f = []; for (const d of u) f.push((await p.evaluate((r) => mmUsb.list(r, ''), d.root)).map((x) => x.name).join()); ok(/Y\.txt/.test(f[0]) && /Z\.txt/.test(f[1]), 'legge i file di tutte e due', f);
         await p.waitForFunction(() => __dj.Usb.devs.length >= 2 && !__dj.Usb.busy, null, { timeout: 20000 }); ok(await p.evaluate(() => new Set(__dj.Usb.devs.map((d) => d.name)).size === __dj.Usb.devs.length), 'due righe con nomi diversi', await p.evaluate(() => __dj.Usb.devs.map((d) => d.name)));
       } finally { for (const l of L) sub(l, '/d'); }
