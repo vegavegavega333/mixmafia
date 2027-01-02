@@ -103,14 +103,31 @@ function readLabels() {
     });
   });
 }
-// i nomi non fermano la lettura: se tardano, la chiavetta compare come "Chiavetta E" e prende il suo nome appena arriva
+// numero di serie del volume (la lettera può cambiare da una volta all'altra, lui no) e marca, per chi non ha un'etichetta. A parte, perché è più lento dei nomi
+const facts = new Map(), asks = new Map(); let digging = null;
+function readFacts() {
+  return new Promise((done) => {
+    const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const cmd = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2 or DriveType=3' | % { $_.DeviceID + '|id|' + $_.VolumeSerialNumber }; Get-CimInstance Win32_DiskDrive | % { $m = $_.Model; Get-CimAssociatedInstance -InputObject $_ -ResultClassName Win32_DiskPartition | % { Get-CimAssociatedInstance -InputObject $_ -ResultClassName Win32_LogicalDisk } | % { $_.DeviceID + '|hw|' + $m } }";
+    execFile(exe, ['-NoProfile', '-NonInteractive', '-Command', cmd], { timeout: 12000, windowsHide: true }, (err, out) => {
+      const m = new Map(); for (const l of String(out || '').split(/\r?\n/)) { const x = /^([A-Z]:)\|(id|hw)\|(.*)$/i.exec(l); if (x && x[3].trim()) { const r = x[1].toUpperCase() + '\\'; m.set(r, { ...m.get(r), [x[2]]: x[3].trim() }); } }
+      done(m);
+    });
+  });
+}
+// "SanDisk Ultra USB Device" è una SanDisk; chi scrive solo "USB Disk" o "Generic" non dice la marca
+const brand = (hw) => { const w = String(hw || '').split(/[\s_]+/)[0].replace(/[\\/|]/g, ''); return /^(usb|generic|general|mass|flash|storage|multi|disk|disco|vendor|removable|msft|unknown)/i.test(w) || w.length < 2 ? '' : w; };
+// i nomi non fermano la lettura: se tardano, la chiavetta compare come "Unità USB (E:)" e prende il suo nome appena arriva
 async function askLabels(roots) {
   if (process.platform !== 'win32') return;
+  const dig = roots.filter((r) => letterOf(r) && !(facts.get(r) || {}).id && (asks.get(r) || 0) < 3);
+  if (dig.length && !digging) digging = readFacts().then((m) => { for (const r of dig) { const v = m.get(r.toUpperCase()); if (v) facts.set(r, v); if (!v || !v.id) asks.set(r, (asks.get(r) || 0) + 1); } }).finally(() => { digging = null; });
   const need = roots.filter((r) => letterOf(r) && !labels.has(r) && (tries.get(r) || 0) < 4);
   if (need.length && !asking) asking = readLabels().then((m) => { for (const r of need) { const v = m.get(r.toUpperCase()); if (v) labels.set(r, v); else tries.set(r, (tries.get(r) || 0) + 1); } }).finally(() => { asking = null; });
-  if (asking) await within(asking, 2500);
+  if (asking || digging) await within(Promise.all([asking, digging]), 2500);
 }
-const nameOf = (r) => (labels.get(r) || {}).name || path.basename(r) || 'Chiavetta ' + letterOf(r);
+// come in Esplora file e quando la si espelle: "SanDisk (D:)"
+const nameOf = (r) => { const L = letterOf(r), n = (labels.get(r) || {}).name; return L ? `${n || brand((facts.get(r) || {}).hw) || 'Unità USB'} (${L}:)` : path.basename(r) || 'Chiavetta'; };
 // Asincrona: un disco lento, addormentato o di rete non deve bloccare la finestra (prima si aspettavano tutti prima di aprirla).
 const exists = (p) => fs.promises.access(p).then(() => true, () => false);
 const within = (p, ms) => { let t; return Promise.race([p, new Promise((ok) => { t = setTimeout(ok, ms); })]).finally(() => clearTimeout(t)); };
@@ -131,13 +148,13 @@ async function scanDrives() {
   // cartelle o chiavette scelte a mano: restano finché esistono
   for (const p of picked.slice()) if (!(await exists(p))) picked = picked.filter((x) => x !== p);
   const all = (await Promise.all(candidates().map(probe))).filter(Boolean);
-  for (const m of [labels, tries]) for (const r of m.keys()) if (!all.some((d) => d.root === r)) m.delete(r);
+  for (const m of [labels, tries, facts, asks]) for (const r of m.keys()) if (!all.some((d) => d.root === r)) m.delete(r);
   await askLabels(all.map((d) => d.root));
   // con un database da DJ sempre; senza, solo le unità rimovibili (tipo 2 per Windows): sono chiavette con dei brani, non dischi del PC
   const list = all.filter((d) => d.engine || d.pioneer || d.serato || (labels.get(d.root) || {}).type === 2);
   list.sort((a, b) => (a.root < b.root ? -1 : 1));
   for (const p of picked) if (!list.some(d => d.root === p)) list.push({ root: p });
-  return list.map((d) => ({ ...d, letter: letterOf(d.root), name: nameOf(d.root) }));
+  return list.map((d) => ({ ...d, letter: letterOf(d.root), name: nameOf(d.root), label: (labels.get(d.root) || {}).name || '', id: (facts.get(d.root) || {}).id || '' }));
 }
 function assertLocal(e) { if (!isLocal(e.sender)) throw new Error('accesso negato'); }
 function inside(root, rel) {
