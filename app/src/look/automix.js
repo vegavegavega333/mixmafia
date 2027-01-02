@@ -18,8 +18,16 @@ const AutomixUI = {
     m.addEventListener('toggle', () => { try { localStorage.setItem('mmAmMore', m.open ? '1' : '0'); } catch (e) { } });
     $('#amAuto').addEventListener('change', () => this.sum()); this.sum();
   },
+  // scheda Switch: contorno bianco = scelto per il prossimo, "Fisso" = l'Automix usa sempre quello. Il tasto fissa quello scelto o toglie il fisso
+  pinned() { const v = $('#amSwitch').value; return v && v !== 'random' && v !== 'auto' ? v : ''; },
+  fxMarks() {
+    const on = Automix.pick && Automix.pick.id, pin = this.pinned(), u = $('#fxUse'), off = pin && (!on || on === pin);
+    for (const b of document.querySelectorAll('#fxGrid [data-fx]')) { const x = b.dataset.fx === on; b.classList.toggle('on', x); b.setAttribute('aria-pressed', x); b.classList.toggle('pin', b.dataset.fx === pin); }
+    u.textContent = off ? 'Togli fisso' : 'Fissa in Automix'; u.title = off ? "L'Automix torna a scegliere da solo" : "L'Automix userà sempre lo switch scelto, finché non lo togli";
+  },
   // solo ciò che non è di partenza; se è tutto di partenza, "Automatico"
   sum() {
+    this.fxMarks();
     const t = (id) => { const s = $(id), o = s.selectedOptions[0], d = [...s.options].find((x) => x.defaultSelected) || s.options[0]; return !o || o === d ? '' : o.text; }, len = t('#amLen'), pace = t('#amPace');
     const L = [$('#amAuto').checked ? '' : 'Parziale', len, pace && 'Ritmo ' + pace.toLowerCase(), t('#amEnergy'), t('#amPoint'), t('#amSwitch'), Styles.cur && !Styles.trial ? 'by ' + Styles.cur.by : ''].filter(Boolean), s = L.join(', ') || 'Automatico', e = $('#amSum');
     if (e.textContent !== s) { e.textContent = s; e.title = s; } e.classList.toggle('set', !!L.length);

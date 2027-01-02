@@ -2181,7 +2181,14 @@ const STEM_STYLES = ['vocalswap', 'weave']; // vogliono voce e base separate
 const SEAM_IN = Float32Array.from([0, 0.36, 0.65, 0.88, 1]), SEAM_OUT = SEAM_IN.slice().reverse();
 const sumDb = (e) => 10 * Math.log10(e.reduce((x, v) => x + 10 ** (v / 10), 0)); // tre fasce in dB, sommate
 const Automix = {
-  fxChoice: 'looproll', oneShot: false, lastStyle: null, recent: [],
+  // switch scelto dal DJ nella scheda Switch (contorno bianco): vale una volta sola, per il prossimo, nei tempi dell'Automix; poi si torna come prima.
+  // È un oggetto nuovo a ogni clic: chi risceglie lo stesso mentre sta suonando lo vuole anche dopo
+  pick: null,
+  setPick(id) {
+    this.pick = id && fxById(id) ? { id } : null; AutomixUI.fxMarks(); this.replan(true);
+    const p = this.plan, n = this.pick && STYLE_NAMES[id]; if (n) toast(this.on && !this.trans && p && p.style !== id ? `"${n}" non va con questi due brani: faccio "${STYLE_NAMES[p.style]}"` : `Prossimo switch: ${n}`);
+  },
+  oneShot: false, lastStyle: null, recent: [],
   on: false, queue: [], lead: null, plan: null, trans: null, timer: null, played: new Set(), broken: new Set(), firstMix: false,
   cross: null, // deck del socio (C o D) verso cui va il prossimo switch, quando tocca a lui (jam.js)
   get to() { return this.cross || (this.lead && this.lead.other); },
@@ -2523,7 +2530,7 @@ const Automix = {
     this._re = null; this._loading = false;
     if (!nx || !nx.a) { toast('Non riesco ad analizzare questo brano: scegline un altro'); this.prepareNext(); return ok; }
     this.stretch(O, 40); await this.prepareNext(nx);
-    if (this.on && !this.trans && this.plan && this.lead === O && I.track === nx) { this.plan = Jam.plan(O, I, 'now', sel, true); this.status(); }
+    if (this.on && !this.trans && this.plan && this.lead === O && I.track === nx) { this.plan = Jam.plan(O, I, 'now', this.pick ? this.pick.id : sel, true); this.status(); }
     return ok;
   },
   // Quanto ci mette a uscire il brano sostituito (s), secondo il momento (Vega, 26/12). Non si sente ancora: 0, si cambia e basta.
@@ -2842,7 +2849,7 @@ const Automix = {
   },
   makePlan(O, I, mode, styleSel, wait) {
     const a = O.a, b = I.a;
-    let sel = styleSel || $('#amSwitch').value; const asked = sel; // asked = quello scelto nel riquadro: resta scritto nel piano
+    let sel = styleSel || (this.pick && this.pick.id) || $('#amSwitch').value; const asked = sel; // asked = quello scelto nel riquadro: resta scritto nel piano
     const curBeat = O.beatOf(O.pos);
     // il brano in uscita si adatta al BPM ORIGINALE del nuovo (metà/doppio se più vicino)
     const t = bestTempoRatio(b.bpm, a.bpm), rO = t.r, diff = Math.abs(rO - 1);
@@ -3041,7 +3048,7 @@ const Automix = {
     if (!this.on) { toast('Avvia prima l\'Automix'); return; }
     if (!this.lead || this.trans || !this.plan) return; Sign.stop(); this.whole = null;
     // premuto due volte: parte alla prossima battuta senza aspettare
-    this.plan = Jam.plan(this.lead, this.to, 'now', this.plan.style, this.plan.mode !== 'now');
+    this.plan = Jam.plan(this.lead, this.to, 'now', this.pick ? this.pick.id : this.plan.style, this.plan.mode !== 'now');
     this.status();
   },
   // brani dal vivo (griglia dinamica): durante il blend il vecchio segue il tempo locale del nuovo e corregge la fase,
@@ -3193,7 +3200,7 @@ const Automix = {
     this.lastStyle = p.style; this.recent = this.recent.slice(-5).concat(p.style); I._amFrom = p.land;
     // brani dal vivo: il vecchio segue il tempo del nuovo, ma non mentre frena
     const lockEnd = ['brake', 'tapestop'].includes(style) ? tB(L - 4) - 0.1 : tD;
-    this.trans = { O, I, x: base, bits: this.bits, sel: p.sel === 'random' ? undefined : p.sel, rO: p.own ? O.rate : p.rO, pact: p.pact, far: !!p.far, shared: base.shared, flow: base.flow, hook: base.hook, tPrep, tStart: tS, tEnd: tD + 0.03, L, ib: !!p.ib, bd: u, style: p.style, kind: p.kind, oBpm: p.oBpm, iBpm: p.iBpm, tail: base.tail, mult: p.mult, loopExit, lockEnd, lock: !p.far && !!(O.a.beatTimes || I.a.beatTimes) };
+    this.trans = { O, I, x: base, bits: this.bits, sel: p.sel === 'random' ? undefined : p.sel, picked: !O.remote && this.pick && p.sel === this.pick.id ? this.pick : null, rO: p.own ? O.rate : p.rO, pact: p.pact, far: !!p.far, shared: base.shared, flow: base.flow, hook: base.hook, tPrep, tStart: tS, tEnd: tD + 0.03, L, ib: !!p.ib, bd: u, style: p.style, kind: p.kind, oBpm: p.oBpm, iBpm: p.iBpm, tail: base.tail, mult: p.mult, loopExit, lockEnd, lock: !p.far && !!(O.a.beatTimes || I.a.beatTimes) };
     if (p.sg && p.sg.fx) Sign.over(base);
     this.trans.sw = I._sw = { a: { key: O.track.key, title: O.track.title, id: O.track.id, deck: O.id }, b: { key: I.track.key, title: I.track.title, id: I.track.id, deck: I.id }, how: Votes.how(O, I, p) };
     this.plan = null;
@@ -3689,7 +3696,7 @@ const Automix = {
     else out(L * 0.6, L - 0.25);
     x.tail = 3;
   },
-  // pulsante "Esegui mix con questo effetto": funziona anche con l'Automix spento
+  // "Switch ora": parte subito. Con uno switch scelto usa quello, senza (fxId vuoto) lo decide l'Automix. Funziona anche con l'Automix spento
   async fxSwitch(fxId) {
     resumeAudio();
     if (this.trans) return;
@@ -3698,7 +3705,7 @@ const Automix = {
     if (!O || !O.playing) { toast('Fai partire un brano, poi carica l\'altro deck'); return; }
     if (O.remote) { toast('In onda c\'è il socio: questo switch lo fa lui'); return; }
     const I = this.on ? this.to : O.other;
-    if (I.remote) { this.plan = Jam.plan(O, I, 'now', fxId === 'auto' ? 'auto' : fxId); this.status(); return; }
+    if (I.remote) { this.plan = Jam.plan(O, I, 'now', fxId); this.status(); return; }
     if (!I.buffer || !I.a || Same.copy(I.track, O.track)) {
       this.dropDoubles(O.track); const nx = this.queue.shift() || this.pickFresh(O.track) || this.pickNext(O.track, new Set([O.track.id]));
       if (!nx) { toast('Carica un brano sull\'altro deck'); return; }
@@ -3709,12 +3716,13 @@ const Automix = {
     // crossfader o fader chiusi sul deck che entra: dopo lo switch non si sentirebbe niente
     if (!this.on) { setXfader(0.5); if ((mixerState[I.id].fader ?? 0.85) < 0.5) mixerSet(I.id, 'fader', 0.85); }
     if (!this.on) { this.oneShot = true; this.on = true; this.lead = O; clearInterval(this.timer); this.timer = setInterval(() => this.tick(), 50); }
-    this.plan = this.makePlan(O, I, 'now', fxId === 'auto' ? 'auto' : fxId);
+    this.plan = this.makePlan(O, I, 'now', fxId);
     if (this.oneShot) SetMemory.note(O.id, 'fx:' + this.plan.style);
     this.status();
   },
   finish() {
     const tr = this.trans, { O, I } = tr; this.trans = null; this._x = null; this.tries = 0; this._endAt = performance.now(); this.lastOut = O.track; Votes.ask(tr.sw);
+    if (tr.picked && tr.picked === this.pick) { this.pick = null; AutomixUI.fxMarks(); } // lo switch scelto è stato fatto: dal prossimo di nuovo in automatico
     // il brano uscito torna subito al suo BPM originale (con echo e reverb dopo la coda)
     this.lead = I;
     this.restoreStems();
@@ -4090,7 +4098,7 @@ const Settings = {
     const bn = $('.brandname'); if (bn) { bn.textContent = wm.text; bn.className = 'brandname wm-' + wm.id; }
     // banco effetti: quelli spenti spariscono dalla scheda Effetti e dagli switch casuali
     const off = new Set(s.fxOff);
-    $$('#fxGrid [data-fx]').forEach(b => b.hidden = off.has(b.dataset.fx));
+    $$('#fxGrid [data-fx]').forEach(b => b.hidden = off.has(b.dataset.fx)); if (Automix.pick && off.has(Automix.pick.id)) Automix.setPick(null);
     $$('#amSwitch option').forEach(o => { if (FX.some(f => f.id === o.value)) o.hidden = off.has(o.value); });
     if (decks && decks.A) for (const d of [decks.A, decks.B]) { d.renderOverview && d.renderOverview(); const cv = $('#wave' + d.id); if (cv) cv._k = null; }
   },
@@ -5164,9 +5172,13 @@ function init() {
   // banco effetti
   const fxGrid = $('#fxGrid');
   Lab.init();
-  fxGrid.onclick = (e) => { if (Lab.click(e)) return; const b = e.target.closest('[data-fx]'); if (!b) return; Automix.fxChoice = b.dataset.fx; $$('.fxcard').forEach(x => x.classList.toggle('on', x === b)); };
-  $('#fxGo').onclick = () => Automix.fxSwitch(Automix.fxChoice);
-  $('#fxUse').onclick = () => { $('#amSwitch').value = Automix.fxChoice; $('#amSwitch').onchange(); toast('Automix: userà sempre "' + STYLE_NAMES[Automix.fxChoice] + '" finché non rimetti Casuale'); };
+  fxGrid.onclick = (e) => { if (Lab.click(e)) return; const b = e.target.closest('[data-fx]'); if (!b) return; const id = b.dataset.fx; Automix.setPick(Automix.pick && Automix.pick.id === id ? null : id); };
+  $('#fxGo').onclick = () => Automix.fxSwitch(Automix.pick && Automix.pick.id);
+  $('#fxUse').onclick = () => {
+    const pin = AutomixUI.pinned(), id = Automix.pick && Automix.pick.id, S = $('#amSwitch'); if (!id && !pin) return toast('Scegli prima uno switch');
+    Automix.pick = null; S.value = id && id !== pin ? id : 'random'; AutomixUI.fxMarks(); S.onchange();
+    toast(AutomixUI.pinned() ? `Automix: userà sempre "${STYLE_NAMES[id]}"` : 'Automix: di nuovo switch automatici');
+  };
   { const ck = $('#amAuto'), lb = $('#amAutoLbl'); ck.onchange = () => { lb.textContent = ck.checked ? 'Completo' : 'Parziale'; if (Automix.on && !Automix.plan && !Automix.trans) Automix.prepareNext(); }; }
   $('#amSwitch').onchange = () => { Automix.replan(true); Automix.status(); };
   // viste
@@ -5224,7 +5236,7 @@ function init() {
     if (e.target.matches('input[type=range]') && /^arrow/.test(k)) return;
     // in B2B valgono sui deck scelti: freccia su i tuoi, freccia giù quelli del socio
     const map = { z: () => Jam.deck('A').cueBtn(), x: () => Jam.deck('A').toggle(), c: () => Jam.deck('A').sync(), ',': () => Jam.deck('B').cueBtn(), '.': () => Jam.deck('B').toggle(), '-': () => Jam.deck('B').sync(),
-      arrowleft: () => setFocusDeck(decks.A), arrowright: () => setFocusDeck(decks.B), a: () => Automix.toggle(), m: () => Automix.mixNow(), f: () => Automix.fxSwitch(Automix.fxChoice) };
+      arrowleft: () => setFocusDeck(decks.A), arrowright: () => setFocusDeck(decks.B), a: () => Automix.toggle(), m: () => Automix.mixNow(), f: () => Automix.fxSwitch(Automix.pick && Automix.pick.id) };
     if (Jam.on) { map.arrowup = () => Jam.sel(false); map.arrowdown = () => Jam.sel(true); }
     if (map[k] && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (!e.repeat) map[k](); }
   });

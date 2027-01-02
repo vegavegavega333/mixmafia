@@ -38,7 +38,7 @@ const Lab = {
     if (!q.id) q.id = this.newId(); if (i >= 0) this.list[i] = q; else this.list.unshift(q); this.store(); this.sync(); return q;
   },
   remove(id) {
-    const q = this.list.find((x) => x.id === id); if (!q) return; const i = this.list.indexOf(q); this.list.splice(i, 1); this.store(); if (Automix.fxChoice === id) Automix.fxChoice = 'looproll'; const s = $('#amSwitch'), was = s.value === id; if (was) s.value = 'random';
+    const q = this.list.find((x) => x.id === id); if (!q) return; const i = this.list.indexOf(q); this.list.splice(i, 1); this.store(); if (Automix.pick && Automix.pick.id === id) Automix.pick = null; const s = $('#amSwitch'), was = s.value === id; if (was) s.value = 'random';
     this.sync(); if (was || (Automix.plan && Automix.plan.style === id)) Automix.replan(true); return () => { this.list.splice(i, 0, q); this.store(); this.sync(); };
   },
   desc(q) { const S = this.SEC[q.sec].toLowerCase(); return `${q.by ? 'Di ' + q.by + '. ' : ''}${this.MAIN[q.main]}${q.sec === 'none' ? '' : ' con ' + S}, ${{ full: 'dritto sul drop', tail: 'e coda sul drop', cut: 'e taglio sul drop', vinyl: 'e colpo di vinile sul drop', gap: 'e un beat di vuoto' }[q.fin]}`; },
@@ -53,11 +53,11 @@ const Lab = {
   IC: { edit: 'M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19z', send: 'M21 3L10 14M21 3l-7 18-4-7-7-4z', rm: 'M7 7l10 10M17 7L7 17' },
   grid() {
     const G = $('#fxGrid'), S = $('#amSwitch'); if (!G || !S) return; const on = (id) => Settings.fxEnabled(id);
-    const card = (f) => `<button class="fxcard${f.id === Automix.fxChoice ? ' on' : ''}" data-fx="${f.id}" title="${f.desc}"${on(f.id) ? '' : ' hidden'}>${AutomixUI.fxGlyph(f.id)}<b>${f.name}</b></button>`, act = (k, id, t) => `<button data-lab="${k}" data-id="${id}" title="${t}" aria-label="${t}">${AutomixUI.svg(this.IC[k])}</button>`;
+    const card = (f) => `<button class="fxcard" data-fx="${f.id}" title="${f.desc}"${on(f.id) ? '' : ' hidden'}>${AutomixUI.fxGlyph(f.id)}<b>${f.name}</b></button>`, act = (k, id, t) => `<button data-lab="${k}" data-id="${id}" title="${t}" aria-label="${t}">${AutomixUI.svg(this.IC[k])}</button>`;
     const mine = FX.filter((f) => f.my).map((f) => `<div class="lab-my">${card(f)}<span>${act('edit', f.id, 'Modifica ' + f.name)}${Styles.chat ? act('send', f.id, 'Manda ' + f.name + ' a un amico') : ''}${act('rm', f.id, 'Togli ' + f.name)}</span></div>`).join('');
     G.innerHTML = `<button class="lab-door" data-lab="new"><span><b>Effect Lab</b><small>Crea il tuo switch</small></span></button>` + (mine ? `<div class="fxh">I tuoi</div>${mine}` : '') + [['blend', 'Fusi'], ['fx', 'A effetto']].map(([k, h]) => `<div class="fxh">${h}</div>` + FX.filter((f) => f.kind === k && !f.my).map(card).join('')).join('');
     LabCell.put(G.querySelector('.lab-door'));
-    const v = S.value, opt = (f) => `<option value="${f.id}"${on(f.id) ? '' : ' hidden'}>${f.name}</option>`; S.innerHTML = '<option value="random" selected>Casuale</option><option value="auto">Scelto dall\'Automix</option>' + FX.filter((f) => f.my).map(opt).join('') + FX.filter((f) => !f.my).map(opt).join(''); S.value = !v || v === 'auto' || fxById(v) ? v || 'random' : 'random';
+    const v = S.value, opt = (f) => `<option value="${f.id}"${on(f.id) ? '' : ' hidden'}>${f.name}</option>`; S.innerHTML = '<option value="random" selected>Casuale</option><option value="auto">Scelto dall\'Automix</option>' + FX.filter((f) => f.my).map(opt).join('') + FX.filter((f) => !f.my).map(opt).join(''); S.value = !v || v === 'auto' || fxById(v) ? v || 'random' : 'random'; AutomixUI.fxMarks();
   },
   click(e) {
     const a = e.target.closest('[data-lab]'); if (!a) return false; const k = a.dataset.lab, q = this.list.find((x) => x.id === a.dataset.id);
