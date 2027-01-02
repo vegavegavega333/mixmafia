@@ -19,7 +19,7 @@ const { chromium } = require('playwright'), path = require('path'), DIR = proces
     if (how === 'stop') { while (c.currentTime < B(a + S.k / 2)) await wait(10); AM.undoSwitch(); const t = c.currentTime; await wait(500); clearInterval(AM.timer); AM.trans = null; const X = DISC.filter((z) => z[0] > t + 0.12); return { n: X.length, late: Math.max(0, ...X.map((z) => z[1])) }; }
     while (c.currentTime < tr.tEnd + 0.3) await wait(20); const e = (L, s, z) => { const X = L.filter((w) => w[0] >= s && w[0] < z); return +Math.sqrt(X.reduce((h, w) => h + w[1] ** 2, 0) / (X.length || 1)).toFixed(4); };
     const on = DISC.find((w) => w[1] > 0.01), off = [...DISC].reverse().find((w) => w[1] > 0.004), r = { far: !!tr.far, own: !!o, L: tr.L, k: +S.k.toFixed(2), start: +(on ? on[0] - B(a) : 9).toFixed(3), end: +(off ? off[0] - B(n) : 9).toFixed(3), old: e(OLD, B(a) + 0.02, B(n)), before: e(OLD, B(a) - 4 * v, B(a) - 0.02), disc: e(DISC, B(a), B(n) - 0.05), ref: +ref.toFixed(4), drop: e(ALL, tr.tEnd - 0.04, tr.tEnd + 0.25), pk: Math.max(...DISC.map((w) => w[2])) };
-    AM.finish(); clearInterval(AM.timer); AM.on = false; return r;
+    if (AM.trans) AM.finish(); clearInterval(AM.timer); AM.on = false; return r;
   }, [x, y, style, how]);
   for (const id of (process.env.SOLO || 'spinback longspin baby rewind release drag transformer').split(' ')) {
     const r = await run('trap1', 'trap2', id);
