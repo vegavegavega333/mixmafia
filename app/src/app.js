@@ -2367,7 +2367,7 @@ const Automix = {
     toast(n ? `Percorso nuovo: ${brani(n)}` : this.queue.length >= SetPath.SIZE ? 'La coda è già piena' : 'Nessun altro brano analizzato in libreria');
   },
   renderQueue() { AutomixUI.queue(this); },
-  ui(on, label) { this._lbl = label; document.body.classList.toggle('am-live', on); this.label(); $('#amToggle').classList.toggle('on', on); SoulLive.automix(on && (!this.oneShot || SoulLive.lit)); },
+  ui(on, label) { this._lbl = label; document.body.classList.toggle('am-live', on); this.label(); $('#amToggle').classList.toggle('on', on); try { SoulLive.automix(on && (!this.oneShot || SoulLive.lit)); } catch (e) { /* solo disegno */ } },
   label() {
     const l = $('#amToggle .am-golbl'), t = this.paused ? 'Riprendi Automix' : this._lbl || (this.on ? 'Ferma Automix' : 'Avvia Automix');
     if (l.textContent !== t) l.textContent = t;
