@@ -35,5 +35,7 @@ for n,hz in json.loads(sys.argv[1]).items():
   await p.screenshot({ path: D + '/sort.png' });
   await p.click('[data-pla=play]'); await p.waitForFunction(() => __dj.Automix.on);
   assert.deepEqual(await p.evaluate(() => [__dj.decks.A.track, __dj.decks.B.track, ...__dj.Automix.queue].map(t => t.name.replace('.wav', ''))), up);
+  // il numero del brano (#) si legge intero fino a 9999, anche nella finestra stretta
+  for (const w of [1920, 1440, 1100]) { await p.setViewportSize({ width: w, height: 900 }); assert.deepEqual(await p.evaluate(() => { const c = document.querySelector('#libBody tr.trk').cells[0], o = c.textContent, r = ['788', '9999'].filter(n => { c.textContent = n; return c.scrollWidth > c.clientWidth; }); c.textContent = o; return r; }), [], 'numero tagliato a ' + w); }
   assert.deepEqual(errs, []); console.log('ok'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });
