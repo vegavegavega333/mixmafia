@@ -1828,7 +1828,7 @@ const Analyzer = {
       DB.put('ana', t.key, r);
       for (const d of [decks.A, decks.B]) if (d.track === t) { d.regrid(); d.prep(); }
     } catch (e) { console.error(e); t.status = 'errore'; }
-    this._done = (this._done || 0) + 1; renderRow(t); Playlists.analyzed(t); Smart.soon(); SetPath.later(); updateCounts(); Mashup.refreshIfFollowing();
+    this._done = (this._done || 0) + 1; try { SoulLive.done(t); } catch (e) { /* solo disegno */ } renderRow(t); Playlists.analyzed(t); Smart.soon(); SetPath.later(); updateCounts(); Mashup.refreshIfFollowing();
   }
 };
 function updateAnaStatus() {
@@ -1836,6 +1836,7 @@ function updateAnaStatus() {
   $('#anaStatus').classList.toggle('idle', !pend); $('#anaStatus').textContent = pend ? `Analisi: ${pend} in corso` : 'Analisi: completata';
   // linea sottile sotto l'intestazione: avanzamento del gruppo di brani in analisi, poi sparisce
   if (pend > (Analyzer._tot || 0) - (Analyzer._done || 0)) Analyzer._tot = (Analyzer._done || 0) + pend;
+  try { SoulLive.queue(pend, Analyzer._tot || 0); } catch (e) { /* solo disegno */ }
   const bar = $('#anaBar');
   if (bar) {
     const tot = Analyzer._tot || 0, f = tot ? 1 - pend / tot : 1;
@@ -2366,7 +2367,7 @@ const Automix = {
     toast(n ? `Percorso nuovo: ${brani(n)}` : this.queue.length >= SetPath.SIZE ? 'La coda è già piena' : 'Nessun altro brano analizzato in libreria');
   },
   renderQueue() { AutomixUI.queue(this); },
-  ui(on, label) { this._lbl = label; document.body.classList.toggle('am-live', on); this.label(); $('#amToggle').classList.toggle('on', on); },
+  ui(on, label) { this._lbl = label; document.body.classList.toggle('am-live', on); this.label(); $('#amToggle').classList.toggle('on', on); SoulLive.automix(on && (!this.oneShot || SoulLive.lit)); },
   label() {
     const l = $('#amToggle .am-golbl'), t = this.paused ? 'Riprendi Automix' : this._lbl || (this.on ? 'Ferma Automix' : 'Avvia Automix');
     if (l.textContent !== t) l.textContent = t;
@@ -5218,5 +5219,6 @@ function showTab(name) { name = { info: 'mashup', midi: 'connect' }[name] || nam
 /*__MIDI__*/
 /*__MOTION__*/
 init();
-__dj.Motion = Motion;
+__dj.Motion = Motion; __dj.SoulLive = SoulLive;
+requestAnimationFrame(() => setTimeout(() => { try { SoulLive.logo(); } catch (e) { console.warn('Animazione:', e); } }, 0));
 })();
