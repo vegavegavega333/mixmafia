@@ -36,6 +36,9 @@ jobs:
           "$RUNNER_TEMP/t/node_modules/.bin/playwright" install chromium
           echo "NODE_PATH=$RUNNER_TEMP/t/node_modules" >> "$GITHUB_ENV"
       - run: node app/build.js
+      # il primo avvio di Chrome su una macchina appena accesa può superare i 30 secondi che le prove gli danno
+      - name: Primo avvio di Chrome
+        run: timeout 120 /usr/bin/google-chrome --headless=new --no-sandbox --disable-gpu --dump-dom about:blank > /dev/null || true
       - run: node app/test/all.js ${{ matrix.gruppo }}
         env:
           CHROME: /usr/bin/google-chrome
