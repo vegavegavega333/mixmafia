@@ -43,7 +43,7 @@ const Galaxy = {
   body(data) {
     const G = data.genres, T = data.tracks, me = this, rnd = this.rng(G.map((g) => g.name).join('|') + T.length), gs = () => (rnd() + rnd() + rnd() + rnd() - 2) * 0.86, WH = this.WH, top = Math.max(1, ...T.map((t) => t.n));
     const ways = new Map(); for (const p of data.pairs) { const a = T[p.a].g, b = T[p.b].g; if (a !== b) { const k = Math.min(a, b) + '>' + Math.max(a, b); ways.set(k, (ways.get(k) || 0) + p.n / Math.max(1, data.pairs.length)); } } const ext = this.place(G, ways, rnd);
-    G.forEach((g, i) => { g.c = me.RGB[i % me.RGB.length]; g.s = [rnd() * 6, rnd() * 6, rnd() * 6]; });
+    G.forEach((g, i) => { g.c = g.c || me.RGB[i % me.RGB.length]; g.s = [rnd() * 6, rnd() * 6, rnd() * 6]; });
     const ball = () => { const z = rnd() * 2 - 1, f = rnd() * 6.283, q = Math.sqrt(1 - z * z); return [q * Math.cos(f), q * Math.sin(f), z]; };
     // la forma di una nuvola: una cellula, mai una palla perfetta
     const lobe = (g, d) => 1 + 0.17 * Math.sin(d[0] * 2.6 + g.s[0]) + 0.13 * Math.sin(d[1] * 3.4 + g.s[1] + d[2]) + 0.08 * Math.sin(d[2] * 5.2 + g.s[2] + d[0] * 3), inG = (g, d, r) => { const k = g.R * r * lobe(g, d); return [g.at[0] + d[0] * k, g.at[1] + d[1] * k, g.at[2] + d[2] * k]; };
@@ -52,7 +52,7 @@ const Galaxy = {
     const atKey = (t, o) => { if (!t.num) return o.map((x) => x * 1.6); const f = (t.num - 1) / 6 * Math.PI, r = t.let === 'B' ? 2 : 1.28; return [Math.sin(f) * r + o[0], -Math.cos(f) * r + o[1], o[2]]; }, KEY = new Map(); T.forEach((t) => { if (t.num) KEY.set(t.num + t.let, (KEY.get(t.num + t.let) || 0) + t.n); }); const kTop = Math.max(1, ...KEY.values()), cell = (t) => 0.1 + 0.17 * Math.sqrt((KEY.get(t.num + t.let) || 0) / kTop);
     // i brani: i più suonati verso il nucleo della loro nuvola
     const rank = G.map((_, i) => T.map((t, k) => [t.n, k]).filter(([, k]) => T[k].g === i).sort((a, b) => b[0] - a[0]).map((x) => x[1]));
-    rank.forEach((L, i) => L.forEach((k, j) => { const t = T[k], f = L.length > 1 ? j / (L.length - 1) : 0, d = ball(), c = cell(t); t.k = Math.sqrt(t.n / top); t.P = [inG(G[i], d, 0.2 + 0.68 * Math.sqrt(f)), atBpm(t.bpm, gs() * 0.1, gs() * 0.09), atKey(t, [gs() * c, gs() * c, gs() * c])]; }));
+    rank.forEach((L, i) => L.forEach((k, j) => { const t = T[k], f = L.length > 1 ? j / (L.length - 1) : 0, d = ball(), c = cell(t); t.k = Math.sqrt(t.n / top) * (data.night ? clamp(3.2 / Math.sqrt(T.length), 0.42, 0.8) : 1); t.P = [inG(G[i], d, 0.2 + 0.68 * Math.sqrt(f)), atBpm(t.bpm, gs() * 0.1, gs() * 0.09), atKey(t, [gs() * c, gs() * c, gs() * c])]; }));
     // due strati: punti D e linee L. Per ogni vertice il posto nelle tre viste, colore, [posto lungo il filo, fase, forza, misura] e di chi è
     const layer = () => ({ p: [[], [], []], a: [], o: [], i: [] }), D = layer(), L = layer(), put = (S, P, c, u, ph, al, s, o) => { for (let i = 0; i < 3; i++) S.p[i].push(P[i][0], P[i][1], P[i][2]); S.a.push(c[0] / 255, c[1] / 255, c[2] / 255, u, ph, al, s); S.o.push(o); const g = o >= 1e6 ? [T[data.pairs[o - 1e6].a].g, T[data.pairs[o - 1e6].b].g] : o >= 0 ? [T[o].g, T[o].g] : o < -1 ? [-2 - o, -2 - o] : [own, own]; S.i.push(g[0], g[1], clamp(u, 0, 1)); }, dot = (P, c, al, s, o) => put(D, P, c, -1, rnd(), al, s, o); let own = -1; // own: la cellula della polvere di nessuno
     const three = (f) => [f(0), f(1), f(2)], add = (p, k) => p.map((x) => x + gs() * k);
@@ -60,7 +60,7 @@ const Galaxy = {
     const wt = G.map((g) => g.share ** 0.7), ws = wt.reduce((a, b) => a + b, 0) || 1;
     G.forEach((g, i) => {
       const mine = rank[i]; if (!mine.length) return; const cum = []; let sum = 0; for (const k of mine) cum.push((sum += T[k].n)); const pick = () => { const r = rnd() * sum; let a = 0, b = cum.length - 1; while (a < b) { const m = (a + b) >> 1; if (cum[m] < r) a = m + 1; else b = m; } return mine[a]; };
-      const near = me.RGB[(i + 1) % 6], tone = () => { const r = rnd(); return r < 0.13 ? WH : r < 0.3 ? me.mix(g.c, near, 0.75) : me.mix(g.c, WH, rnd() * 0.28); }, n = Math.round(me.DUST * wt[i] / ws * Math.min(1, 0.35 + sum / 160));
+      const near = me.RGB[(i + 1) % 6], tone = () => { const r = rnd(); return r < 0.13 ? WH : r < 0.3 ? me.mix(g.c, near, 0.75) : me.mix(g.c, WH, rnd() * 0.28); }, n = Math.round(me.DUST * wt[i] / ws * Math.min(1, (data.night ? 0.5 : 0.35) + sum / 160));
       for (let j = 0; j < n; j++) {
         const k = pick(), t = T[k], d = ball(), r = rnd(), skin = Math.sin(d[0] * 5 + g.s[1]) + Math.sin(d[1] * 6 + g.s[2]) + Math.sin(d[2] * 5 + g.s[0]) > -0.5, c = cell(t) * 1.25;
         // polpa rada, membrana a chiazze, un velo che si perde fuori
@@ -101,7 +101,7 @@ const Galaxy = {
     return { D: done(D), L: done(L), ticks, cells, span: [lo, hi], ext: [ext, [2.3, 1.66], [2.4, 2.4]] };
   },
 
-  VS: `attribute vec3 p,q,c;attribute vec4 a;attribute float w0,w1;attribute vec3 i;uniform vec4 cg[12];uniform vec4 fi[4];uniform vec3 ha;uniform vec4 vw;uniform vec2 sp,wk;uniform vec4 r,s,g;uniform vec4 t;uniform vec3 e;uniform vec2 l;varying vec4 k;
+  VS: `attribute vec3 p,q,c;attribute vec4 a;attribute float w0,w1;attribute vec3 i;uniform vec4 cg[12];uniform vec4 fi[4];uniform vec3 ha;uniform vec4 vw;uniform vec2 sp,wk;uniform vec4 r,s,g;uniform vec4 t;uniform vec3 e;uniform vec2 l;uniform float bo;varying vec4 k;
 vec2 tn(vec2 q,float f){return vec2(q.x*cos(f)-q.y*sin(f),q.x*sin(f)+q.y*cos(f));}
 vec3 cell(vec3 p,float G){vec4 c=cg[int(G+.5)];float T=s.x;vec3 q=p-c.xyz;float l=length(q),R=l/c.w,n=1.-smoothstep(1.35,2.6,R);float f=vw.z*n*(.2*sin(T*.3+G*2.)+.05*sin(T*.52-R*1.2+G)),m=1.+vw.z*n*.022*sin(T*.85+G*1.7);q.xz=tn(q.xz,f);return c.xyz+q*m;}
 vec3 mov(vec3 p,float v){float T=s.x,k=vw.z;if(v<.5){if(i.x>-.5){vec3 a=cell(p,i.x);if(abs(i.y-i.x)>.5)a=mix(a,cell(p,i.y),i.z*i.z*(3.-2.*i.z));p=a;}}
@@ -111,6 +111,7 @@ float A=.01*k;return p+A*vec3(sin(p.y*2.3+T*.9)+.6*sin(p.z*3.1-T*.7),sin(p.x*2.1
 void main(){float P=a.y,N=(a.x<0.&&a.w<3.)?P:.5,K=clamp(e.x*1.6-N*.6,0.,1.);K=K*K*(3.-2.*K);vec3 o;if(e.x>=1.)o=mov(q,vw.y);else o=mix(mov(p,vw.x),mov(q,vw.y),K);float S=sin(K*3.1416),fl=0.,tk=0.,gr=0.,sm=(a.x>=0.||a.w<3.)?1.:0.;
 if(a.x<0.&&a.w<3.){o+=S*.5*vec3(sin(o.y*2.3+P*6.),sin(o.z*2.7+P*9.),sin(o.x*2.1+P*4.));o+=.011*vec3(sin(s.x*.5+o.y*5.+P*3.),sin(s.x*.43+o.z*5.+P*5.),sin(s.x*.47+o.x*5.));}
 else if(a.x>=0.&&g.z<.5)o+=S*.22*sin(a.x*3.1416)*vec3(sin(P*40.),cos(P*31.),sin(P*23.));
+if(bo>.5&&w0<.01&&w1>.01&&e.y<1.&&a.w<12.&&a.x<0.&&i.x>-.5){float u=1.-e.y,B=clamp(1.-u*u*u*(1.+P*.5),0.,1.);vec3 H=vw.y<.5?cg[int(i.x+.5)].xyz:o*.55,D=(o-H)*B;D.xz=tn(D.xz,(1.-B)*1.5);o=H+D;}
 if(vw.z>0.){for(int j=0;j<4;j++){float G=fi[j].w;if(G<-8.)continue;vec3 D=o-fi[j].xyz;float d=length(D);if(G<0.)fl+=1.1*exp(-d*d*34.);else{float e=d-G*1.5,E=(e>0.?exp(-e*e*150.):exp(e*7.))*exp(-G*1.9)*smoothstep(0.,.08,G);fl+=E;o+=D/max(d,.06)*E*.03*sm;}}}
 o-=t.xyz;float x=o.x*r.x+o.z*r.y,z=o.z*r.x-o.x*r.y,y=o.y*r.z-z*r.w;z=z*r.z+o.y*r.w;float d=s.y-z;if(ha.z>0.&&d>.05){vec2 V=ha.xy-vec2(x,y)*g.x/d;gr=ha.z*exp(-dot(V,V)/.045);V*=gr*(.04+.08*fract(P*5.))*sm*(a.x<0.?1.:sin(min(a.x,1.)*3.1416))*d/g.x;x+=V.x;y+=V.y;}gl_Position=vec4(x*s.z,-y*g.x+g.y*d,0.,d);
 float W=mix(w0,w1,e.y),n=a.z*W,f=0.;if(a.w>140.)n*=t.w;vec3 C=c;
@@ -125,15 +126,15 @@ float b=clamp((s.y-d)/s.y-.25,0.,1.);n*=l.x*(1.-smoothstep(9.,16.,d-s.y))*smooth
 float w=a.w*s.w*(a.w>12.?l.y*clamp(g.w/d,.35,2.6):clamp(sqrt(g.w/d),.8,2.4));if(a.x<0.&&a.w<3.){w*=1.+b*3.5;n/=1.+b*5.;w*=1.+tk*.35+S*.45+min(1.,fl)*.3;}k=vec4(C,n);gl_PointSize=clamp(w,1.,420.);}`,
   FS: `precision mediump float;varying vec4 k;uniform highp float m;void main(){float a=k.a;if(m>.5){float d=length(gl_PointCoord-.5)*2.;a*=1.-smoothstep(0.,1.,d);a*=1.-.45*min(d,1.);}a=clamp(a,0.,1.);gl_FragColor=vec4(k.rgb*a,a);}`,
 
-  open(cv, data, { each } = {}) {
-    const me = this, B = this.body(data), T = data.tracks, still = Soul.still, W = { B, alive: true, T: 4, life: still ? 0 : 1, wake: still ? 0 : 1, paints: 0, beat: 0, shots: 0, view: 0, from: 0, k: 1, fk: 1, prog: 0, path: null, turned: false, inset: 0 };
-    const cam = (W.cam = { yaw: me.CAM[0].yaw, pitch: me.CAM[0].pitch, D: 9, t: [0, 0, 0] }), to = (W.to = { ...cam, t: [0, 0, 0] }); let gl = null, G2 = null, prog = null, U = {}, raf = 0, last = 0, prev = 0, w = 1, h = 1, px = 1, up = 0, spin = [0, 0], D0 = 9, mt = 0, ft = 0, wait = null;
+  open(cv, data, { each, view = 0, hand = false } = {}) {
+    const me = this, B = this.body(data), T = data.tracks, still = Soul.still, W = { B, alive: true, T: 4, life: still ? 0 : 1, wake: still ? 0 : 1, paints: 0, beat: 0, shots: 0, view, from: view, fade: 190, off: false, k: 1, fk: 1, prog: 0, path: null, turned: false, inset: 0 };
+    const cam = (W.cam = { yaw: me.CAM[view].yaw, pitch: me.CAM[view].pitch, D: 9, t: [0, 0, 0] }), to = (W.to = { ...cam, t: [0, 0, 0] }); let gl = null, G2 = null, prog = null, U = {}, raf = 0, last = 0, prev = 0, w = 1, h = 1, px = 1, up = 0, spin = [0, 0], D0 = 9, mt = 0, ft = 0, wait = null;
     const Ls = [B.L, B.D]; for (const S of Ls) { S.w = [new Float32Array(S.n).fill(1), new Float32Array(S.n).fill(1)]; }
     const buf = (d, u) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, u || gl.STATIC_DRAW); return b; };
     const init = () => {
       gl = cv.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'low-power' }); if (!gl) return false;
       const sh = (ty, s) => { const x = gl.createShader(ty); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.warn('galassia', gl.getShaderInfoLog(x)); return x; }; prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, me.VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, me.FS)); ['p', 'q', 'c', 'a', 'w0', 'w1', 'i'].forEach((n, i) => gl.bindAttribLocation(prog, i, n)); gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
-      gl.useProgram(prog); for (const n of [...'rsgteml', 'cg', 'fi', 'ha', 'vw', 'sp', 'wk']) U[n] = gl.getUniformLocation(prog, n); { const c = new Float32Array(48); B.cells.slice(0, 12).forEach((x, i) => c.set(x, i * 4)); gl.uniform4fv(U.cg, c); gl.uniform2f(U.sp, ...B.span); } for (const S of Ls) { S.bp = S.p.map((x) => buf(x)); S.ba = buf(S.a); S.bi = buf(S.i); S.bw = S.w.map((x) => buf(x, gl.DYNAMIC_DRAW)); } if (W.path) W.path.b = null;
+      gl.useProgram(prog); for (const n of [...'rsgteml', 'cg', 'fi', 'ha', 'vw', 'sp', 'wk', 'bo']) U[n] = gl.getUniformLocation(prog, n); { const c = new Float32Array(48); B.cells.slice(0, 12).forEach((x, i) => c.set(x, i * 4)); gl.uniform4fv(U.cg, c); gl.uniform2f(U.sp, ...B.span); gl.uniform1f(U.bo, data.night ? 1 : 0); } for (const S of Ls) { S.bp = S.p.map((x) => buf(x)); S.ba = buf(S.a); S.bi = buf(S.i); S.bw = S.w.map((x) => buf(x, gl.DYNAMIC_DRAW)); } if (W.path) W.path.b = null;
       for (let i = 0; i < 7; i++) gl.enableVertexAttribArray(i); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR); gl.clearColor(0, 0, 0, 0); return true;
     };
     if (!init()) { gl = null; G2 = cv.getContext('2d'); if (!G2) { const n = cv.cloneNode(); cv.replaceWith(n); cv = n; G2 = cv.getContext('2d'); } } W.gpu = !!gl; W.cv = cv;
@@ -151,7 +152,7 @@ float w=a.w*s.w*(a.w>12.?l.y*clamp(g.w/d,.35,2.6):clamp(sqrt(g.w/d),.8,2.4));if(
     };
     const fires = (now) => { const o = new Float32Array(16).fill(-9); FIRE.slice(-4).forEach((q, j) => { const d = (now - q.t) / 1000, e = q.was === undefined ? Math.max(0, d) : d, b = W.pos(T[q.a].P); let p = b; if (e < 0) { const u = clamp(1 + e / 0.62, 0, 1), k = u * u * (3 - 2 * u); p = me.mix(W.pos(T[q.was].P), b, k); } o.set(p, j * 4); o[j * 4 + 3] = e < 0 ? -1 : e; }); return o; };
     W.near = (x, y) => { goal = x == null ? null : [x, y]; if (goal && reach[2] < 0.02) reach = [x, y, reach[2]]; woke = performance.now(); go(); }; W.at = (p, o = cam) => { const v = rot(p, o), d = o.D - v[2], f = me.FOV * h / 2 / Math.max(0.01, d); return [w / 2 + v[0] * f, h / 2 - up + v[1] * f, d > 0.04 ? (d - o.D) / o.D : 9]; };
-    const fit = () => { const [a, b] = B.ext[W.view]; return me.FOV * Math.max(b * 1.3, a * 1.14 * h / w, 0.9) + 0.7; }, limit = () => { to.D = clamp(to.D, 0.45, D0 * 1.4); to.pitch = clamp(to.pitch, -1.5, 1.5); to.t = to.t.map((x) => clamp(x, -3, 3)); };
+    const fit = () => { const [a, b] = B.ext[W.view]; return me.FOV * Math.max(b * (hand ? 1.16 : data.night ? 1.44 : 1.3), a * (data.night ? 1.24 : 1.14) * h / w, 0.9) + 0.7; }, limit = () => { to.D = clamp(to.D, 0.45, D0 * 1.4); to.pitch = clamp(to.pitch, -1.5, 1.5); to.t = to.t.map((x) => clamp(x, -3, 3)); };
     const paint = (now) => {
       const time = W.T; if (!gl) { if (G2) flat(); return; }
       gl.viewport(0, 0, cv.width, cv.height); gl.clear(gl.COLOR_BUFFER_BIT); gl.uniform4f(U.r, Math.cos(cam.yaw), Math.sin(cam.yaw), Math.cos(cam.pitch), Math.sin(cam.pitch)); gl.uniform4f(U.s, time, cam.D, me.FOV * h / w, px); const neb = [1, 0.3, 0.35]; gl.uniform4f(U.t, ...cam.t, neb[W.from] + (neb[W.view] - neb[W.from]) * W.k); gl.uniform3f(U.e, W.k, W.fk, W.prog); gl.uniform4fv(U.fi, fires(now)); gl.uniform4f(U.vw, W.from, W.view, W.life, W.beat); gl.uniform2f(U.wk, W.wake, now / 1000 % 3600); gl.uniform3f(U.ha, (reach[0] - w / 2) / (h / 2), (reach[1] - h / 2 + up) / (h / 2), W.life * (W.hold ? 0 : reach[2]));
@@ -166,11 +167,11 @@ float w=a.w*s.w*(a.w>12.?l.y*clamp(g.w/d,.35,2.6):clamp(sqrt(g.w/d),.8,2.4));if(
     // Da sola è ferma e non costa niente: si disegna solo se si muove qualcosa. wake = quanto è sveglia: sale quando ci passi sopra, la giri o cambi vista, e poi si
     // riaddormenta dov'è, senza tornare indietro. Nel sonno ogni tanto una scintilla, e basta
     const frame = (now) => {
-      raf = 0; if (!W.alive) return; busy = true; const gap = now - (last || now), dt = Math.min(50, gap); last = now; if (W.life && gl) { W.wake += ((now - woke < 1600 || W.hold || W.play || W.k < 1 ? 1 : 0) - W.wake) * (1 - Math.exp(-dt / (now - woke < 1600 ? 260 : 700))); if (W.wake < 0.004) W.wake = 0; W.T += dt / 1000 * 0.6 * W.wake; think(now); } else W.wake = 0;
+      raf = 0; if (!W.alive || W.off) return; busy = true; const gap = now - (last || now), dt = Math.min(50, gap); last = now; if (W.life && gl) { W.wake += ((now - woke < 1600 || W.hold || W.play || W.k < 1 ? 1 : 0) - W.wake) * (1 - Math.exp(-dt / (now - woke < 1600 ? 260 : 700))); if (W.wake < 0.004) W.wake = 0; W.T += dt / 1000 * 0.6 * W.wake; think(now); } else W.wake = 0;
       let soft = false; if (!still) { const q = 1 - Math.exp(-dt / 70), g = goal ? 1 : 0; if (goal) { soft = Math.abs(goal[0] - reach[0]) + Math.abs(goal[1] - reach[1]) > 0.5; reach[0] += (goal[0] - reach[0]) * q; reach[1] += (goal[1] - reach[1]) * q; } soft = soft || Math.abs(g - reach[2]) > 0.004; reach[2] = soft ? reach[2] + (g - reach[2]) * q : g; }
       if (!W.hold && (spin[0] || spin[1])) { to.yaw += spin[0] * dt; to.pitch += spin[1] * dt; const f = Math.exp(-dt / 260); spin = spin.map((x) => (Math.abs(x * f) < 2e-5 ? 0 : x * f)); limit(); }
       const e = still ? 1 : 1 - Math.exp(-dt / (W.k < 1 ? 240 : 52)); let mv = 0; for (const n of ['yaw', 'pitch', 'D']) { const d = (to[n] - cam[n]) * e; cam[n] += d; mv += Math.abs(d); } for (let i = 0; i < 3; i++) { const d = (to.t[i] - cam.t[i]) * e; cam.t[i] += d; mv += Math.abs(d); }
-      if (W.k < 1) { W.k = still ? 1 : Math.min(1, (now - mt) / me.MORPH); if (W.k === 1) { W.from = W.view; if (wait != null) { const v = wait; wait = null; W.look(v); } } mv = 1; } if (W.fk < 1) { W.fk = still ? 1 : Math.min(1, (now - ft) / 190); mv = 1; } if (W.play) { W.play(Math.min(400, gap)); mv = 1; }
+      if (W.k < 1) { W.k = still ? 1 : Math.min(1, (now - mt) / me.MORPH); if (W.k === 1) { W.from = W.view; if (wait != null) { const v = wait; wait = null; W.look(v); } } mv = 1; } if (W.fk < 1) { W.fk = still ? 1 : Math.min(1, (now - ft) / W.fade); mv = 1; } if (W.play) { W.play(Math.min(400, gap)); mv = 1; }
       W.moving = mv > 1e-4; const fast = W.moving || soft, live = fast || W.wake > 0 || FIRE.length > 0;
       // un PC che proprio non ci sta dietro (meno di 20 disegni al secondo): meno pixel, ma solo finché si muove: appena si ferma torna nitida. Se un fotogramma costa più di un decimo di secondo anche
       // una pausa tra uno e l'altro: i clic e la musica vengono prima
@@ -178,8 +179,8 @@ float w=a.w*s.w*(a.w>12.?l.y*clamp(g.w/d,.35,2.6):clamp(sqrt(g.w/d),.8,2.4));if(
       // girando o passandoci sopra al massimo 60 disegni al secondo, per il resto 30
       const end = !live && !W.calm; if (fast ? now - prev > 12 : live ? now - prev > 30 : end || still) { prev = now; if (!still) try { W.beat = Soul.live ? (1 - Soul.pulse(now)) ** 3 : 0; } catch (x) { W.beat = 0; } const z = !end && (fast || W.wake || rest) ? lean : 1; if (z !== sharp) { sharp = z; res(); } paint(now); W.paints++; if (each) each(W); W.calm = !live; }
       busy = false; if (!W.alive || (still && !W.moving)) return; if (!live && W.calm) { last = 0; raf = -setTimeout(wakeUp, 300); } else if (rest) raf = -setTimeout(wakeUp, rest); else raf = requestAnimationFrame(frame);
-    }, wakeUp = () => { raf = W.alive ? requestAnimationFrame(frame) : 0; }, go = (W.go = () => { const nap = W.calm; W.calm = false; if (!W.alive || busy) return; if (raf < 0 && nap) { clearTimeout(-raf); raf = 0; } if (!raf) { last = 0; raf = requestAnimationFrame(frame); } }), stir = (W.stir = () => { woke = performance.now(); go(); });
-    const res = () => { px = Math.min(gl ? 1.5 : 1, devicePixelRatio || 1) * sharp; cv.width = Math.round(w * px); cv.height = Math.round(h * px); };
+    }, wakeUp = () => { raf = W.alive ? requestAnimationFrame(frame) : 0; }, go = (W.go = () => { const nap = W.calm; W.calm = false; if (!W.alive || busy || W.off || hand) return; if (raf < 0 && nap) { clearTimeout(-raf); raf = 0; } if (!raf) { last = 0; raf = requestAnimationFrame(frame); } }), stir = (W.stir = () => { woke = performance.now(); go(); });
+    const res = () => { px = hand ? 1 : Math.min(gl ? 1.5 : 1, devicePixelRatio || 1) * sharp; cv.width = Math.round(w * px); cv.height = Math.round(h * px); };
     W.size = (a, b) => { const was = D0; w = a; h = b; up = b > 480 ? 24 : 12; res(); D0 = fit(); if (!W.turned) W.reset(true); else to.D *= D0 / was; go(); };
     W.reset = (now) => { spin = [0, 0]; W.turned = false; D0 = fit(); Object.assign(to, me.CAM[W.view], { D: D0, t: [0, 0, 0] }); cam.yaw = Math.atan2(Math.sin(cam.yaw), Math.cos(cam.yaw)); if (now) Object.assign(cam, to, { t: [...to.t] }); go(); };
     // cambia vista: ogni puntino va al suo nuovo posto. Se è già in viaggio, prima arriva
@@ -202,6 +203,8 @@ float w=a.w*s.w*(a.w>12.?l.y*clamp(g.w/d,.35,2.6):clamp(sqrt(g.w/d),.8,2.4));if(
     };
     W.fly = (p, D) => { W.turned = true; spin = [0, 0]; to.t = [...p]; to.D = Math.min(D, D0); limit(); go(); };
     Object.defineProperty(W, 'D0', { get: () => D0 });
+    // hand = true: non si muove da sola, ogni disegno lo chiede chi la usa (la cartolina della serata, night.js)
+    W.draw = (fk, T) => { W.fk = fk; W.T = T; paint(performance.now()); };
     W.close = () => { W.alive = false; if (raf < 0) clearTimeout(-raf); else cancelAnimationFrame(raf); cv.removeEventListener('webglcontextlost', lost); cv.removeEventListener('webglcontextrestored', back); Soul.letGo(gl, cv); gl = null; };
     return W;
   },
