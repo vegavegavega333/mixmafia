@@ -32,7 +32,7 @@ const { chromium } = require('playwright-core'), path = require('path'), fs = re
 
   // ---------- una chiavetta sola, e unite ----------
   const n = (id) => E((id) => { const x = document.querySelector(`#genBar [data-gen=${id}] small`); return x ? +x.textContent : 0; }, id), rows = () => p.$$eval('#libBody tr.trk', (r) => r.length), sum = (dev) => E(([dev]) => __dj.lib.tracks.filter((t) => __dj.Genres.id(t) === 'trapita' && (!dev || t.usb === dev)).length, [dev]);
-  await E(() => { __dj.setLibView('usb:DUE'); }); const due = await sum('DUE'), tot = await sum(''); assert(due > 0 && due < tot); assert.equal(await n('trapita'), due);
+  await E(() => { __dj.setLibView('usb:DUE'); }); const due = await sum('DUE'), tot = await sum(''); assert(due > 0 && due < tot); assert.deepEqual(await E(() => [...document.querySelectorAll('#libBody tr.trk')].slice(0, 3).map(r => r.cells[0].textContent)), ['1', '2', '3'], 'la chiavetta aperta si conta da 1'); assert.equal(await n('trapita'), due);
   await p.click('#genBar [data-gen=trapita]'); assert.equal(await rows(), due); assert.equal(await p.textContent('#plBar .plname'), 'Trap italiana'); assert.equal(await E(() => __dj.lib.view), 'gen:trapita|usb:DUE'); assert.equal(await p.locator('#sideNav [data-lv="usb:DUE"].on').count(), 1);
   await shot('chiavetta'); await p.click('[data-lv=all]'); await p.click('#usbFuse'); assert.equal(await n('trapita'), tot); await p.click('#genBar [data-gen=trapita]'); assert.equal(await rows(), tot); await shot('unite'); ok('su una chiavetta e con le chiavette unite');
   // è una playlist vera: la coda dell'Automix prende solo quelli
