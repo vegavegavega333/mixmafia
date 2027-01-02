@@ -1887,7 +1887,7 @@ function libFiltered() {
   if (plv) arr = Playlists.shown(plv);
   if (view === 'played') arr = arr.filter(t => t.wasPlayed);
   if (Jam.inShelf()) arr = Jam.tracks(view);
-  if (dev) arr = arr.filter(t => Usb.on(t, dev));
+  if (dev) { arr = sortTracks(arr.filter(t => Usb.on(t, dev)), lib.sort.k, lib.sort.dir); lib.pos = new Map(arr.map((t, i) => [t.id, i + 1])); } // la chiavetta si conta da 1, come una playlist
   if (view === 'A' || view === 'B') {
     const d = decks[view];
     if (d && d.track && d.track.a) {
@@ -1901,7 +1901,7 @@ function libFiltered() {
     arr = arr.filter(finds(q));
   }
   const { k, dir } = lib.sort;
-  if (plv) return arr; // già nell'ordine scelto (Playlists.shown)
+  if (plv || dev) return arr; // già nell'ordine scelto (Playlists.shown; la chiavetta qui sopra)
   if (k === 'idx' && lib.pos) return arr; // playlist del socio: nel suo ordine
   return sortTracks(arr, k, dir);
 }
