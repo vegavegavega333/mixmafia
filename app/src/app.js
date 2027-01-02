@@ -603,7 +603,7 @@ class Deck {
       this.ch.resetAuto();
       this.ch.setStems(1, 1); setStemUI(this, 1, 1); // un brano nuovo parte sempre intero, con voce e base
       this.setRate(1);
-      this.prep();
+      this.prep(); Analyzer.check(t);
       this.renderOverview(); updateDeckUI(this); this.el.classList.remove('slow'); requestAnimationFrame(() => { if (token === this.loadToken) fade(false); }); Motion.loaded(this, t, true); renderLibraryMarks(); Mashup.refreshIfFollowing();
       if (lib.view === this.id) renderLibrary();
       if (this.wantPlay) { this.wantPlay = false; this.toggle(); }
@@ -1811,6 +1811,27 @@ const Analyzer = {
     const ab = await playable(await t.file.arrayBuffer()); let oc = null;
     for (const sr of [11025, 22050]) try { oc = new OfflineAudioContext(1, 1, sr); break; } catch (e) { }
     return await (oc || audio()).decodeAudioData(ab);
+  },
+  // Brani analizzati prima della correzione del kick lento (kick:1 nell'analisi): si ricontrollano in sottofondo, uno alla volta e solo quando vanno su un deck.
+  // Mai se la griglia è corretta a mano o importata, o se ci sono cue salvati. La griglia nuova entra solo a brano fermo e senza switch in corso
+  old(t) { return !!(t && t.a && t.a.version === 8 && !t.a.kick && !t.peer && !t.grid && t.cue == null && !(t.hot || []).some(h => h != null)); },
+  still(t) { return !Automix.trans && !(Automix.on && Automix.plan && [Automix.coming, Automix.lead && Automix.lead.track].includes(t)) && !['A', 'B', 'C', 'D'].some(k => decks[k] && decks[k].track === t && (decks[k].playing || decks[k].loop)); },
+  async check(t) {
+    if (!this.workers || !this.old(t) || this._chk) return; this._chk = t;
+    const rest = (ms) => new Promise(r => setTimeout(r, ms)), on = () => ['A', 'B'].some(k => decks[k] && decks[k].track === t);
+    try {
+      await rest(1500); while (this.busy || this.q.length || this.hush()) { await rest(1500); if (!on()) return; }
+      if (!this.old(t)) return; const a = t.a, buf = await this.decode(t), ch = []; for (let c = 0; c < Math.min(2, buf.numberOfChannels); c++) { if (c && buf.length > 6e6) await breathe(); ch.push(buf.getChannelData(c).slice()); }
+      const opts = { minBpm: a.minBpm || 80 }, used = this.used || (this.used = new Set()), i = this.workers.findIndex((_, k) => !used.has(k)); if (i < 0) return;
+      this.busy++; used.add(i); let r;
+      try { r = await new Promise((res, rej) => { const id = this.seq++, w = this.workers[i]; w._cbs.add(id); this.cb.set(id, (d) => d.error ? rej(new Error(d.error)) : res(d.result)); w.postMessage({ id, ch, sr: buf.sampleRate, opts }, ch.map(x => x.buffer)); }); } finally { this.busy--; used.delete(i); this.pump(); }
+      const gap = (gPosOfBeat(r, 0) - gPosOfBeat(a, 0)) / a.beatLen, late = Math.abs(gap - Math.round(gap)) * a.beatLen > 0.015 && Math.abs(r.bpm / a.bpm - 1) < 0.001;
+      if (!late) { a.kick = 1; if (t.a === a) DB.put('ana', t.key, a); return; }
+      r.minBpm = opts.minBpm; if (a.parts) r.parts = a.parts;
+      while (!this.still(t)) await rest(1000);
+      if (t.a !== a || !this.old(t)) return; // nel frattempo il DJ ha messo mano al brano
+      t.a = r; DB.put('ana', t.key, r); refreshGrid(t); renderRow(t);
+    } catch (e) { console.warn('Ricontrollo della griglia', e); } finally { this._chk = null; for (const k of ['A', 'B']) if (decks[k] && decks[k].track !== t && this.old(decks[k].track)) { this.check(decks[k].track); break; } }
   },
   async run(t, slot) {
     t.status = 'analisi…'; renderRow(t);
