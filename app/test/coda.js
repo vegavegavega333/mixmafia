@@ -41,6 +41,22 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log((c ? 'OK   ' :
     await E(() => go(0)); ok('l\'Automix parte da lì', await wf(() => AM.plan && AM.to.track === SRC[2]));
     await E(() => tel('qnext', { id: SRC[3].id })); ok('richiederne uno in fila non lo raddoppia', await E(() => AM.queue.filter(t => t === SRC[3]).length === 1 && AM.to.track === SRC[2]));
   });
+  await run('"sposta su" sul primo della coda', async () => {
+    const up = () => p.evaluate(() => document.querySelector('#queue .qitem:not(.bye) [data-qa=up]').click());
+    await E(() => go(0)); await wf(() => AM.plan && AM.queue.length > 4 && !AM._loading); await sleep(600);
+    const a = await E(() => ({ n: AM.to.track.id, q: AM.queue.map(t => t.id), tt: document.querySelector('#queue [data-qa=up]').title })); await up();
+    ok('il primo diventa il prossimo', a.tt === 'Metti come prossimo' && await wf((id) => AM.plan && AM.to.track.id === id, 12000, a.q[0]), [a.n, a.q.slice(0, 3)]); await sleep(1200);
+    const q = await E(() => AM.queue.map(t => t.id)); ok('la coda scala di uno, il resto non cambia', a.q.slice(1).every((id, i) => q[i] === id), [a.q, q]); ok('quello sostituito esce', !q.includes(a.n));
+    // anche al posto di un brano chiesto dal DJ, e due volte di fila mentre carica
+    await up(); await up(); ok('due volte veloci: vale l\'ultimo', await wf((id) => AM.plan && !AM._loading && AM.to.track.id === id, 12000, q[1]), q.slice(0, 4)); await sleep(800); ok('e la coda segue', await E((id) => AM.queue[0].id === id, q[2]));
+    await E(() => { AM.mixNow(); }); const w = await E(() => [AM.plan && AM.plan.mode, !!AM.trans, AM.queue[0].id]); await up();
+    if (w[0] === 'now' && !w[1]) ok('con "Mixa ora" già premuto parte il brano nuovo', await wf((id) => AM.trans && AM.trans.I.track.id === id, 30000, w[2]), w); else { ok('"Mixa ora" in attesa', false, w); }
+    const z = await E(() => [AM.trans.I.track.id, AM.queue[0].id]); await up(); ok('a switch partito non si tocca niente', await E((z) => !!AM.trans && AM.trans.I.track.id === z[0] && AM.queue[0].id === z[1], z));
+    ok('e dopo lo switch tocca a lui', await wf((id) => !AM.trans && AM.plan && AM.to.track.id === id, 60000, z[1]));
+  });
+  await run('"sposta su" con l\'Automix spento', async () => {
+    await E(async () => { AM.add(SRC[2]); AM.add(SRC[3]); AM.move(0, -1); }); ok('la coda resta com\'è', await E(() => AM.queue[0] === SRC[2] && AM.queue[1] === SRC[3]));
+  });
   await run('durante lo switch', async () => {
     await E(async () => { await D.B.load(SRC[1], { force: true }); await go(0); AM.mixNow(); AM.mixNow(); }); await wf(() => AM.trans, 30000);
     await E(async () => { await tel('qnext', { id: 5007 }); await tel('qnext', { id: 5008 }); }); ok('si mettono in fila per dopo', await E(() => !!AM.trans && Q().slice(0, 2).join() === '5007,5008'), await E(() => Q().slice(0, 3)));

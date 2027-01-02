@@ -16,6 +16,7 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log(c ? 'ok  ' : '
     const p = await open(), r = await p.evaluate(async ([stall, style, mute]) => {
       const { decks, lib, Automix: am, Stems, ctx } = __dj, w = (ms) => new Promise((r) => setTimeout(r, ms)), L = lib.tracks; document.querySelector('#amSwitch').value = style;
       let a = L[0], z = L[1], d = 0; for (const x of L) for (const y of L) { const q = Math.abs(Math.log(y.a.bpm / x.a.bpm)), e = Math.min(q, Math.abs(q - Math.LN2)); if (e > d) { d = e; a = x; z = y; } } // la coppia più lontana
+      if (mute && z.a.bpm > a.a.bpm) [a, z] = [z, a];
       await decks.A.load(a); decks.A.play(undefined, a.a.duration * 0.3); am.addMany([z]); await am.start(); while (!am.plan) await w(50); await w(300);
       const an = ctx.createAnalyser(), buf = new Float32Array(2048); __dj.outBus.connect(an); let n = 0, tunes = 0, fast = 0; const c = am.commit, pc = am.piece, tu = Stems.tune;
       if (mute) Stems.tune = function (...q) { return ++tunes <= 2 ? new Promise(() => { }) : tu.apply(this, q); };
@@ -29,8 +30,8 @@ let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log(c ? 'ok  ' : '
   const good = (r) => r.far && r.done && r.n > 1 && r.top < 300 && !r.fast;
   const A = await mix(3500, 'echo'); ok('pagina bloccata 3,5 s mentre programma lo switch: si rifà e non c\'è silenzio', good(A), A);
   const B = await mix(2800, 'filter'); ok('lo stesso con un altro effetto', good(B), B);
-  // filter: con echo e simili, a BPM così lontani, il vecchio chiude al suo tempo (Moves.owns) e non c'è niente da intonare
-  const C = await mix(0, 'filter', true); ok('la tonalità corretta non arriva: si rimanda, il vecchio non suona accelerato', good(C) && C.tunes > 2, C);
+  // a BPM così lontani il vecchio non si velocizza mai e di solito chiude al suo tempo (Moves.owns): la nota si corregge solo quando rallenta in loop con un effetto scelto a mano fuori da Moves.OWN
+  const C = await mix(0, 'eqblend', true); ok('la tonalità corretta non arriva: si rimanda, il vecchio non suona storpiato', good(C) && C.tunes > 2, C);
   { const p = await open(), r = await p.evaluate(async () => {
       const { decks: { A, B }, lib } = __dj, w = (ms) => new Promise((r) => setTimeout(r, ms)), L = lib.tracks.slice().sort((x, y) => x.a.bpm - y.a.bpm); let x = L[0], y = L[1], d = 9;
       for (const u of L) for (const v of L) { const q = Math.abs(u.a.bpm / v.a.bpm - 1); if (q > 0.004 && q < d) { d = q; x = u; y = v; } }

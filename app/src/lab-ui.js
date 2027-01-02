@@ -251,7 +251,7 @@ const LabUI = {
   function keepIt(fresh) {
     if (!fresh && same()) return; let w = twin(), q; if (fresh && !w && sound(known()) === sound(Lab.fit(S))) { LabUI.bar(`Questo effetto esiste già: è "${known().name}". Cambia qualcosa per farne uno nuovo`); return; }
     if (w) { const n = Lab.clean(S.name, 24); if (!n || Lab.list.some((x) => x.name === n)) { const e = $('#lab-name'); e.focus(); e.select(); return; } q = Lab.save({ ...w, name: n }); if (!q) return; S = { ...q }; hand = S.name; Lab.grid(); paint(); LabUI.bar(`Ora si chiama "${q.name}"`); return; }
-    if (fresh) { S = { ...S, id: undefined, by: undefined }; S.name = hand ? free(hand) : auto(); } q = Lab.save(S); if (!q) return; if (fresh) edit = ''; S = { ...q }; if (!hand) byHand(); Automix.fxChoice = q.id; Lab.grid(); paint(); shut(); ring('nuc', 1.5); LabUI.bar(`"${q.name}" è tra i tuoi switch`);
+    if (fresh) { S = { ...S, id: undefined, by: undefined }; S.name = hand ? free(hand) : auto(); } q = Lab.save(S); if (!q) return; if (fresh) edit = ''; S = { ...q }; if (!hand) byHand(); Lab.grid(); paint(); shut(); ring('nuc', 1.5); LabUI.bar(`"${q.name}" è tra i tuoi switch`);
   }
   // ---------- tastiera e chiusura. I tasti non devono arrivare ai deck ----------
   document.addEventListener('keydown', (e) => {

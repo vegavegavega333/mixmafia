@@ -38,7 +38,7 @@ const Lab = {
     if (!q.id) q.id = this.newId(); if (i >= 0) this.list[i] = q; else this.list.unshift(q); this.store(); this.sync(); return q;
   },
   remove(id) {
-    const q = this.list.find((x) => x.id === id); if (!q) return; const i = this.list.indexOf(q); this.list.splice(i, 1); this.store(); if (Automix.fxChoice === id) Automix.fxChoice = 'looproll'; const s = $('#amSwitch'), was = s.value === id; if (was) s.value = 'random';
+    const q = this.list.find((x) => x.id === id); if (!q) return; const i = this.list.indexOf(q); this.list.splice(i, 1); this.store(); if (Automix.pick && Automix.pick.id === id) Automix.pick = null; const s = $('#amSwitch'), was = s.value === id; if (was) s.value = 'random';
     this.sync(); if (was || (Automix.plan && Automix.plan.style === id)) Automix.replan(true); return () => { this.list.splice(i, 0, q); this.store(); this.sync(); };
   },
   desc(q) { const S = this.SEC[q.sec].toLowerCase(); return `${q.by ? 'Di ' + q.by + '. ' : ''}${this.MAIN[q.main]}${q.sec === 'none' ? '' : ' con ' + S}, ${{ full: 'dritto sul drop', tail: 'e coda sul drop', cut: 'e taglio sul drop', vinyl: 'e colpo di vinile sul drop', gap: 'e un beat di vuoto' }[q.fin]}`; },
@@ -53,11 +53,11 @@ const Lab = {
   IC: { edit: 'M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19z', send: 'M21 3L10 14M21 3l-7 18-4-7-7-4z', rm: 'M7 7l10 10M17 7L7 17' },
   grid() {
     const G = $('#fxGrid'), S = $('#amSwitch'); if (!G || !S) return; const on = (id) => Settings.fxEnabled(id);
-    const card = (f) => `<button class="fxcard${f.id === Automix.fxChoice ? ' on' : ''}" data-fx="${f.id}" title="${f.desc}"${on(f.id) ? '' : ' hidden'}>${AutomixUI.fxGlyph(f.id)}<b>${f.name}</b></button>`, act = (k, id, t) => `<button data-lab="${k}" data-id="${id}" title="${t}" aria-label="${t}">${AutomixUI.svg(this.IC[k])}</button>`;
+    const card = (f) => `<button class="fxcard" data-fx="${f.id}" title="${f.desc}"${on(f.id) ? '' : ' hidden'}>${AutomixUI.fxGlyph(f.id)}<b>${f.name}</b></button>`, act = (k, id, t) => `<button data-lab="${k}" data-id="${id}" title="${t}" aria-label="${t}">${AutomixUI.svg(this.IC[k])}</button>`;
     const mine = FX.filter((f) => f.my).map((f) => `<div class="lab-my">${card(f)}<span>${act('edit', f.id, 'Modifica ' + f.name)}${Styles.chat ? act('send', f.id, 'Manda ' + f.name + ' a un amico') : ''}${act('rm', f.id, 'Togli ' + f.name)}</span></div>`).join('');
     G.innerHTML = `<button class="lab-door" data-lab="new"><span><b>Effect Lab</b><small>Crea il tuo switch</small></span></button>` + (mine ? `<div class="fxh">I tuoi</div>${mine}` : '') + [['blend', 'Fusi'], ['fx', 'A effetto']].map(([k, h]) => `<div class="fxh">${h}</div>` + FX.filter((f) => f.kind === k && !f.my).map(card).join('')).join('');
     LabCell.put(G.querySelector('.lab-door'));
-    const v = S.value, opt = (f) => `<option value="${f.id}"${on(f.id) ? '' : ' hidden'}>${f.name}</option>`; S.innerHTML = '<option value="random" selected>Casuale</option><option value="auto">Scelto dall\'Automix</option>' + FX.filter((f) => f.my).map(opt).join('') + FX.filter((f) => !f.my).map(opt).join(''); S.value = !v || v === 'auto' || fxById(v) ? v || 'random' : 'random';
+    const v = S.value, opt = (f) => `<option value="${f.id}"${on(f.id) ? '' : ' hidden'}>${f.name}</option>`; S.innerHTML = '<option value="random" selected>Casuale</option><option value="auto">Scelto dall\'Automix</option>' + FX.filter((f) => f.my).map(opt).join('') + FX.filter((f) => !f.my).map(opt).join(''); S.value = !v || v === 'auto' || fxById(v) ? v || 'random' : 'random'; AutomixUI.fxMarks();
   },
   click(e) {
     const a = e.target.closest('[data-lab]'); if (!a) return false; const k = a.dataset.lab, q = this.list.find((x) => x.id === a.dataset.id);
@@ -87,7 +87,7 @@ const Lab = {
   twin(id) { const q = this.get(id); return q ? this.TWIN[q.main] : id; },
   // sel = quello scelto nel riquadro. Con Casuale o Scelto dall'Automix, ogni tanto tocca a uno dei miei. Un cuore o una coppia fissa vengono prima
   draw(sel, O, I, vote, mode) {
-    if (!['random', 'auto'].includes(sel) || vote.how || Styles.cur || Jam.on || Moves.duo(O.track, I.track)) return null;
+    if (!['random', 'auto'].includes(sel) || vote.how || Styles.cur || Jam.on || Moves.duo(O.track, I.track) || bestTempoRatio(I.a.bpm, O.a.bpm).r > Moves.UP) return null; // a BPM troppo distanti il loro loop sarebbe velocizzato
     // il piano si rifà spesso: per la stessa coppia la sorte è già decisa
     const k = O.track.id + '>' + I.track.id, L = this.list.filter((q) => q.use && Settings.fxEnabled(q.id) && !(vote.no && vote.no.has(q.id)) && q.id !== Automix.lastStyle); if (this._d && this._d.k === k) return this._d.id && L.some((q) => q.id === this._d.id) ? this._d.id : null;
     const W = L.map((q) => this.ODDS[q.use] * Automix.fresh(q.id) * Math.min(1.5, Taste.own(q.id, 0, null))), miss = W.reduce((x, w) => x * (1 - Math.min(0.6, w)), 1); let id = null;
@@ -96,7 +96,7 @@ const Lab = {
   },
 
   // il salto di tempo si sentirebbe come una nota tirata (Moves.owns): il vecchio gira in loop con la sua tonalità invece di rincorrere
-  pulls: (O, rO) => !Jam.on && !O.a.beatTimes && (rO > Moves.UP || rO < Moves.DOWN),
+  pulls: (O, rO) => !Jam.on && (rO > Moves.UP || rO < Moves.DOWN),
 
   // ---------- come si comporta nel tempo (lo usano la schermata, l'ascolto e i deck) ----------
   RATE: { loop: [[4, 4, 2], [4, 2, 1], [2, 1, 0.5], [1, 0.5, 0.25]], roll: [[1, 0.5, 0.25], [0.5, 0.25, 0.125], [0.25, 0.125, 0.125], [0.125, 0.0625, 0.0625]] },
@@ -185,7 +185,7 @@ const Lab = {
       else if (m === 'backspin') { body(k0); shut(k0); this.spin(A, co, buf, pos(k0), tB(k0), tB(E)); }
       else if (m === 'scratch') {
         body(fs); shut(fs); const n = S.rate + 1;
-        for (let k = fs; k < E - 0.01; k++) { if (F > 4 && (k - fs) % 4 === 0 && k < L - 2) { put(k, pos(k), 1); continue; } Vinyl.strokes(co, buf, pos(k), tB(k), u / n, Math.min(n, Math.floor((E - k) * n + 0.1))); } // disco vero (vinyl.js)
+        for (let k = fs; k < E - 0.01; k++) { if (F > 4 && (k - fs) % 4 === 0 && k < L - 2) { put(k, pos(k), 1); continue; } Vinyl.strokes(co, buf, pos(k), tB(k), u / n, Math.min(n, Math.floor((E - k) * n + 0.1))); } // la mano sul brano (vinyl.js)
       } else body(EB);
       if (flick) { shut(EB); this.spin(A, co, buf, pos(EB), tB(EB), tB(E)); }
     };

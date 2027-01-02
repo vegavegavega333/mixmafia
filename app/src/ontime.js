@@ -43,7 +43,7 @@ const OnTime = {
   // passaggio appena deciso: si sposta il beat d'uscita. Verso il brano dell'orario per centrare l'ora, verso gli altri per lasciargli il posto
   fit(O, I, p) {
     const x = this.first, T = this.track(x); if (!p || p.mode === 'now' || !T || !T.a || Jam.on || O.remote || I.remote || !O.playing || !O.a || !I.a) return p;
-    const a = O.a, u = I.a.beatLen, cur = O.beatOf(O.pos), hit = I.track === T;
+    const a = O.a, u = I.a.beatLen / (p.rI || 1), cur = O.beatOf(O.pos), hit = I.track === T;
     const q = Object.assign({}, p); if (!q.far && hit) q.R = 16; // si parte da una velocità ritoccata: serve sempre la rincorsa
     const room = q.far ? 4 : Math.ceil(q.L * u * q.rO / a.beatLen), from = cur + q.R + 6, to = a.lastSoundBeat - room, want = this.target(x, T.a, hit ? q.land : null) - ctx.currentTime;
     const grid = (k, n) => (((k - a.phraseOffset) % n) + n) % n === 0, start = a.barOffset + Math.ceil((from - a.barOffset) / 4) * 4;
@@ -70,7 +70,7 @@ const OnTime = {
   steer(O, p) {
     const now = performance.now(), x = p.ot; if (now - (this._t || 0) < 240) return; this._t = now;
     const I = Automix.to; if (!O.playing || O.scr || O._brk || O._roll || O.loop || !I.a) return;
-    const u = I.a.beatLen, want = this.target(x, I.a, p.land) - ctx.currentTime, tPrep = O.timeAtPos(O.posOfBeat(p.m - p.R)) - ctx.currentTime;
+    const u = I.a.beatLen / (p.rI || 1), want = this.target(x, I.a, p.land) - ctx.currentTime, tPrep = O.timeAtPos(O.posOfBeat(p.m - p.R)) - ctx.currentTime;
     this.err = this.eta(O, u, p, p.m, O.rate) - want; // positivo = in ritardo
     // lo scambio di voce aspetterebbe le voci separate, qui l'orario viene prima
     if (tPrep < 3.2 && STEM_STYLES.includes(p.style) && !(Stems.ready(O) && Stems.ready(I))) p.style = 'bassswap';

@@ -135,8 +135,10 @@ const LabSound = {
     else if (m === 'cut') { body(0, flick ? E : L); const kill = [8, 4, 2, 1][S.rate]; hp.Q.value = 0.7; if (S2 !== 'filter') { hp.frequency.setValueAtTime(10, 0); exp(hp.frequency, 20, Math.max(0, L - kill - 0.1), 260, Math.max(0.1, L - kill)); } if (S2 !== 'reverb') wet('reverb', 0.25, Math.max(0, L - kill)); }
     else if (m === 'backspin') { const k0 = E - dur, x = this.spin(a.all, wrap(k0), dur * u); body(0, k0); piece(x, k0, 0, dur); }
     else if (m === 'brake') { const k0 = E - dur; body(0, k0); const e = G(1), t = tB(k0), z = tB(E); e.connect(inp); const s = play(a.all, e, t, wrap(k0), z - t); s.playbackRate.setValueAtTime(1, t); s.playbackRate.linearRampToValueAtTime(0.03, z); }
-    else if (m === 'scratch') { body(0, fs); const n = S.rate + 1, q = Vinyl.stroke(u / n, SR), x = new AudioBuffer({ length: q.s.length, numberOfChannels: 2, sampleRate: SR }), d = a.all.getChannelData(0); let e = 0, z = 0; for (let i = 0; i < d.length; i += 5) { e += d[i] * d[i]; z++; } for (const c of [0, 1]) x.copyToChannel(q.s, c); const v = clamp(Math.sqrt(e / z) / q.rms, 0.15, 1.1) * (this.src.vol || 1);
-      for (let k = fs; k < E - 0.01; k++) { if (F > 4 && (k - fs) % 4 === 0 && k < L - 2) { piece(a.all, k, wrap(k), 1); continue; } for (let j = 0; j < n && k + (j + 1) / n < E + 0.1; j++) { const g = G(v), s = c.createBufferSource(); s.buffer = x; s.connect(g); g.connect(outA); s.start(tB(k + j / n)); s.stop(Math.min(tB(k + (j + 1) / n), tB(E))); } } } // disco vero, lo stesso dei deck
+    else if (m === 'scratch') { // la mano sul brano, come sui deck (vinyl.js)
+      body(0, fs); const n = S.rate + 1, lv = Vinyl.force([a.all.getChannelData(0)]).rms, todo = []; for (let k = fs; k < E - 0.01; k++) { if (F > 4 && (k - fs) % 4 === 0 && k < L - 2) { piece(a.all, k, wrap(k), 1); continue; } todo.push([k, Math.min(n, Math.floor((E - k) * n + 0.1))]); }
+      await Promise.all(todo.map(async ([k, h]) => { const q = h ? await Vinyl.song(a.all, Vinyl.grab(a.all, wrap(k), u), Vinyl.back(h), h, u / n) : null; if (!q) return; const g = G(Vinyl.level(q, lv) * (this.src.vol || 1)), s = c.createBufferSource(); s.buffer = Vinyl.buf(c, q, SR); s.connect(g); g.connect(outA); s.start(tB(k)); s.stop(tB(Math.min(E, k + 1))); }));
+    }
     // tasto di sicurezza: qualunque cosa succeda sopra, dal drop in poi del vecchio resta al massimo la coda
     lin(dry.gain, 1, E1 - 0.03, 0, E1);
     if (flick) { const k0 = E, D = this.spin(a.all, wrap(k0), u); hp.frequency.setValueAtTime(20, tB(k0) + 0.001); piece(D, k0, 0, E1 - E); }
