@@ -3035,7 +3035,7 @@ const Automix = {
     }
     const sg = my ? null : again ? again.sg || null : own || pair ? null : Sign.pass(O, I, { style, far, cont, sel, L, genre });
     return Vinyl.warm(this.noRepeat(I, { ...(sg ? { sg } : {}), m, L, R, E: 0, genre, hook, inBeat, land, loopIn, far, cont: !!cont,
-      rO: rM, ...(rI !== 1 ? { rI } : {}), mult: t.mult, oBpm, iBpm: b.bpm, diff, style, kind: f.kind, where, keyLabel: kr.label, mode, sel: asked, keyS: kr.s, share: !again || !!again.share, flow: !again || !!again.flow, liked: !!again, wait: !!wait, ib: ent === 'intro' && !loopIn, pace, drop, ...(own ? { own: true } : {}), ...(oLoop ? { oLoop: true } : {}), ...(again && again.bed ? { bed: true } : {}), ...(pair || {}) }), I);
+      rO: rM, ...(rI !== 1 ? { rI } : {}), mult: t.mult, oBpm, iBpm: b.bpm, diff, style, kind: f.kind, where, keyLabel: kr.label, mode, sel: asked, keyS: kr.s, share: !again || !!again.share, flow: !again || !!again.flow, liked: !!again, wait: !!wait, ib: ent === 'intro' && !loopIn, pace, drop, ...(own ? { own: true } : {}), ...(oLoop ? { oLoop: true } : {}), ...(again && again.bed ? { bed: true } : {}), ...(again && again.rise != null ? { rise: again.rise } : {}), ...(pair || {}) }), I);
   },
   // il brano in onda sta per finire e non basta per tutto il passaggio: la rincorsa si accorcia e, se serve, anche lo switch, così il vecchio
   // resta fino in fondo invece di sparire a metà. null = basta così com'è
@@ -3166,8 +3166,9 @@ const Automix = {
     I.loop = null; if (!O.remote) this.noRepeat(I, p); // le voci possono essere arrivate dopo aver scelto il passaggio
     const weave = p.style === 'weave' ? this.weaveSide(O, I, p) : null; if (p.style === 'weave' && !weave) p.style = 'bassswap';
     if (p.style === 'vocalswap' && !p.far && Stems.ready(O) && !this.sings(O, O.posAt(tB(Math.floor(L / 8) * 4)), O.posAt(tB(L)))) p.style = 'bassswap';
-    if (p.style === 'vocalswap' || weave === 'old') this.swapBed(I, p);
+    if (p.style === 'vocalswap' || weave === 'old') this.swapBed(I, p); else delete p.rise;
     if (p.loopIn) { const q = p.loopIn; I.loop = I.loopAt(I.posOfBeat(q.from), q.len); loopExit = tB(q.wraps * q.len) + 0.03; }
+    else if (p.rise) { I.loop = I.loopAt(I.posOfBeat(p.land), L - p.rise); loopExit = tD + 0.03; } // dopo la base del drop si torna sul suo 1
     { const pos = I.posOfBeat(p.inBeat); I.play(tS + Math.max(0, -pos), Math.max(0, pos)); }
     const hand = p.far ? null : p.hand !== undefined ? p.hand : SetMemory.hand(); // tempi imparati dai mix a mano di Vega
     // il vecchio si è appena svuotato (comincia il suo break): il nuovo non ha niente da coprire e sale subito, sennò resta un vuoto
@@ -3178,7 +3179,7 @@ const Automix = {
     const span = Moves.span(this.span(O, p, tS, u, L), cut), guard = p.style === 'vocalswap' || weave ? null : bed ? { c1: false, c2: false } : this.voiceClash(O, I, p, span, L);
     const swapOk = (p.style === 'vocalswap' || weave === 'old') && !p.far && Stems.ready(O) && Stems.ready(I);
     const lift0 = this.introLift(O, I, p, 0, weave === 'new' ? 'only' : swapOk || bed || (guard && guard.c1)), lift = this.introLift(O, I, p, 1, swapOk || bed), swapAt = this.breath(O, I, p, span, L),
-      half = tB(Math.max(up + 1, p.flow && guard && guard.c1 ? swapAt : L / 2)); // il volume senza voce dura finché la voce non torna davvero: prima calava a metà e la musica del nuovo spariva per due beat
+      half = tB(Math.max(up + 1, p.rise || (p.flow && guard && guard.c1 ? swapAt : L / 2))); // il volume senza voce dura finché la voce non torna davvero: prima calava a metà e la musica del nuovo spariva per due beat
     ci.autoGain.gain.setValueCurveAtTime(curve(0, 0.9 * lift0, 'sin'), tS, up * u); lin(ci.autoGain.gain, 0.9 * lift0, tB(up) + 0.005, lift0, half - 0.03); lin(ci.autoGain.gain, lift0, half - 0.028, lift, half);
     lin(ci.autoGain.gain, lift, tD - 0.03, 1, tD);
     // 3) i bassi cambiano di mano in un colpo solo sull'1 di una battuta: quando il nuovo li ha, altrimenti sul suo drop
@@ -3247,18 +3248,24 @@ const Automix = {
   // quanto alzare il nuovo nella prima (0) o seconda (1) metà del passaggio perché stia vicino al vecchio: le intro sono
   // basse, e senza bassi o senza voce (tolti per non coprire il vecchio) resta ancora meno
   introLift(O, I, p, part, noVoice) {
-    const h = p.L / 2, a = p.inBeat + (p.loopIn ? 0 : part * h), z = a + (p.loopIn ? p.loopIn.len : h);
+    const r = p.rise || p.L / 2, h = part ? p.L - r : r, a = p.inBeat + (p.loopIn ? 0 : part * r), z = a + (p.loopIn ? p.loopIn.len : h);
     // un'intro di sola cassa sembra piena, ma durante il passaggio la cassa non c'è: si misura quello che resta davvero
     const real = p.flow && (p.prof || !O.remote) && !I.remote && noVoice !== 'only' && O.buffer, lv = (d, x, y, v) => Math.hypot(...this.fine(d, d.posOfBeat(x), d.posOfBeat(y), v, 3));
     const i = real ? lv(I, a, z, noVoice ? false : undefined) : this.heard(I, a, z, noVoice), o = real ? p.prof ? 10 ** (sumDb(p.prof.b) / 20) : lv(O, p.m - 32, p.m + 16) : p.oLv != null ? p.oLv : this.heard(O, p.m - 32, p.m + 16);
     return i > 1e-4 && o > 0 ? clamp(0.85 * o / i, 1, part === 0 ? (noVoice ? 3 : 2) : noVoice ? 1.4 : 2) : 1;
   },
-  // Scambio voce: la voce del vecchio deve cantare su una base che si sente. Se prima del drop il nuovo è un break quasi
-  // vuoto, le prime 8 beat del suo drop girano in loop senza voce, e sul drop vero entra la voce nuova.
+  // Scambio voce: la voce del vecchio deve cantare su una base che si sente. Se prima del drop il nuovo è un break quasi vuoto o senza bassi,
+  // da metà passaggio suona la base del suo drop, e sul drop vero entra la voce nuova.
+  // Prima quelle due battute giravano in loop per tutto il passaggio: lo stesso pezzo cinque volte di fila (Vega, Limousine e STUPIDA: "non si fonde").
+  // Ora l'intro suona davvero e arriva da sola sul drop: la base va avanti dritta (rise = su quale beat), e si torna sull'1 una volta sola, con la voce
   swapBed(I, p) {
     if (p.far || !Stems.ready(I) || p.L % 8) return;
-    const h = Math.floor(p.L / 8) * 4, bed = p.loopIn ? this.heard(I, p.inBeat, p.inBeat + p.loopIn.len, true, true) : this.heard(I, p.inBeat + h, p.inBeat + p.L, true, true), full = this.heard(I, p.land, p.land + 16, true, true);
-    if (bed < full * 0.5) { p.inBeat = p.land; p.loopIn = { from: p.land, len: 8, wraps: p.L / 8 }; }
+    const L = p.L, h = Math.floor(L / 8) * 4, bed = p.loopIn ? this.heard(I, p.inBeat, p.inBeat + p.loopIn.len, true, true) : this.heard(I, p.inBeat + h, p.inBeat + L, true, true), full = this.heard(I, p.land, p.land + 16, true, true);
+    const old = p.liked && p.rise == null, own = p.loopIn && p.loopIn.from === p.land; delete p.rise; if (bed >= full * 0.5 && (old || !own)) return; // own: si entra già dal drop
+    const r = L === 24 && p.style === 'vocalswap' ? 8 : h; // uno switch col cuore resta com'era
+    // l'intro che porta al drop deve esserci e sentirsi (senza contare i bassi, che nel passaggio sono comunque chiusi)
+    if (!old && !own && r % 8 === 0 && p.land >= r && this.heard(I, p.land - r, p.land, true) > 0.2 * this.heard(I, p.land, p.land + 16, true)) { p.inBeat = p.land - r; p.loopIn = null; p.rise = r; return; }
+    const n = !old && L % 32 === 0 ? 16 : 8; p.inBeat = p.land; p.loopIn = { from: p.land, len: n, wraps: L / n }; if (!old) p.rise = 0;
   },
   // pezzo di brano suonato a parte (loop, scratch, backspin): passa dagli stessi filtri ed effetti del deck
   // seam: pezzo di un loop. Il passaggio da un giro all'altro avviene PRIMA del beat (da 12 a 4 ms) incrociando i due, così il colpo di cassa
@@ -3479,7 +3486,7 @@ const Automix = {
   vocalSwap(x) {
     const { O, I, p, tB, L, co, ci, u, lin, exp, out, lowOut } = x;
     if (p.far || !Stems.ready(O) || !Stems.ready(I)) return false;
-    const h = Math.floor(L / 8) * 4, v = Stems.voiceIn(O, O.posAt(tB(h)), O.posAt(tB(L)));
+    const h = p.rise || Math.floor(L / 8) * 4, v = Stems.voiceIn(O, O.posAt(tB(h)), O.posAt(tB(L)));
     if (v == null || v < 0.2) return false;
     ci.setStems(0, 1); ci.setStems(1, 1, tB(L) - 0.03);
     // resta solo la voce del vecchio: la sua musica si ritira nella battuta prima, i bassi si scambiano sull'1
@@ -3489,7 +3496,8 @@ const Automix = {
     co.autoLow.gain.cancelScheduledValues(x.now); co.autoLow.gain.setValueAtTime(0, x.now); x.p.swapK = h;
     exp(co.autoHP.frequency, 10, tB(h), 140, tB(h + 1));
     co.echoDelay.delayTime.setValueAtTime(clamp(u * 0.75, 0.05, 3.9), x.now); this.lastWord(x, h);
-    out(L - 3, L - 0.5); x.tail = 3; this._stemsRestore = [co, ci];
+    co.echoFb.gain.setValueAtTime(0.64, x.now); // nota di Vega (2/1/2027): un po' più di eco in fondo. Con 0,5 la coda spariva in un secondo
+    out(L - 3, L - 0.5); x.tail = 4; this._stemsRestore = [co, ci];
     return true;
   },
   // l'ultima parola del vecchio si scioglie nell'eco: l'eco si apre dove la voce finisce davvero, che spesso è prima della fine del passaggio
