@@ -151,7 +151,7 @@ const Vinyl = {
     for (let i = 0; i < n; i++) { const s = ctx.createBufferSource(), g = ctx.createGain(), w = t + i * sec; g.gain.value = v * k; s.buffer = b; s.connect(g); g.connect(co.fxIn); s.start(w); s.stop(w + sec); s.onended = () => g.disconnect(); if (Automix.bits) Automix.bits.push({ s, g }); } // dopo i filtri del deck, come gli altri
   },
   // appena si sa che tocca a uno scratch, il suo suono si prepara: allo switch è già pronto
-  warm(p, I) { if (p && this.is(p.style) && I.a) this.render(p.style, this.span(p.style, p.L, I.a.beatLen).hand, this.tune(I)); return p; },
+  warm(p, I) { if (p && this.is(p.style) && I.a) this.render(p.style, this.span(p.style, p.L, I.a.beatLen / (p.rI || 1)).hand, this.tune(I)); return p; },
   // il vecchio suona pieno, coi suoi bassi, fino al primo colpo di mano; lì il fader lo chiude e resta il disco, da solo, sopra il nuovo. Sul drop è già finito.
   // Il disco entra dopo i filtri del deck: niente eco, niente fasce divise, niente bassi tolti. È così che non suona sporco
   exit(x, id) {
