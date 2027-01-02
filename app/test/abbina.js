@@ -4,7 +4,7 @@ const puppeteer = require('puppeteer-core'); const path = require('path');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let bad = 0; const ok = (n, c, x = '') => { console.log(c ? 'OK' : 'NO', n, x); if (!c) bad++; };
 (async () => {
-  const b = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: 'new', userDataDir: require('path').join(require('os').tmpdir(), 'mmabb' + Date.now()), args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'], defaultViewport: { width: 1440, height: 900 } });
+  const b = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: 'new', userDataDir: require('path').join(require('os').tmpdir(), 'mmabb' + Date.now()), args: ['--no-sandbox', '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4', '--autoplay-policy=no-user-gesture-required'], defaultViewport: { width: 1440, height: 900 } });
   const p = await b.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto('file://' + path.resolve(__dirname, '../dist/index.html'));
   await (await p.$('#fileInput')).uploadFile(...[0, 1].map(i => path.resolve(__dirname, `t${i}.wav`)));
@@ -16,6 +16,13 @@ let bad = 0; const ok = (n, c, x = '') => { console.log(c ? 'OK' : 'NO', n, x); 
   ok('elenco degli abbinamenti', await p.evaluate(() => document.querySelectorAll('#mashList .sug').length > 0));
   ok('il filtro si chiama Vicini', await p.evaluate(() => /^Vicini/.test(document.querySelector('[data-mf="mashup"]').textContent) && !/mashup/i.test(document.querySelector('#tab-mashup').textContent)));
   await p.screenshot({ path: path.resolve(__dirname, 'abbina.png') });
+  // al passaggio restano solo i due tasti; via il mouse tornano tonalità e percentuale
+  const seen = () => p.evaluate(() => ['.keychip', '.score', '.qbs'].map((s) => +getComputedStyle(document.querySelector('#mashList .sug ' + s)).opacity).join());
+  await p.mouse.move(5, 5); await sleep(300); const off = await seen(); await p.hover('#mashList .sug .t'); await sleep(300); const over = await seen(); await p.mouse.move(5, 5); await sleep(300);
+  ok('al passaggio solo i due tasti', off === '1,1,0' && over === '0,0,1' && await seen() === off, off + ' > ' + over);
+  // libreria grande: nei filtri i numeri non toccano la scritta accanto
+  const gap = await p.evaluate(() => { const B = [...document.querySelectorAll('.mfilter button')], n = B.map((b) => b.querySelector('small').textContent); ['1974', '8', '131', '835'].forEach((v, i) => { B[i].querySelector('small').textContent = v; }); const R = B.map((b) => { const r = document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect(); }); B.forEach((b, i) => { b.querySelector('small').textContent = n[i]; }); return Math.min(...R.slice(1).map((r, i) => r.left - R[i].right)); });
+  ok('filtri staccati con numeri grandi', gap >= 5, gap.toFixed(1) + ' px');
   // un brano compatibile trascinato (col mouse vero) su un deck si carica lì; su un deck in onda no
   const drag = async (to) => {
     await p.evaluate(() => document.querySelector('#mashList .sug').scrollIntoView({ block: 'center' }));
