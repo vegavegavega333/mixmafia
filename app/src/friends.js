@@ -171,13 +171,16 @@ const Friends = (() => {
   // "Automix by…" (style.js): si sceglie a chi mandarlo. true se è partito
   async function sendStyle(card, el) { if (!linked()) { toast('Accedi per mandarlo a un amico'); return false; } const no = await SendTo.choose(el, 'Manda a'); return no ? send(no, 'style', { style: card }) : false; }
 
+  // la galassia di una serata (night.js): stessa strada, dopo averla vista e scelta dalla DJ Soul
+  const sendNight = (no, card) => (F(no) ? send(no, 'style', { style: card }) : false);
+
   // ---------- la vista ----------
   const clock = (t) => new Date(t).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }), day0 = (t) => new Date(t).setHours(0, 0, 0, 0), ago = (t) => Math.round((day0(Date.now()) - day0(t)) / 864e5);
   const dayName = (t) => { const n = ago(t); return n <= 0 ? 'Oggi' : n === 1 ? 'Ieri' : new Date(t).toLocaleDateString('it-IT', n < 7 ? { weekday: 'long' } : { day: 'numeric', month: 'long' }); };
   const shortTime = (t) => { const n = ago(t); return n <= 0 ? clock(t) : n === 1 ? 'ieri' : new Date(t).toLocaleDateString('it-IT', n < 7 ? { weekday: 'short' } : { day: 'numeric', month: 'numeric' }); };
   const put = (el, h) => { if (el._h === h) return false; el._h = h; el.innerHTML = h; return true; };
   // l'ultimo messaggio dice solo "style": se la chat è già qui si sa se era una Soul o uno switch creato
-  const styleName = (f) => { const c = chats.get(f.no), m = c && c.msgs && c.msgs[c.msgs.length - 1]; return !m || m.kind !== 'style' ? 'Soul o switch' : Lab.msg(m.body.style) ? 'Switch' : 'Automix Soul'; };
+  const styleName = (f) => { const c = chats.get(f.no), m = c && c.msgs && c.msgs[c.msgs.length - 1]; return !m || m.kind !== 'style' ? 'Soul, switch o serata' : Lab.msg(m.body.style) ? 'Switch' : Night.msg(m.body.style) ? 'Serata' : 'Automix Soul'; };
   const brief = (f) => { const l = f.last; if (!l) return 'Siete amici, scrivi qualcosa'; const w = l.me ? 'Tu: ' : ''; return l.kind === 'track' ? `${I.note}${w}${esc(l.text)}` : l.kind === 'style' ? `${I.star}${w}${styleName(f)}` : w + esc(l.text); };
   function build() {
     root = document.createElement('section'); root.id = 'friends'; root.className = 'fr'; root.setAttribute('aria-label', 'Amici');
@@ -286,7 +289,7 @@ const Friends = (() => {
     const e = document.createElement('div'), foot = m.st === 'bad' ? `<button class="fr-re" data-f="again">Non inviato, riprova</button>` : `<time>${m.st === 'go' ? '…' : clock(m.at)}</time>`;
     e.className = `fr-m ${m.kind} ${m.me ? 'me' : 'you'}${glued ? ' glued' : ''}${m.st ? ' ' + m.st : ''}`; e.dataset.k = key(m);
     if (m.kind === 'text') e.innerHTML = `<p></p>`; else if (m.kind === 'track') { e.innerHTML = Files.card(m, S); Files.dress(e, m, S); }
-    else if (Lab.msg(m.body.style)) e.append(Lab.bubble(m.body.style, m.me));
+    else if (Lab.msg(m.body.style)) e.append(Lab.bubble(m.body.style, m.me)); else if (m.body.style && m.body.style.night) e.append(Night.bubble(m.body.style, m.me, f));
     else { const box = document.createElement('div'), S2 = typeof Styles !== 'undefined' && Styles.valid(m.body.style); box.className = 'fr-sty'; if (S2) box.append(Styles.bubble(S2, { mine: m.me, from: m.me ? me.no : f.no })); else box.innerHTML = `${I.star}<span>${m.me ? 'La tua Automix Soul' : 'Automix Soul di ' + esc(f.name)}</span>`; e.append(box); }
     if (m.kind === 'text') words(e.firstChild, m.body.text);
     e.insertAdjacentHTML('beforeend', `<span class="fr-ft">${foot}${m.me && m.st !== 'go' ? `<button class="fr-un" data-f="unsend" title="Togli per tutti e due" aria-label="Togli per tutti e due">${I.no}</button>` : ''}</span>`); return e;
@@ -323,7 +326,7 @@ const Friends = (() => {
     setInterval(() => { if (linked() && !document.hidden && Date.now() - lastSync > (down ? 30e3 : shown ? OLD : IDLE)) sync(); }, 15e3);
     if (linked()) sync();
   }
-  return { init, show, open, sync, ask, called, avatar: () => Profile.avatar(Profile.get()), noted: (no) => sent.some((x) => x.no === no && x.note), pick: (no) => { open(no); if (sel === no) picking(true); }, sendTrack, sendStyle, play, bond, paintProf: () => paintProf(), jamBtn, jamIcon, ranked, face, on, tell, api, chat, F, I, copy, paintChat: () => paintChat(), go: () => (Phone.on ? Phone.go('friends') : $('#viewSeg [data-view=friends]').click()), add: () => { Friends.go(); adding(true); },
+  return { init, show, open, sync, ask, called, avatar: () => Profile.avatar(Profile.get()), noted: (no) => sent.some((x) => x.no === no && x.note), pick: (no) => { open(no); if (sel === no) picking(true); }, sendTrack, sendStyle, sendNight, play, bond, paintProf: () => paintProf(), jamBtn, jamIcon, ranked, face, on, tell, api, chat, F, I, copy, paintChat: () => paintChat(), go: () => (Phone.on ? Phone.go('friends') : $('#viewSeg [data-view=friends]').click()), add: () => { Friends.go(); adding(true); },
     get linked() { return linked(); }, get me() { return me; }, get handle() { return handle(); }, get list() { return list; }, get asks() { return asks; }, get sent() { return sent; }, get sel() { return sel; }, get shown() { return shown; }, get ids() { return (no) => (rooms.get(no) || { ids: [] }).ids; }, get invite() { return invite; } };
 })();
 window.Friends = Friends;

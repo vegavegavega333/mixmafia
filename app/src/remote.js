@@ -355,7 +355,7 @@ const Connect = {
     const p = Profile.get(); this.heads();
     this.put(this.body.querySelector('.cn-me'), `<div class="cn-prof"><button class="cn-avbtn" data-cn="prof" title="Modifica il profilo" aria-label="Modifica il profilo">${Profile.avatar(p, 'lg')}</button><div class="cn-pinfo"><input id="cnName" maxlength="40" placeholder="Il tuo nome da DJ" value="${escapeHtml(p.name)}"><button class="ghost cn-photo" data-cn="prof">Modifica</button></div></div>`);
     this.put(this.in('remote'), Remote.html());
-    if (window.B2B) this.put(this.in('b2b'), B2B.html(), B2B.active), this.toDuo(); // la coda della jam si ridisegna anche da sola (b2b.js): qui va sempre riscritta
+    if (window.B2B) { this.put(this.in('b2b'), B2B.html(), B2B.active); try { SoulLive.tie(B2B.state.partner, B2B.state.link); } catch (e) { /* solo disegno */ } this.toDuo(); } // la coda della jam si ridisegna anche da sola (b2b.js): qui va sempre riscritta
   },
 };
 

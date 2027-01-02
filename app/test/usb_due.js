@@ -92,5 +92,20 @@ import os; s=os.stat(D+'/DUE/Musica/Reggaeton/c.wav'); os.utime(D+'/DUE/Musica/R
   fs.writeFileSync(DB, 'rovinato'); await plug(V); assert.match(await nota(), /Playlist di Engine DJ non lette/);
   fs.writeFileSync(DB, sano); await p.click('[data-usbagain]'); await p.waitForFunction(() => !__dj.Usb.busy && __dj.Playlists.list.length, null, { timeout: 20000 }); assert.equal(await p.locator('.stnote').count(), 0);
   await plug(); await via(); fs.rmSync(path.join(D, 'DUE/Engine Library'), { recursive: true }); await plug(V); assert.match(await nota(), /Nessuna playlist/); console.log('ok chiavetta senza playlist');
+  // nomi di Windows con la lettera: la chiavetta si riconosce dal numero di serie, non da lei
+  const S = (root, letter, id, label = 'SanDisk') => ({ root, letter, id, label, name: `${label} (${letter}:)` }), devs = () => E(() => __dj.Usb.devs.map(d => d.name).sort()), sets = () => E(() => [...new Set(__dj.Playlists.nodes().map(n => n.dev))].sort()), ids = () => E(() => __dj.Playlists.nodes().map(n => n.dev + n.id).sort());
+  await plug(); await via(); await E(() => { __dj.Usb.known = {}; __dj.Playlists.list = [{ id: 1, name: 'Warmup', keys: [], src: 'engine', dev: 'SanDisk', parent: null, ord: 1 }]; });
+  await plug(S('UNO', 'D', 'AA')); assert.deepEqual([await devs(), await sets()], [['SanDisk (D:)'], ['SanDisk (D:)']], 'dal nome senza lettera');
+  await E(() => __dj.Playlists.turn('usb:SanDisk (D:)', false)); await plug(); await plug({ ...S('UNO', 'F', 'AA') }); assert.deepEqual([await devs(), await sets()], [['SanDisk (F:)'], ['SanDisk (F:)']], 'lettera cambiata: niente doppioni'); assert.equal(await E(() => __dj.Playlists.isOpen('usb:SanDisk (F:)')), false, 'resta chiusa'); await E(() => __dj.Playlists.turn('usb:SanDisk (F:)', true));
+  // un'altra con la stessa etichetta prende la sua lettera: le playlist non si mescolano, e quando torna la prima ritrova le sue
+  await plug(); await plug(S('DUE', 'F', 'BB')); assert.deepEqual(await devs(), ['SanDisk (F:)']); assert((await sets()).includes('SanDisk (F:) 2')); await plug(S('DUE', 'F', 'BB'), S('UNO', 'D', 'AA')); assert.deepEqual(await devs(), ['SanDisk (D:)', 'SanDisk (F:)']); assert(!(await sets()).includes('SanDisk (F:) 2')); console.log('ok nome di Windows');
+  // doppio clic: il nome del DJ vince, anche con un'altra lettera e dopo il riavvio; vuoto = torna quello di Windows
+  const name = async (da, a) => { await p.locator(`#usbTree [data-lv="usb:${da}"] .nm`).dblclick(); await p.fill('#usbTree .plrename', a); await p.keyboard.press('Enter'); };
+  await name('SanDisk (D:)', 'Serate'); assert.deepEqual(await devs(), ['SanDisk (F:)', 'Serate']); await name('SanDisk (F:)', 'Serate'); assert((await devs()).includes('SanDisk (F:)'), 'nome già usato');
+  await plug(); await plug(S('UNO', 'G', 'AA')); assert.deepEqual(await devs(), ['Serate']); assert((await pls('Serate')).length > 6);
+  assert.deepEqual(await E(() => JSON.parse(localStorage.getItem('mmUsbKnown'))['v:AA']), { n: 'Serate', own: 1 });
+  // Windows dice il numero in ritardo
+  await plug(); await plug({ ...S('UNO', 'H', ''), name: 'Unità USB (H:)', label: '' }); assert.deepEqual(await devs(), ['Unità USB (H:)']); await plug(S('UNO', 'H', 'AA')); assert.deepEqual(await devs(), ['Serate']); assert.deepEqual((await sets()).filter(x => !/F:/.test(x)), ['Serate']); { const L = (await pls('Serate')).map(x => x[0] + x[1]); assert.equal(new Set(L).size, L.length, 'niente doppioni'); }
+  await name('Serate', ''); assert.deepEqual(await devs(), ['SanDisk (H:)']); assert.equal(await p.textContent('#libViewLabel'), 'SanDisk (H:)'); await p.screenshot({ path: D + '/nomi.png' }); console.log('ok nome del DJ');
   assert.deepEqual(errs, []); console.log('ok tutto'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

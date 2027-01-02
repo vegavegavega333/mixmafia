@@ -105,9 +105,9 @@ const Sign = {
   // A BPM lontani, l'ultimo pezzo del passaggio fatto con le mani sul loop del vecchio: scratch, disco tirato indietro o fermato. from: beat in cui comincia
   FROM(p) { return p.L - (p.style === 'scratch' || p.style === 'tapestop' ? 4 : 2); },
   far(x, buf, off, per) {
-    const { p, tB, tD, L, u, co } = x, k0 = this.FROM(p), t0 = tB(k0), O = { buffer: buf }, AM = Automix, V = 1.6; // senza bassi il vecchio è molto più piano: il gesto deve stare sopra il nuovo
-    if (p.style === 'scratch') { const seg = per * 0.6, rb = AM.reversed(O, off + seg, seg); this.cuts(co, buf, off, rb, seg, t0, u / 2, 4, V); this.cuts(co, buf, off, rb, seg, t0 + 2 * u, u / 4, 7, V); }
-    else if (p.style === 'backspin') { const s = AM.piece(co, AM.reversed(O, off + 2 * per, 2 * per), t0, 0, 3, tD - 0.02, V); s.playbackRate.setValueAtTime(2.4, t0); s.playbackRate.exponentialRampToValueAtTime(0.25, tD - 0.02); }
+    const { p, tB, tD, u, co } = x, t0 = tB(this.FROM(p)), AM = Automix, V = 1.6; // senza bassi il vecchio è molto più piano: il gesto deve stare sopra il nuovo
+    if (p.style === 'scratch') { const seg = per * 0.6, rb = AM.reversed({ buffer: buf }, off + seg, seg); this.cuts(co, buf, off, rb, seg, t0, u / 2, 4, V); this.cuts(co, buf, off, rb, seg, t0 + 2 * u, u / 4, 7, V); }
+    else if (p.style === 'backspin') Lab.spin(AM, co, buf, off + 2 * per, t0, tD - 0.02);
     else { const s = AM.piece(co, buf, t0, off, p.rO, tD - 0.02, V), n = 24, c = new Float32Array(n); for (let i = 0; i < n; i++) c[i] = Math.max(0.02, p.rO * (1 - i / (n - 1)) ** (p.style === 'brake' ? 1 : 1.6)); s.playbackRate.setValueCurveAtTime(c, t0, tD - 0.03 - t0); }
   },
 
