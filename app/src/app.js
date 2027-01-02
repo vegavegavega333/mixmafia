@@ -5260,7 +5260,7 @@ function init() {
       const id = 'wave' + d.id, cv = LE[id] || d.wave, sz = waveSz[id] || d.waveSz, cw = sz.w, ch = sz.h;
       // ridisegna la waveform solo se qualcosa è cambiato (posizione, tempo, loop, cue, dimensioni)
       const key = d.buffer ? `${d.pos.toFixed(4)}|${d.rate}|${zoomSec}|${d.loop ? d.loop.start : ''}|${d.cue}|${d.hot.join()}|${cw}|${ch}|${d.a ? d.a.firstBeat + ':' + d.a.barOffset + ':' + d.a.phraseOffset : 0}|${d.track && d.track.bpmMult}|${Automix.on ? 1 : 0}|${Automix.plan ? Automix.plan.m + ':' + Automix.plan.L : ''}|${Pairs.key(d)}` : 'e' + cw;
-      if (cv._k !== key) { cv._k = key; drawZoom(d, cv, sz); }
+      if (cv._k !== key && !DjSoul.full) { cv._k = key; drawZoom(d, cv, sz); } // sotto la DJ Soul le onde non si vedono
     }
     Levels.tick(); Jam.draw();
     if (frame % 15 === 0) rangeFills();
@@ -5269,7 +5269,7 @@ function init() {
   };
   document.addEventListener('click', () => requestAnimationFrame(() => SegInd.tick()));
   requestAnimationFrame(loop);
-  window.__dj = { Vinyl, Moves, Lab, LabUI, LabSound, LabOrg, FX, AppUpdate, DriverGet, DRIVERS, driverFor, DjSoul, Night, Galaxy, Kit, AudioOut, Genres, Quality, SQLiteRO, Sign, Learn, Look, Soul, Soul3, Styles, Pairs, Assist, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, AudioOut, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
+  window.__dj = { Vinyl, Moves, Lab, LabUI, LabSound, LabOrg, FX, AppUpdate, DriverGet, DRIVERS, driverFor, DjSoul, SoulAir, Night, Galaxy, Kit, AudioOut, Genres, Quality, SQLiteRO, Sign, Learn, Look, Soul, Soul3, Styles, Pairs, Assist, readTags, decodeTrack, OnTime, Replay, FileCheck, Phone, Awake, Smart, Same, Phones, AudioOut, Votes, VoteSync, Taste, VoteUI, SetPath, Levels, MasterWave, SongFx, FxPop, Analyzer, Parts, withParts, Rec, get outBus() { return outBus; }, Hands, Cover, Hold, Guard, CutWatch, Usb, RekordboxPdb, SetHistory, EngineDJ, SQLiteRO, DJImport, Settings, SetMemory, Coach, SegInd, get ctx() { return ctx; }, Stems, VoiceDB, Midi, Playlists, Rekordbox, setLibView,  decks, lib, Automix, Mashup, addFiles, compat, bestTempoRatio, keyRelation };
 }
 let focusDeck = null;
 function setFocusDeck(d) { focusDeck = d; const s = Jam.deck(d.id); for (const x of Object.values(decks)) x.el.classList.toggle('focus', x === s); }
