@@ -14,16 +14,19 @@ const Votes = {
   get(a, b) { const m = this.from.get(a); return m && m.get(b); },
   put(a, b, r) { this.rev++; let m = this.from.get(a); if (!m) this.from.set(a, m = new Map()); if (r) m.set(b, r); else { m.delete(b); if (!m.size) this.from.delete(a); } },
   // r = { s: { tipo: 1 | -1 }, how: com'era lo switch col cuore, f: { tipo: situazione, vedi taste.js }, note: { tipo: testo }, at, u: account }. Tipo '' = set vecchi, quando non si segnava
-  cast(a, b, how, v) {
+  // was = com'era il voto prima (vedi before): ripensandoci torna tutto quello, non solo il segno
+  cast(a, b, how, v, was) {
     a = this.id(a); b = this.id(b); const st = (how && how.style) || '', r = this.get(a, b) || { s: {} }, f = Taste.feat(how), k = [a, b, st].join('\n');
     if (v) { r.s[st] = v; if (f) (r.f = r.f || {})[st] = f; if (this.cut.has(k)) { (r.note = r.note || {})[st] = this.cut.get(k); this.cut.delete(k); } }
     else { delete r.s[st]; if (r.f) delete r.f[st]; if (r.note && r.note[st]) { this.cut.set(k, r.note[st]); this.jot(r, st, ''); } }
     if (v > 0) r.how = how || null; else if (r.how && r.how.style === st) r.how = null;
+    if (was) { r.how = was.how; if (v && was.f) (r.f = r.f || {})[st] = was.f; else if (v && r.f) delete r.f[st]; }
     r.at = Date.now(); r.u = VoteSync.tag() || undefined; const left = Object.keys(r.s).length > 0; this.put(a, b, left ? r : null); this.save(); if (!left) VoteSync.gone(a, b); VoteSync.soon(); SetMemory.render();
     // proprio la coppia che sta per suonare: si rifà il piano
     const O = Automix.lead, I = Automix.to; if (Automix.on && Automix.plan && O && I && O.track && I.track && this.id(O.track.key) === a && this.id(I.track.key) === b) Automix.replan(true);
   },
   of(a, b, st) { const r = this.get(this.id(a), this.id(b)); return (r && r.s[st || '']) || 0; },
+  before(a, b, st) { const r = this.get(this.id(a), this.id(b)) || { s: {} }; return { v: r.s[st || ''] || 0, how: r.how || null, f: r.f && r.f[st || ''] }; },
   // ---------- nota: cosa migliorare ----------
   cut: new Map(), // note di voti appena tolti: rimettendo il voto tornano
   jot(r, st, t) { if (t) (r.note = r.note || {})[st] = t; else if (r.note) { delete r.note[st]; if (!Object.keys(r.note).length) delete r.note; } },
@@ -64,9 +67,10 @@ const Votes = {
   },
 
   // ---------- la domanda a fine switch ----------
+  // si chiede com'era QUESTA volta: i tasti partono sempre spenti, anche se la coppia ha già un voto (che torna apposta, se è un cuore).
+  // Il voto di prima resta salvato: cambia solo se si tocca un tasto, e spegnendo quel tasto torna com'era. Per toglierlo c'è lo storico
   ask(sw) {
-    const v = this.of(sw.a.key, sw.b.key, sw.how.style);
-    const c = { n: ++this.n, a: sw.a, b: sw.b, how: sw.how, v, end: Date.now() + this.SHOW };
+    const c = { n: ++this.n, a: sw.a, b: sw.b, how: sw.how, v: 0, end: Date.now() + this.SHOW };
     this.recent.push(c); if (this.recent.length > 5) this.recent.shift();
     this.shut(true); this.cur = c; this.wait(); this.calm(c);
   },
@@ -82,7 +86,7 @@ const Votes = {
   // voto alla domanda numero n, dal computer o dal telefono (anche se è appena sparita)
   answer(n, v) {
     const c = this.recent.find((x) => x.n === n); if (!c || ![1, 0, -1].includes(v)) return false;
-    c.v = v; c.typed = Date.now(); this.cast(c.a.key, c.b.key, c.how, v);
+    c.v = v; c.typed = Date.now(); const w = c.was || (c.was = this.before(c.a.key, c.b.key, c.how.style)); this.cast(c.a.key, c.b.key, c.how, v || w.v, v ? null : w);
     if (this.cur === c) { c.end = Date.now() + (v ? this.AFTER : 8000); this.wait(); this.paint(c); }
     if (!$('#history').hidden) SetHistory.votes();
     return true;
@@ -95,7 +99,7 @@ const Votes = {
     const el = this.el = document.createElement('div'); el.className = 'am-vote'; el.style.setProperty('--va', `var(--${c.a.deck.toLowerCase()})`); el.style.setProperty('--vb', `var(--${c.b.deck.toLowerCase()})`); c.o = c.a.deck;
     el.innerHTML = `<span class="av-c">${covHtml(byId(c.a.id) || c.a)}${covHtml(byId(c.b.id) || c.b)}</span><div class="av-t"><b>${this.said(c)}</b><span title="Da ${escapeHtml(c.a.title)} a ${escapeHtml(c.b.title)}"><i>${escapeHtml(c.a.title)}</i>${AutomixUI.svg('M4 12h15M13 6l6 6-6 6')}<i>${escapeHtml(c.b.title)}</i></span></div>${VoteUI.html(c.v)}`;
     el.onclick = (e) => { const b = e.target.closest('.vb'); if (b) this.answer(c.n, VoteUI.next(b)); };
-    if (c.v) el.append(this.field(c));
+    if (c.v) el.append(this.field(c)); // votato dal telefono prima che comparisse qui
     // sopra lo stato, non sotto: così quando lo stato cambia altezza i tasti restano fermi
     $('#amState').before(el); this.slide(el, 1);
     if (VoteUI.still) return;
